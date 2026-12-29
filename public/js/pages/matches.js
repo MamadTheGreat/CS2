@@ -43,6 +43,7 @@ import {
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
 import { buildCoachSceneContext, mergeCoachSceneContexts } from '../core/coach-scene-context.js';
 import {
+  applyCoachDraftToSuggestedLayer,
   buildStratSceneFromReplayMoment,
   convertCoachStratDiagramToBoardDoc,
   setPendingStratBoardDraft,
@@ -498,15 +499,19 @@ export async function mount(ctx) {
       if (seeded) {
         finalDoc = seeded;
         if (draftDoc) {
-          if (Array.isArray(draftDoc.items) && draftDoc.items.length && !finalDoc.layers.suggested.length) {
-            finalDoc.layers.suggested = draftDoc.items;
-          }
-          if (
-            Array.isArray(draftDoc.beforeItems) &&
-            draftDoc.beforeItems.length &&
-            !finalDoc.layers.actual.length
-          ) {
-            finalDoc.layers.actual = draftDoc.beforeItems;
+          if (draftDoc.isCoachDraft && Array.isArray(draftDoc.items) && draftDoc.items.length) {
+            finalDoc = applyCoachDraftToSuggestedLayer(seeded, draftDoc, { scope });
+          } else {
+            if (Array.isArray(draftDoc.items) && draftDoc.items.length && !finalDoc.layers.suggested.length) {
+              finalDoc.layers.suggested = draftDoc.items;
+            }
+            if (
+              Array.isArray(draftDoc.beforeItems) &&
+              draftDoc.beforeItems.length &&
+              !finalDoc.layers.actual.length
+            ) {
+              finalDoc.layers.actual = draftDoc.beforeItems;
+            }
           }
         }
       }

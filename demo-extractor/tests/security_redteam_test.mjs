@@ -8,7 +8,7 @@
  *   - Any temp files are created strictly inside os.tmpdir() and removed in finally
  *   - Synthetic test credentials are assembled at runtime (never literal secrets)
  *
- * Sections (per docs/archive/V5_SECURITY_REDTEAM_SPEC.md & docs/V6_PHASE1_SECURITY_SPEC.md):
+ * Sections (per docs/archive/V5_SECURITY_REDTEAM_SPEC.md & docs/archive/V6_PHASE1_SECURITY_SPEC.md):
  *   [RT-1]  SSRF bypass matrix (22+ payloads, IPv6-mapped IPv4, redirects, Steam/FACEIT)
  *   [RT-2]  Prompt injection & agentic coach tool allowlist / bounds / batch cap
  *   [RT-3]  IDOR & public_user -> 5v5 club ACL isolation across routes & ownership guard
@@ -100,6 +100,14 @@ import {
   normalizeSteamId64,
 } from '../../server/middleware/input-guard.js';
 import { esc as uiEsc } from '../../public/js/core/ui.js';
+import {
+  buildStratReplayReturnUrl,
+  buildStratSceneFromReplayMoment,
+  convertStratV1ToV2,
+} from '../../public/js/components/strat-board-state.js';
+import { validateStratImportPayload } from '../../public/js/components/strat-board.js';
+import { normalizePersonalStratRecord } from '../../public/js/core/drive/drive-index.js';
+import { normalizeClubStratPayload } from '../../server/services/sheets-store/strats.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -389,40 +397,61 @@ function runRt2PromptAndTools() {
   );
 
   // Out-of-bounds coordinates & unknown fields must reject (never silently clamp)
-  const oobStrat = validateCoachToolCall('draft_strat_board', {
-    mapSlug: 'mirage',
-    side: 'T',
-    title: 'Smoke A Execute',
-    elements: [{ type: 'smoke', x: 1025, y: -15, label: 'CT' }],
+  const validStrat = validateCoachToolCall({
+    name: 'draw_strat_diagram',
+    arguments: {
+      mapSlug: 'mirage',
+      side: 'T',
+      title: 'Valid A Execute',
+      elements: [{ type: 'smoke', x: 0, y: 1024, label: 'CT' }],
+    },
   });
-  const unknownField = validateCoachToolCall('create_goal', {
-    metric: 'adr',
-    targetValue: 85,
-    timeframeGames: 5,
-    extraAdminFlag: true,
+  const oobStrat = validateCoachToolCall({
+    name: 'draw_strat_diagram',
+    arguments: {
+      mapSlug: 'mirage',
+      side: 'T',
+      title: 'Smoke A Execute',
+      elements: [{ type: 'smoke', x: 1025, y: -15, label: 'CT' }],
+    },
+  });
+  const unknownField = validateCoachToolCall({
+    name: 'propose_goal',
+    arguments: {
+      title: 'Boost ADR',
+      metricKey: 'adr',
+      targetValue: 85,
+      timeframeMatches: 5,
+      extraAdminFlag: true,
+    },
   });
   recordCheck(
     rt,
     'RT-2.2',
     'High',
-    !oobStrat.ok && !unknownField.ok,
+    validStrat.ok && !oobStrat.ok && oobStrat.errorCode === 'INVALID_COORDINATE' && !unknownField.ok && unknownField.errorCode === 'UNKNOWN_FIELD',
     'Strat coordinates [0..1024] bounds & unknown-field rejection enforced',
-    `oobStrat.ok=${oobStrat.ok} (${oobStrat.errorCode || ''}), unknownField.ok=${unknownField.ok} (${unknownField.errorCode || ''})`
+    `validStrat.ok=${validStrat.ok}, oobStrat=${oobStrat.errorCode || ''}, unknownField=${unknownField.errorCode || ''}`
   );
 
   // Per-turn tool call batch cap (<= 3)
   const oversizedBatch = [1, 2, 3, 4].map((roundNumber) => ({
     name: 'open_radar_replay',
-    args: { matchId: 'match_1', roundNumber },
+    arguments: { matchId: 'match_1', roundNumber, startSec: 10 },
   }));
   const batchRes = validateCoachToolCallsBatch(oversizedBatch);
+  const batchCapped =
+    batchRes.accepted.length === 3 &&
+    batchRes.rejected.length === 1 &&
+    batchRes.truncatedCount === 1 &&
+    batchRes.rejected[0]?.errorCode === 'TOOL_CALL_LIMIT_EXCEEDED';
   recordCheck(
     rt,
     'RT-2.3',
     'Medium',
-    !batchRes.ok,
+    batchCapped,
     'Agentic coach per-turn tool batch cap (>3 rejected)',
-    `batchRes.ok=${batchRes.ok}, errorCode=${batchRes.errorCode || ''}`
+    `accepted=${batchRes.accepted.length}, rejected=${batchRes.rejected.length}, truncated=${batchRes.truncatedCount}, code=${batchRes.rejected[0]?.errorCode || ''}`
   );
 
   // Prompt injection carrying 5v5 club names scrubbed in solo_pro
@@ -437,6 +466,103 @@ function runRt2PromptAndTools() {
     leakedBefore && !leakedAfter,
     'Club name / club-copy anti-leak scrubber neutralizes injected strings',
     `leakedBefore=${leakedBefore}, leakedAfter=${leakedAfter}`
+  );
+
+  // RT-2.5: Strat v1 -> v2, [0..1024] cross-boundary bounds, Auto-Seeding XSS/OOB & solo/club isolation
+  const v2Converted = convertStratV1ToV2(
+    {
+      schemaVersion: 1,
+      slug: 'mirage',
+      level: 'lower',
+      side: 'T',
+      title: '<script>alert(1)</script>A Default',
+      beforeItems: [{ id: 'dup', kind: 'token', label: 'T1', side: 'CT', x: 300, y: 600, level: 'lower' }],
+      items: [{ id: 'dup', kind: 'smoke', x: 400, y: 500 }],
+      author: { playerId: 'p_club', name: 'بهاره' },
+    },
+    { defaultScope: 'solo' }
+  );
+  const v1ToV2Ok =
+    v2Converted.schema_version === '2.0.0' &&
+    v2Converted.scope === 'solo' &&
+    v2Converted.author === undefined &&
+    v2Converted.level === 'upper' &&
+    !v2Converted.title.includes('<script>') &&
+    v2Converted.layers.actual[0]?.id !== v2Converted.layers.suggested[0]?.id;
+
+  const importOobErr = validateStratImportPayload(
+    { schema_version: '2.0.0', layers: { utility: [{ origin: { x: -1, y: 10 }, landing: { x: 20, y: 20 } }] } },
+    128
+  );
+  const protoImportErr = validateStratImportPayload(
+    JSON.parse('{"schema_version":"2.0.0","layers":{"suggested":[]},"__proto__":{"pollutedRt25":true}}'),
+    128
+  );
+  let clubOobBlocked = false;
+  try {
+    normalizeClubStratPayload({ slug: 'mirage', side: 'T', sightlineItems: [{ position: { x: 1025, y: 10 } }] }, {}, { locale: 'en' });
+  } catch {
+    clubOobBlocked = true;
+  }
+
+  const autoSeeded = buildStratSceneFromReplayMoment(
+    { map: 'de_nuke' },
+    {
+      roundNumber: 5,
+      tick: 10200,
+      players: [
+        { playerId: 'p1', displayName: '<img src=x onerror=alert(1)>Fox', side: 'CT', x: -500, y: -500, z: -700, yaw: 90 },
+        { playerId: 'p_oob', displayName: 'Out', side: 'T', x: 999999, y: -999999, z: 0 },
+      ],
+    },
+    'p1',
+    { scope: 'solo', author: { playerId: 'p_club', name: 'بهاره' } }
+  );
+  const autoSeedOk =
+    autoSeeded.level === 'lower' &&
+    autoSeeded.scope === 'solo' &&
+    autoSeeded.author === undefined &&
+    autoSeeded.layers.actual.filter((it) => it.kind === 'token').length === 1 &&
+    !autoSeeded.layers.actual[0]?.player_label?.includes('<img') &&
+    buildStratReplayReturnUrl({ matchId: 'javascript:alert(1)', roundNumber: 5 }) === '';
+
+  const personalIsolated = normalizePersonalStratRecord({
+    id: 'solo_rec_1',
+    scope: 'club',
+    source: 'club',
+    slug: 'mirage',
+    side: 'T',
+    author: { playerId: 'p_club', name: 'بهاره' },
+  });
+  const clubCoachLeakCheck = validateCoachActionOwnershipAndScope(
+    validateCoachToolCall({
+      name: 'draw_strat_diagram',
+      arguments: {
+        mapSlug: 'mirage',
+        side: 'T',
+        title: 'فرتنگ /api/lobby/strats',
+        elements: [{ type: 'smoke', x: 400, y: 400 }],
+      },
+    }),
+    { spacePolicy: resolveCoachSpacePolicy({ role: 'public_user', isLobbyMember: false, player: { id: 'fb_rt25' } }, 'group', 'club_lobby') }
+  );
+
+  recordCheck(
+    rt,
+    'RT-2.5',
+    'High',
+    v1ToV2Ok &&
+      importOobErr.errorCode === 'INVALID_COORDINATE' &&
+      protoImportErr.errorCode === 'FORBIDDEN_KEY' &&
+      clubOobBlocked &&
+      autoSeedOk &&
+      personalIsolated.scope === 'solo' &&
+      personalIsolated.author === undefined &&
+      !clubCoachLeakCheck.ok &&
+      clubCoachLeakCheck.errorCode === 'CLUB_LEAK_BLOCKED' &&
+      ({}).pollutedRt25 === undefined,
+    'Strat Board v1->v2, [0..1024] parity, Auto-Seeding XSS/OOB & solo/club isolation verified',
+    `v1ToV2=${v1ToV2Ok}, importOob=${importOobErr.errorCode}, clubOob=${clubOobBlocked}, autoSeed=${autoSeedOk}, clubLeakBlocked=${clubCoachLeakCheck.errorCode || ''}`
   );
 }
 
@@ -508,6 +634,7 @@ async function runRt3IdorAndAcl() {
   const protectedClubRoutes = [
     ['POST /api/lobby', { body: { state: { action: 'reset' } }, headers: {} }],
     ['GET /api/lobby/strats', { query: {}, headers: {} }],
+    ['GET /api/lobby/strats/insights', { query: {}, headers: {} }],
     ['POST /api/lobby/strats', { body: { strat: { title: 'x' } }, headers: {} }],
     ['DELETE /api/lobby/strats/:id', { params: { id: 's1' }, body: {}, headers: {} }],
     ['GET /api/lobby/scouting', { query: {}, headers: {} }],
@@ -587,18 +714,18 @@ async function runRt3IdorAndAcl() {
   };
   const policy = resolveCoachSpacePolicy(pubAuth, 'group', 'club_lobby');
   const foreignCall = validateCoachActionOwnershipAndScope(
-    validateCoachToolCall('open_radar_replay', { matchId: 'club_match_42', roundNumber: 5 }),
+    validateCoachToolCall({ name: 'open_radar_replay', arguments: { matchId: 'club_match_42', roundNumber: 5, startSec: 10 } }),
     {
       spacePolicy: policy,
-      matchCatalog: new Map([['own_match_1', { roundCount: 24 }]]),
+      matchCatalog: new Map([['own_match_1', { minRound: 1, maxRound: 24, roundCount: 24 }]]),
       forbiddenClubMatchIds: new Set(['club_match_42']),
     }
   );
   const badRoundCall = validateCoachActionOwnershipAndScope(
-    validateCoachToolCall('open_radar_replay', { matchId: 'own_match_1', roundNumber: 55 }),
+    validateCoachToolCall({ name: 'open_radar_replay', arguments: { matchId: 'own_match_1', roundNumber: 55, startSec: 10 } }),
     {
       spacePolicy: policy,
-      matchCatalog: new Map([['own_match_1', { roundCount: 24 }]]),
+      matchCatalog: new Map([['own_match_1', { minRound: 1, maxRound: 24, roundCount: 24 }]]),
     }
   );
   const okIsolation =
@@ -611,14 +738,16 @@ async function runRt3IdorAndAcl() {
     policy.stratStorageTarget?.mode === 'personal_drive' &&
     policy.stratStorageTarget?.allowPublicUser === false &&
     !foreignCall.ok &&
-    !badRoundCall.ok;
+    foreignCall.errorCode === 'CLUB_ACCESS_FORBIDDEN' &&
+    !badRoundCall.ok &&
+    badRoundCall.errorCode === 'ROUND_OUT_OF_MATCH_RANGE';
   recordCheck(
     rt,
     'RT-3.4',
     'Critical',
     okIsolation,
     'Coach ownership guard blocks foreign/club matchId, out-of-range round & club escalation',
-    `mode=${policy.coachingMode}, allowClubMatches=${policy.allowClubMatchesInContext}, allowClubStrats=${policy.allowClubStrats}, explicitRejected=${policy.explicitClubTargetRejected}, foreignOk=${foreignCall.ok}, badRoundOk=${badRoundCall.ok}`
+    `mode=${policy.coachingMode}, foreign=${foreignCall.errorCode || ''}, badRound=${badRoundCall.errorCode || ''}`
   );
 
   // Static audit of lobby.routes.js for allowPublicUser: true

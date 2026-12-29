@@ -1627,6 +1627,35 @@ body.is-modal-open {
   color: var(--accent-ct);
 }
 
+.todo-list__meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 2px;
+}
+
+.todo-list__strat-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-primary);
+  background-color: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  text-decoration: none;
+  line-height: 1.4;
+}
+
+.todo-list__strat-link:hover {
+  filter: brightness(1.08);
+  text-decoration: underline;
+}
+
 .todo-undo-bar {
   display: flex;
   align-items: center;

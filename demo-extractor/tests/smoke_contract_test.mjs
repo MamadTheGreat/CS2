@@ -29140,6 +29140,255 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
   );
 }
 
+// Regression [174]: Action 5.3.3 — Exact Back-to-2D-Replay return link from Strat Board
+{
+  let ok174 = false;
+  let detail174 = '';
+  try {
+    const { runStratReplayReturnLinkTests } = await import('./strat_replay_return_link_test.mjs');
+    const summary174 = runStratReplayReturnLinkTests({ quiet: true });
+    ok174 = Boolean(summary174 && summary174.passed >= 4 && summary174.passed === summary174.total);
+    detail174 = `passed=${summary174?.passed ?? 0}, total=${summary174?.total ?? 0}`;
+  } catch (err) {
+    ok174 = false;
+    detail174 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok174,
+    'Regression [174]: Action 5.3.3 — demo-extractor/tests/strat_replay_return_link_test.mjs (exact round/tick return URL, XSS/traversal guard, i18n, CSS, matches.js deep-link & SW v170)',
+    detail174,
+    'Action 5.3.3 strat_replay_return_link_test.mjs PASSED'
+  );
+}
+
+// Regression [175]: Action 5.4.1 — Coach open_strat_board_draft -> suggested layer Human-in-the-Loop preview & edit
+{
+  let ok175 = false;
+  let detail175 = '';
+  try {
+    const { runStratCoachHitlTests } = await import('./strat_coach_hitl_test.mjs');
+    const summary175 = runStratCoachHitlTests({ quiet: true });
+    ok175 = Boolean(summary175 && summary175.passed >= 4 && summary175.passed === summary175.total);
+    detail175 = `passed=${summary175?.passed ?? 0}, total=${summary175?.total ?? 0}`;
+  } catch (err) {
+    ok175 = false;
+    detail175 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok175,
+    'Regression [175]: Action 5.4.1 — demo-extractor/tests/strat_coach_hitl_test.mjs (applyCoachDraftToSuggestedLayer, HITL accept/reset/discard, Undo, quick-delete, zero storage & SW v171)',
+    detail175,
+    'Action 5.4.1 strat_coach_hitl_test.mjs PASSED'
+  );
+}
+
+// Regression [176]: Action 5.4.2 — Personal Drive strats.json full v2 CRUD management
+{
+  let ok176 = false;
+  let detail176 = '';
+  try {
+    const { runStratDriveCrudTests } = await import('./strat_drive_crud_test.mjs');
+    const summary176 = await runStratDriveCrudTests({ quiet: true });
+    ok176 = Boolean(summary176 && summary176.passed >= 4 && summary176.passed === summary176.total);
+    detail176 = `passed=${summary176?.passed ?? 0}, total=${summary176?.total ?? 0}`;
+  } catch (err) {
+    ok176 = false;
+    detail176 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok176,
+    'Regression [176]: Action 5.4.2 — demo-extractor/tests/strat_drive_crud_test.mjs (v2 schema Drive round-trip, renameDriveStrat, search/map filter, refresh, delete, zero storage & SW v172)',
+    detail176,
+    'Action 5.4.2 strat_drive_crud_test.mjs PASSED'
+  );
+}
+
+// Regression [177]: Action 5.4.3 — Convert personal strat to Practice To-Do linked to dashboard
+{
+  let ok177 = false;
+  let detail177 = '';
+  try {
+    const { runStratTodoBridgeTests } = await import('./strat_todo_bridge_test.mjs');
+    const summary177 = runStratTodoBridgeTests({ quiet: true });
+    ok177 = Boolean(summary177 && summary177.passed >= 4 && summary177.passed === summary177.total);
+    detail177 = `passed=${summary177?.passed ?? 0}, total=${summary177?.total ?? 0}`;
+  } catch (err) {
+    ok177 = false;
+    detail177 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok177,
+    'Regression [177]: Action 5.4.3 — demo-extractor/tests/strat_todo_bridge_test.mjs (buildPracticeTodoFromStrat, extractStratLinkFromTodo, dashboard link, linked_todo_id, Firestore compat & SW v173)',
+    detail177,
+    'Action 5.4.3 strat_todo_bridge_test.mjs PASSED'
+  );
+}
+
+// Regression [178]: Action 5.5.1 — 5v5 club 5-role formation & coordinated utility timing sync
+{
+  let ok178 = false;
+  let detail178 = '';
+  try {
+    const { runStratClubRolesTests } = await import('./strat_club_roles_test.mjs');
+    const summary178 = runStratClubRolesTests({ quiet: true });
+    ok178 = Boolean(summary178 && summary178.passed >= 4 && summary178.passed === summary178.total);
+    detail178 = `passed=${summary178?.passed ?? 0}, total=${summary178?.total ?? 0}`;
+  } catch (err) {
+    ok178 = false;
+    detail178 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok178,
+    'Regression [178]: Action 5.5.1 — demo-extractor/tests/strat_club_roles_test.mjs (5-role presets, utility timing summary, Sheets v2 round-trip, SVG/Canvas badges, RBAC, solo_pro isolation & SW v174)',
+    detail178,
+    'Action 5.5.1 strat_club_roles_test.mjs PASSED'
+  );
+}
+
+// Regression [179]: Action 5.5.2 — Club history recurring strength/weakness patterns -> club strat board
+{
+  let ok179 = false;
+  let detail179 = '';
+  try {
+    const { runStratClubInsightsTests } = await import('./strat_club_insights_test.mjs');
+    const summary179 = runStratClubInsightsTests({ quiet: true });
+    ok179 = Boolean(summary179 && summary179.passed >= 4 && summary179.passed === summary179.total);
+    detail179 = `passed=${summary179?.passed ?? 0}, total=${summary179?.total ?? 0}`;
+  } catch (err) {
+    ok179 = false;
+    detail179 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok179,
+    'Regression [179]: Action 5.5.2 — demo-extractor/tests/strat_club_insights_test.mjs (buildClubStratInsights, insufficient_sample guard, v2 seedHints round-trip, RBAC, solo_pro isolation & SW v175)',
+    detail179,
+    'Action 5.5.2 strat_club_insights_test.mjs PASSED'
+  );
+}
+
+// Regression [180]: Action 5.6.1 — Strat Board UX, touch/mobile, RTL/LTR, Undo/Redo & readable Canvas 2D PNG legend
+{
+  let ok180 = false;
+  let detail180 = '';
+  try {
+    const { runStratUxPngLegendTests } = await import('./strat_ux_png_legend_test.mjs');
+    const summary180 = runStratUxPngLegendTests({ quiet: true });
+    ok180 = Boolean(summary180 && summary180.passed >= 4 && summary180.passed === summary180.total);
+    detail180 = `passed=${summary180?.passed ?? 0}, total=${summary180?.total ?? 0}`;
+  } catch (err) {
+    ok180 = false;
+    detail180 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok180,
+    'Regression [180]: Action 5.6.1 — demo-extractor/tests/strat_ux_png_legend_test.mjs (PNG footer/legend/bomb C4, RTL/LTR dir lock, touch hit radius, slider/5-layer Undo/Redo & SW v176)',
+    detail180,
+    'Action 5.6.1 strat_ux_png_legend_test.mjs PASSED'
+  );
+}
+
+// Regression [181]: Action 5.6.2 — Phase 5 Strat Board security & contract tests (v1->v2, [0..1024], Auto-Seeding, solo/club isolation)
+{
+  let ok181 = false;
+  let detail181 = '';
+  try {
+    const { runStratPhase5SecurityContractTests } = await import('./strat_phase5_security_contract_test.mjs');
+    const summary181 = await runStratPhase5SecurityContractTests({ quiet: true });
+    ok181 = Boolean(summary181 && summary181.passed >= 6 && summary181.passed === summary181.total);
+    detail181 = `passed=${summary181?.passed ?? 0}, total=${summary181?.total ?? 0}`;
+  } catch (err) {
+    ok181 = false;
+    detail181 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok181,
+    'Regression [181]: Action 5.6.2 — demo-extractor/tests/strat_phase5_security_contract_test.mjs (v1->v2, [0..1024] parity, fixture Auto-Seeding, solo/club isolation & SW v177)',
+    detail181,
+    'Action 5.6.2 strat_phase5_security_contract_test.mjs PASSED'
+  );
+}
+
+// Regression [182]: Action 6.1.2 — Final PWA CORE_ASSETS completeness, SW CACHE_NAME >= v178 & zero raw demos/secrets in /public/
+{
+  let ok182 = false;
+  let detail182 = '';
+  try {
+    const publicRoot182 = path.join(ROOT_DIR, 'public');
+    const swSrc182 = fs.readFileSync(path.join(publicRoot182, 'sw.js'), 'utf8');
+    const swVer182 = Number(swSrc182.match(/const\s+CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
+    const coreMatch182 = swSrc182.match(/const\s+CORE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
+    const coreAssets182 = new Set([...(coreMatch182?.[1] || '').matchAll(/'(\/[^']+)'/g)].map((m) => m[1]));
+
+    const publicFiles182 = [];
+    const walkPublic182 = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkPublic182(full);
+        else if (entry.isFile()) {
+          publicFiles182.push({
+            full,
+            rel: '/' + path.relative(publicRoot182, full).replace(/\\/g, '/'),
+            size: fs.statSync(full).size,
+          });
+        }
+      }
+    };
+    walkPublic182(publicRoot182);
+
+    const missingRuntimeJs182 = publicFiles182
+      .filter((f) => /\.(m?js)$/.test(f.rel) && f.rel !== '/sw.js' && f.rel !== '/i18n/locales/template.js')
+      .map((f) => f.rel)
+      .filter((rel) => !coreAssets182.has(rel));
+    const missingPageCss182 = publicFiles182
+      .filter((f) => f.rel.startsWith('/css/') && f.rel.endsWith('.css') && f.rel !== '/css/pages/admin.css')
+      .map((f) => f.rel)
+      .filter((rel) => !coreAssets182.has(rel));
+    const missingLineupJson182 = publicFiles182
+      .filter((f) => (f.rel.startsWith('/data/lineups/') && f.rel.endsWith('.json')) || f.rel === '/sample/mirage-sample.json')
+      .map((f) => f.rel)
+      .filter((rel) => !coreAssets182.has(rel));
+    const missingOnDisk182 = [...coreAssets182].filter(
+      (asset) => asset.includes('.') && !fs.existsSync(path.join(publicRoot182, asset.slice(1)))
+    );
+
+    const badPublicExt182 = publicFiles182
+      .filter((f) => /\.(dem|bz2|gz|zip|env|pem|key|sqlite|db)$/i.test(f.rel) || f.size > 2 * 1024 * 1024)
+      .map((f) => f.rel);
+    const badSecretOrHeader182 = [];
+    for (const f of publicFiles182) {
+      if (!/\.(js|css|html|json|txt|webmanifest|svg)$/i.test(f.rel)) continue;
+      const head = fs.readFileSync(f.full, 'utf8');
+      if (
+        head.startsWith('PBDEMS2') ||
+        head.startsWith('HL2DEMO') ||
+        /-----BEGIN (?:RSA |EC |DSA )?PRIVATE KEY-----/.test(head) ||
+        /\b(STEAM_WEB_API_KEY|FACEIT_API_KEY|GOOGLE_CLIENT_SECRET|MASTER_KEY)\b/.test(head)
+      ) {
+        badSecretOrHeader182.push(f.rel);
+      }
+    }
+
+    ok182 =
+      swVer182 >= 178 &&
+      missingRuntimeJs182.length === 0 &&
+      missingPageCss182.length === 0 &&
+      missingLineupJson182.length === 0 &&
+      missingOnDisk182.length === 0 &&
+      badPublicExt182.length === 0 &&
+      badSecretOrHeader182.length === 0;
+    detail182 = `sw=v${swVer182}, missJs=${missingRuntimeJs182.length}, missCss=${missingPageCss182.length}, missJson=${missingLineupJson182.length}, ghostAssets=${missingOnDisk182.length}, badExt=${badPublicExt182.length}, badSec=${badSecretOrHeader182.length}`;
+  } catch (err) {
+    ok182 = false;
+    detail182 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok182,
+    'Regression [182]: Action 6.1.2 — PWA CORE_ASSETS 100% JS/CSS/Lineups JSON coverage, valid disk refs, SW v178 & zero raw demos/secrets in /public/',
+    detail182,
+    'Action 6.1.2 PWA & public hygiene audit PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

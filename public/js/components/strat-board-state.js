@@ -1409,3 +1409,564 @@ export function buildStratReplayReturnUrl(docOrSourceContext) {
   }
   return `/matches/${encodeURIComponent(ctx.matchId)}?${params.toString()}`;
 }
+
+/**
+ * Pure helper for Action 5.4.1: Compares current suggested items against the
+ * original coach draft snapshot (ignoring object reference identity).
+ */
+export function isSuggestedItemsModified(currentItems = [], originalItems = []) {
+  const cur = Array.isArray(currentItems) ? currentItems : [];
+  const orig = Array.isArray(originalItems) ? originalItems : [];
+  if (cur.length !== orig.length) return true;
+  try {
+    return JSON.stringify(cur) !== JSON.stringify(orig);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Pure helper for Action 5.4.1: Connects an AI Coach open_strat_board_draft
+ * payload onto the `suggested` layer of a Strat Board document while preserving
+ * the `actual` replay snapshot (when present), enforcing [0..1024] bounds,
+ * schema v2 limits, prototype-pollution protection, and strict solo/club scope isolation.
+ */
+export function applyCoachDraftToSuggestedLayer(baseDoc = {}, coachDraftDoc = {}, opts = {}) {
+  const safeBase =
+    baseDoc && typeof baseDoc === 'object' && !Array.isArray(baseDoc) && !hasForbiddenStratKey(baseDoc)
+      ? baseDoc
+      : {};
+  const safeDraft =
+    coachDraftDoc && typeof coachDraftDoc === 'object' && !Array.isArray(coachDraftDoc) && !hasForbiddenStratKey(coachDraftDoc)
+      ? coachDraftDoc
+      : {};
+
+  const requestedScope =
+    opts.scope === 'club' || opts.scope === 'solo'
+      ? opts.scope
+      : safeBase.scope === 'club'
+        ? 'club'
+        : 'solo';
+
+  const normBase = convertStratV1ToV2(safeBase, { defaultScope: requestedScope });
+  const normDraft = convertStratV1ToV2(safeDraft, { defaultScope: requestedScope });
+
+  const slug = normalizeMapSlug(
+    opts.mapSlug || normDraft.slug || normBase.slug || 'mirage',
+    { fallback: normBase.slug || 'mirage' }
+  );
+  const multiLevel = isMultiLevelMapSlug(slug);
+  const level = multiLevel
+    ? (normDraft.level === 'lower' || normBase.level === 'lower' ? 'lower' : 'upper')
+    : 'upper';
+  const side = normDraft.side || normBase.side || 'T';
+
+  const actualSource = normBase.layers.actual.length > 0
+    ? normBase.layers.actual
+    : normDraft.layers.actual;
+  const suggestedSource = normDraft.layers.suggested;
+
+  const seenIds = new Set();
+  const actual = actualSource
+    .map((it) => sanitizeV2BaseElement(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxActualItems)
+    .map((it) => dedupeIdAcross(it, seenIds, 'act'));
+
+  const suggested = suggestedSource
+    .map((it) => sanitizeV2BaseElement(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxSuggestedItems)
+    .map((it) => dedupeIdAcross(it, seenIds, 'sug'));
+
+  const utility = [...normBase.layers.utility, ...normDraft.layers.utility]
+    .map((it) => sanitizeUtilityVectorItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxUtilityVectors)
+    .map((it) => dedupeIdAcross(it, seenIds, 'uvec'));
+
+  const sightlines = [...normBase.layers.sightlines, ...normDraft.layers.sightlines]
+    .map((it) => sanitizeSightlineConeItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxSightlines)
+    .map((it) => dedupeIdAcross(it, seenIds, 'fov'));
+
+  const timing = [...normBase.layers.timing, ...normDraft.layers.timing]
+    .map((it) => sanitizeTimingMarkerItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxTimingMarkers)
+    .map((it) => dedupeIdAcross(it, seenIds, 'tm'))
+    .map((tm) => {
+      if (tm.target_item_id && !seenIds.has(tm.target_item_id)) {
+        const { target_item_id: _drop, ...rest } = tm;
+        return rest;
+      }
+      return tm;
+    });
+
+  const mergedCtxRaw = {
+    ...(normDraft.source_context || {}),
+    ...(normBase.source_context || {}),
+  };
+  const sourceContext = Object.keys(mergedCtxRaw).length ? normalizeSourceContextV2(mergedCtxRaw) : undefined;
+
+  const hasActual = actual.length > 0;
+  const compareMode = hasActual ? 'overlay' : undefined;
+  const layerVisibility = normalizeLayerVisibility({
+    ...DEFAULT_LAYER_VISIBILITY,
+    ...normBase.layer_visibility,
+    actual: hasActual ? true : normBase.layer_visibility.actual,
+    suggested: true,
+  });
+
+  const title = cleanText(normDraft.title || normBase.title || '', STRAT_LIMITS.maxTitleLen);
+  const notes = cleanText(normDraft.notes || normBase.notes || '', STRAT_LIMITS.maxNotesLen);
+  const now = new Date().toISOString();
+
+  const out = {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    id: normDraft.id || normBase.id || safeId('', 'strat', 80),
+    scope: requestedScope,
+    title,
+    slug,
+    map: `de_${slug}`,
+    level,
+    side,
+    ...(sourceContext ? { source_context: sourceContext } : {}),
+    ...(compareMode ? { compare_mode: compareMode } : {}),
+    is_coach_draft: true,
+    layers: { actual, suggested, utility, sightlines, timing },
+    layer_visibility: layerVisibility,
+    notes,
+    ...(normBase.linked_todo_id ? { linked_todo_id: normBase.linked_todo_id } : {}),
+    ...(normBase.tags?.length ? { tags: [...normBase.tags] } : {}),
+    createdAt: normBase.createdAt || normDraft.createdAt || now,
+    updatedAt: now,
+  };
+  if (requestedScope === 'club' && normBase.author) {
+    out.author = { ...normBase.author };
+  }
+  return out;
+}
+
+const VALID_STRAT_LINK_ID_RE = /^[A-Za-z0-9_-]{4,80}$/;
+const STRAT_TODO_LINK_RE = /\/lineups\?tab=board&map=([a-z0-9_]+)&stratId=([A-Za-z0-9_-]{4,80})/;
+const STRAT_TODO_MAP_ONLY_RE = /\/lineups\?tab=board&map=([a-z0-9_]+)/;
+
+export function buildStratBoardDeepLink(stratDoc = {}, opts = {}) {
+  const src = stratDoc && typeof stratDoc === 'object' ? stratDoc : {};
+  const slug = normalizeMapSlug(src.slug || src.map || 'mirage') || 'mirage';
+  const rawId = String(opts.stratId || src.id || '').trim();
+  const safeStratId = VALID_STRAT_LINK_ID_RE.test(rawId) ? rawId : '';
+  return safeStratId
+    ? `/lineups?tab=board&map=${encodeURIComponent(slug)}&stratId=${encodeURIComponent(safeStratId)}`
+    : `/lineups?tab=board&map=${encodeURIComponent(slug)}`;
+}
+
+export function buildPracticeTodoFromStrat(stratDoc = {}, { locale = 'fa', stratId = '' } = {}) {
+  const src = stratDoc && typeof stratDoc === 'object' && !Array.isArray(stratDoc) ? stratDoc : {};
+  const v2 = convertStratV1ToV2({ ...src, scope: 'solo' }, { defaultScope: 'solo' });
+  const isFa = locale === 'fa';
+  const titleClean = cleanText(v2.title || '', 100);
+  const notesClean = cleanText(v2.notes || '', 160);
+  const actualCnt = Array.isArray(v2.layers?.actual) ? v2.layers.actual.length : 0;
+  const suggestedCnt = Array.isArray(v2.layers?.suggested) ? v2.layers.suggested.length : 0;
+  const utilCnt = Array.isArray(v2.layers?.utility) ? v2.layers.utility.length : 0;
+  const sightCnt = Array.isArray(v2.layers?.sightlines) ? v2.layers.sightlines.length : 0;
+  const timingCnt = Array.isArray(v2.layers?.timing) ? v2.layers.timing.length : 0;
+  const totalElements = actualCnt + suggestedCnt + utilCnt + sightCnt + timingCnt;
+
+  if (!titleClean && totalElements === 0) return null;
+
+  const slug = normalizeMapSlug(v2.slug || 'mirage') || 'mirage';
+  const mapLabel = slug.charAt(0).toUpperCase() + slug.slice(1);
+  const side = v2.side === 'CT' ? 'CT' : 'T';
+  const safeIdCandidate = String(stratId || src.id || '').trim();
+  const linkedStratId = VALID_STRAT_LINK_ID_RE.test(safeIdCandidate) ? safeIdCandidate : '';
+  const stratUrl = buildStratBoardDeepLink(v2, { stratId: linkedStratId });
+
+  const displayTitle = titleClean || (isFa ? `تاکتیک ${mapLabel}` : `${mapLabel} Strat`);
+  const text = cleanText(
+    isFa
+      ? `تمرین تاکتیک «${displayTitle}» (${mapLabel} · ${side})`
+      : `Practice strat "${displayTitle}" (${mapLabel} · ${side})`,
+    300
+  );
+
+  const metaParts = [];
+  if (v2.source_context?.roundNumber) {
+    metaParts.push(isFa ? `راند ${v2.source_context.roundNumber}` : `R${v2.source_context.roundNumber}`);
+  }
+  if (suggestedCnt > 0) {
+    metaParts.push(isFa ? `${suggestedCnt} المان طرح` : `${suggestedCnt} plan item${suggestedCnt === 1 ? '' : 's'}`);
+  }
+  if (utilCnt > 0) {
+    metaParts.push(isFa ? `${utilCnt} یوتیلیتی` : `${utilCnt} utility`);
+  }
+  if (sightCnt > 0) {
+    metaParts.push(isFa ? `${sightCnt} خط دید` : `${sightCnt} sightline${sightCnt === 1 ? '' : 's'}`);
+  }
+  if (actualCnt > 0) {
+    metaParts.push(isFa ? 'مقایسه قبل/بعد' : 'Before/After');
+  }
+  if (notesClean) metaParts.push(notesClean);
+
+  const prefix = metaParts.join(' · ');
+  const maxPrefixLen = Math.max(0, 500 - stratUrl.length - 3);
+  const trimmedPrefix = prefix.length > maxPrefixLen ? `${prefix.slice(0, Math.max(0, maxPrefixLen - 1))}…` : prefix;
+  const description = (trimmedPrefix ? `${trimmedPrefix} · ${stratUrl}` : stratUrl).slice(0, 500);
+
+  return {
+    text,
+    description,
+    source: 'manual',
+    mapSlug: slug,
+    ...(linkedStratId ? { linkedStratId } : {}),
+    stratUrl,
+  };
+}
+
+export function extractStratLinkFromTodo(todoItem = {}) {
+  const item = todoItem && typeof todoItem === 'object' ? todoItem : {};
+  const rawDesc = String(item.description || '');
+  const fullMatch = rawDesc.match(STRAT_TODO_LINK_RE);
+  const mapOnlyMatch = !fullMatch ? rawDesc.match(STRAT_TODO_MAP_ONLY_RE) : null;
+
+  const rawSlug = String(item.mapSlug || fullMatch?.[1] || mapOnlyMatch?.[1] || '').trim().toLowerCase();
+  const safeSlug = rawSlug ? normalizeMapSlug(rawSlug) : '';
+  const rawId = String(item.linkedStratId || fullMatch?.[2] || '').trim();
+  const safeStratId = VALID_STRAT_LINK_ID_RE.test(rawId) ? rawId : '';
+
+  if (!safeSlug || (!safeStratId && !fullMatch && !mapOnlyMatch)) {
+    return null;
+  }
+
+  const url = safeStratId
+    ? `/lineups?tab=board&map=${encodeURIComponent(safeSlug)}&stratId=${encodeURIComponent(safeStratId)}`
+    : `/lineups?tab=board&map=${encodeURIComponent(safeSlug)}`;
+
+  const cleanDescription = rawDesc
+    .replace(/\s*·?\s*\/lineups\?tab=board&map=[a-z0-9_]+(?:&stratId=[A-Za-z0-9_-]{4,80})?/g, '')
+    .trim();
+
+  return {
+    mapSlug: safeSlug,
+    stratId: safeStratId,
+    url,
+    cleanDescription,
+  };
+}
+
+export const STRAT_CLUB_ROLE_META = Object.freeze({
+  entry: Object.freeze({
+    id: 'entry',
+    badge: 'ENT',
+    color: '#fb7185',
+    defaultIndex: 0,
+    i18nKey: 'stratBoard.clubRoleEntry',
+  }),
+  support: Object.freeze({
+    id: 'support',
+    badge: 'SUP',
+    color: '#38bdf8',
+    defaultIndex: 1,
+    i18nKey: 'stratBoard.clubRoleSupport',
+  }),
+  awp: Object.freeze({
+    id: 'awp',
+    badge: 'AWP',
+    color: '#facc15',
+    defaultIndex: 2,
+    i18nKey: 'stratBoard.clubRoleAwp',
+  }),
+  igl: Object.freeze({
+    id: 'igl',
+    badge: 'IGL',
+    color: '#b4f71e',
+    defaultIndex: 3,
+    i18nKey: 'stratBoard.clubRoleIgl',
+  }),
+  lurk: Object.freeze({
+    id: 'lurk',
+    badge: 'LUR',
+    color: '#c084fc',
+    defaultIndex: 4,
+    i18nKey: 'stratBoard.clubRoleLurk',
+  }),
+});
+
+export function getDefaultRoleForToken(tokenLabel = 'T1') {
+  const clean = String(tokenLabel || '').trim().toUpperCase();
+  const match = clean.match(/^(?:CT|T)([1-5])$/);
+  if (!match) return 'entry';
+  const idx = Number(match[1]) - 1;
+  return STRAT_CLUB_ROLES[idx] || 'entry';
+}
+
+export function buildClubFiveRolePresetDoc(mapSlug = 'mirage', side = 'T', { level = 'upper', title = '' } = {}) {
+  const slug = normalizeMapSlug(mapSlug || 'mirage', { fallback: 'mirage' });
+  const multiLevel = MULTI_LEVEL_SET.has(slug);
+  const safeLevel = multiLevel && level === 'lower' ? 'lower' : 'upper';
+  const safeSide = String(side || 'T').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+  const prefix = safeSide === 'CT' ? 'CT' : 'T';
+
+  const anchorPoints = safeSide === 'CT'
+    ? [
+        { x: 300, y: 290, arrowTo: { x: 250, y: 390 } },
+        { x: 375, y: 350, arrowTo: { x: 320, y: 420 } },
+        { x: 510, y: 390, arrowTo: { x: 510, y: 470 } },
+        { x: 645, y: 355, arrowTo: { x: 690, y: 430 } },
+        { x: 745, y: 295, arrowTo: { x: 780, y: 390 } },
+      ]
+    : [
+        { x: 320, y: 740, arrowTo: { x: 300, y: 560 } },
+        { x: 400, y: 790, arrowTo: { x: 380, y: 615 } },
+        { x: 512, y: 800, arrowTo: { x: 512, y: 635 } },
+        { x: 615, y: 775, arrowTo: { x: 590, y: 605 } },
+        { x: 745, y: 720, arrowTo: { x: 760, y: 525 } },
+      ];
+
+  const items = [];
+  for (let i = 0; i < STRAT_CLUB_ROLES.length; i += 1) {
+    const role = STRAT_CLUB_ROLES[i];
+    const meta = STRAT_CLUB_ROLE_META[role];
+    const anchor = anchorPoints[i];
+    const tokenLabel = `${prefix}${i + 1}`;
+    items.push({
+      id: `club_tk_${role}_${i + 1}`,
+      kind: 'token',
+      label: tokenLabel,
+      side: safeSide,
+      role,
+      x: anchor.x,
+      y: anchor.y,
+      level: safeLevel,
+    });
+    const phase = i === 0 ? 'phase_2' : (i === 1 ? 'phase_1' : (i === 4 ? 'phase_3' : 'phase_2'));
+    items.push({
+      id: `club_arr_${role}_${i + 1}`,
+      kind: 'arrow',
+      role,
+      phase,
+      offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase],
+      color: meta.color,
+      level: safeLevel,
+      points: [
+        { x: anchor.x, y: anchor.y },
+        { x: anchor.arrowTo.x, y: anchor.arrowTo.y },
+      ],
+    });
+  }
+
+  const utilityItems = safeSide === 'CT'
+    ? [
+        {
+          id: 'club_uv_smoke_1',
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'support',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'stand',
+          radius: 36,
+          origin: { x: 375, y: 350 },
+          landing: { x: 300, y: 495 },
+          level: safeLevel,
+        },
+        {
+          id: 'club_uv_molo_2',
+          kind: 'utility_vector',
+          grenade: 'molotov',
+          role: 'igl',
+          phase: 'phase_2',
+          offset_sec: 3,
+          throw_style: 'runthrow',
+          radius: 34,
+          origin: { x: 645, y: 355 },
+          landing: { x: 700, y: 505 },
+          level: safeLevel,
+        },
+        {
+          id: 'club_uv_flash_3',
+          kind: 'utility_vector',
+          grenade: 'flash',
+          role: 'support',
+          phase: 'phase_3',
+          offset_sec: 6,
+          throw_style: 'popflash',
+          radius: 26,
+          origin: { x: 390, y: 370 },
+          landing: { x: 265, y: 465 },
+          level: safeLevel,
+        },
+      ]
+    : [
+        {
+          id: 'club_uv_smoke_1',
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'support',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'jumpthrow',
+          radius: 38,
+          origin: { x: 400, y: 790 },
+          landing: { x: 360, y: 470 },
+          level: safeLevel,
+        },
+        {
+          id: 'club_uv_smoke_2',
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'igl',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'jumpthrow',
+          radius: 38,
+          origin: { x: 615, y: 775 },
+          landing: { x: 525, y: 455 },
+          level: safeLevel,
+        },
+        {
+          id: 'club_uv_flash_3',
+          kind: 'utility_vector',
+          grenade: 'flash',
+          role: 'support',
+          phase: 'phase_2',
+          offset_sec: 3,
+          throw_style: 'popflash',
+          radius: 26,
+          origin: { x: 410, y: 690 },
+          landing: { x: 310, y: 500 },
+          level: safeLevel,
+        },
+        {
+          id: 'club_uv_molo_4',
+          kind: 'utility_vector',
+          grenade: 'molotov',
+          role: 'entry',
+          phase: 'phase_3',
+          offset_sec: 6,
+          throw_style: 'runthrow',
+          radius: 34,
+          origin: { x: 325, y: 600 },
+          landing: { x: 270, y: 410 },
+          level: safeLevel,
+        },
+      ];
+
+  const safeTitle = cleanText(title, STRAT_LIMITS.maxTitleLen)
+    || `${slug.toUpperCase()} ${safeSide} 5-Role Default`;
+
+  return {
+    schemaVersion: 2,
+    version: 2,
+    scope: 'club',
+    source: 'club',
+    slug,
+    map: `de_${slug}`,
+    level: safeLevel,
+    side: safeSide,
+    title: safeTitle,
+    items,
+    utilityItems,
+    notes: '',
+  };
+}
+
+export function buildClubUtilityTimingSummary(stratDoc = {}) {
+  const src = stratDoc && typeof stratDoc === 'object' ? stratDoc : {};
+  const isV2 = src.schema_version === STRAT_SCHEMA_V2_VERSION && src.layers && typeof src.layers === 'object';
+  const items = isV2
+    ? (Array.isArray(src.layers.suggested) ? src.layers.suggested : [])
+    : (Array.isArray(src.items) ? src.items : []);
+  const utilityItems = isV2
+    ? (Array.isArray(src.layers.utility) ? src.layers.utility : [])
+    : (Array.isArray(src.utilityItems) ? src.utilityItems : []);
+
+  const roleMap = new Map();
+  for (const it of items) {
+    if (!it || it.kind !== 'token') continue;
+    const role = String(it.role || '').trim().toLowerCase();
+    if (!ROLES_SET.has(role) || roleMap.has(role)) continue;
+    roleMap.set(role, {
+      tokenLabel: String(it.label || ''),
+      itemId: String(it.id || ''),
+    });
+  }
+
+  const roles = STRAT_CLUB_ROLES.map((role) => {
+    const found = roleMap.get(role);
+    return {
+      role,
+      badge: STRAT_CLUB_ROLE_META[role].badge,
+      color: STRAT_CLUB_ROLE_META[role].color,
+      assigned: Boolean(found),
+      tokenLabel: found?.tokenLabel || '',
+      itemId: found?.itemId || '',
+    };
+  });
+  const assignedCount = roles.filter((r) => r.assigned).length;
+
+  const phaseBuckets = new Map();
+  for (const phase of STRAT_TIMING_PHASES) {
+    phaseBuckets.set(phase, {
+      phase,
+      offsetSec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase],
+      label: formatPhaseOffsetLabel(phase, STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase]),
+      count: 0,
+      utilityCount: 0,
+      actionCount: 0,
+      items: [],
+    });
+  }
+
+  const pushEntry = (entry, isUtility) => {
+    const phase = String(entry?.phase || '').trim().toLowerCase();
+    if (!PHASES_SET.has(phase)) return;
+    const bucket = phaseBuckets.get(phase);
+    const offsetSec = Number.isFinite(Number(entry?.offset_sec))
+      ? Math.max(0, Math.min(120, Math.round(Number(entry.offset_sec) * 10) / 10))
+      : STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase];
+    const role = ROLES_SET.has(String(entry?.role || '').trim().toLowerCase())
+      ? String(entry.role).trim().toLowerCase()
+      : '';
+    bucket.items.push({
+      id: String(entry?.id || ''),
+      kind: isUtility ? String(entry?.grenade || 'utility_vector') : String(entry?.kind || 'action'),
+      isUtility,
+      role,
+      offsetSec,
+      throwStyle: isUtility ? String(entry?.throw_style || 'stand') : '',
+    });
+    bucket.count += 1;
+    if (isUtility) bucket.utilityCount += 1;
+    else bucket.actionCount += 1;
+  };
+
+  for (const uv of utilityItems) {
+    if (uv && typeof uv === 'object') pushEntry(uv, true);
+  }
+  for (const it of items) {
+    if (!it || typeof it !== 'object' || it.kind === 'token') continue;
+    const isUtil = it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he';
+    pushEntry(it, isUtil);
+  }
+
+  const phases = STRAT_TIMING_PHASES.map((p) => {
+    const b = phaseBuckets.get(p);
+    b.items.sort((a, c) => a.offsetSec - c.offsetSec);
+    return b;
+  });
+  const totalSyncedUtilities = phases.reduce((acc, p) => acc + p.utilityCount, 0);
+  const totalSyncedActions = phases.reduce((acc, p) => acc + p.count, 0);
+
+  return {
+    roles,
+    assignedCount,
+    totalRoles: STRAT_CLUB_ROLES.length,
+    phases,
+    totalSyncedUtilities,
+    totalSyncedActions,
+  };
+}

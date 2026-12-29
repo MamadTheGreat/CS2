@@ -2,9 +2,9 @@
 
 > **تاریخ تدوین:** ۲۸ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v5.0` ([`docs/archive/STATUS_V5.md`](./docs/archive/STATUS_V5.md) — `۵۹ / ۵۹ ✅`) + ارتقاهای پس از آن (نوار/دکمهٔ واضح قطع اتصال Google Drive، بلور لودینگ صفحه، Tooltip فازهای اسموک در رادار، فعال‌سازی Ghost در تمام راندها، هماهنگ‌سازی شمارندهٔ یوتیلیتی رادار، منوی پشتهٔ اسکرول‌دار رویدادهای هم‌پوشان و پاک‌سازی ریشهٔ پروژه — سرویس‌ورکر **`cs2-lobby-pwa-v138`**)  
-> **فاز فعلی پروژه:** 🟢 **فاز ۱ تکمیل شد (`۹ / ۹ ✅`) · فاز ۲ تکمیل شد (`۱۵ / ۱۵ ✅`) · فاز ۳ تکمیل شد (`۱۴ / ۱۴ ✅`) · فاز ۴ تکمیل شد (`۱۲ / ۱۲ ✅`) · فاز ۵ در حال اجرا (`۸ / ۱۶ 🟡`)** · پیشرفت کل: **`۵۸ / ۷۲ ✅` (`۸۱٪`)**  
-> **وضعیت اجرایی:** ✅ **اقدام `۵.۳.۲` با موفقیت تکمیل شد (گام `۵.۳`: `۲ / ۳ 🟡`):** افزودن و یکپارچه‌سازی دکمهٔ «باز کردن روی تخته تاکتیک» در هر ۳ سطح رابط کاربری — کارت مکث لحظهٔ حساس بازپخش ۲بعدی (`open-critical-strat`)، پنل جانبی رویداد رادار تمام‌صفحه (`open-event-strat` + هلپر خالص `buildRadarEventStratDraft`) و کارت خطاهای راندی (`data-mistake-strat`) — متصل به هندلر یکپارچهٔ `openStratBoardFromMatchHandoff` در `matches.js` با `Auto-Seeding` خودکار فریم واقعی (`buildStratSceneFromReplayMoment`)، ادغام لایهٔ پیشنهادی مربی و ایزوله‌سازی کامل `club_lobby` از `public_user`؛ کلیدهای متقارن `fa`/`en` (`3294 / 208`)، استایل `.cs2-radar-fs__strat-btn`، ارتقای سرویس‌ورکر به **`cs2-lobby-pwa-v169`** + تست `strat_open_handoff_test.mjs` (`5/5`) و **`Regression [173]`** (`241/241` PASS)؛ **اقدام عملی بعدی: `۵.۳.۳`** — افزودن پیوند برگشت از تخته تاکتیک به دقیقاً همان راند/`tick` در بازپخش ۲بعدی.  
-> **مستندات فنی مکمل `v6.0`:** [`V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md) · [`V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) · [`V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) · [`V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) · [`V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md) · [`V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
+> **فاز فعلی پروژه:** ✅ **تمام `۶` فاز و `۲۵` گام اصلی `v6.0` تکمیل شدند (`۶ / ۶` فاز ✅ · `۲۵ / ۲۵` گام ✅)** · پیشرفت کل: **`۷۲ / ۷۲ ✅` (`۱۰۰٪`)**  
+> **وضعیت اجرایی:** 🎉 **اقدام `۶.۲.۳`، گام `۶.۲` (`۳ / ۳ ✅`)، فاز `۶` (`۶ / ۶ ✅`) و کل نقشهٔ راه `MatchMind CS2 v6.0` رسماً بسته شدند (`۷۲ / ۷۲ ✅`)** — نسخهٔ نهایی در [`/docs/archive/STATUS_V6.md`](./docs/archive/STATUS_V6.md) بایگانی، هر `۶` سند `V6_PHASE*_SPEC.md` به `/docs/archive/` منتقل، و تمام مستندات مرجع (`AGENTS.md`، `README.md`، `PROJECT_MAP.md`، `CODING_CONVENTIONS.md`، `DOCS_INDEX.md`، `AI_MASTER_PROMPT.md`) با **`cs2-lobby-pwa-v178`** هم‌تراز شدند؛ **اقدام عملی بعدی: ندارد — نقشهٔ راه `MatchMind CS2 v6.0` با `۷۲ / ۷۲ ✅` به‌صورت کامل بسته شد.**  
+> **مستندات فنی مکمل `v6.0` (بایگانی‌شده):** [`V6_PHASE1_SECURITY_SPEC.md`](./docs/archive/V6_PHASE1_SECURITY_SPEC.md) · [`V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) · [`V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/archive/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) · [`V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/archive/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) · [`V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/archive/V6_PHASE5_STRAT_BOARD_SPEC.md) · [`V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
 >
 > ⚠️ **قانون الزامی به‌روزرسانی (Mandatory Tracking Rule):**  
 > **پس از انجام هر تغییر و اتمام هر «اقدام عملی» (سطح ۳)، «گام اصلی» (سطح ۲) یا «فاز اصلی» (سطح ۱)، وضعیت آن مورد باید فوراً در همین فایل (`STATUS.md`) به‌روزرسانی شود:**  
@@ -63,12 +63,12 @@
 
 | فاز | سند مکمل | موضوع اصلی |
 | :---: | :--- | :--- |
-| **۱** | [`/docs/V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md) | گارد سیاست‌محور `route-policy`، اعتبارسنجی ورودی، چرخهٔ حذف داده و تست‌های `RT-9`/`RT-10` |
-| **۲** | [`/docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) | ممیزی ۵بخشی کل آمارها، بازطراحی `win_prob_table.mjs` و تست‌های `Reconciliation` |
-| **۳** | [`/docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) | دانش فضایی ۹ مپ، پنجرهٔ رفتاری `5–8s`، مدل ترکیبی `Model C` یوتیلیتی و `critical_moments` |
-| **۴** | [`/docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) | بافت مشترک `CoachSceneContext`، مستر پرامپت واحد مربی، مکث خودکار بازپخش و اکشن‌های تصویری |
-| **۵** | [`/docs/V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md) | اسکیمای `v2` تخته تاکتیک، `Before/After`، `Auto-Seeding`، جریان فردی و تعمیم به کلاب ۵v۵ |
-| **۶** | [`/docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md) | گیت نهایی کیفیت/امنیت/PWA و همگام‌سازی مستندات + بایگانی `v6.0` |
+| **۱** | [`/docs/archive/V6_PHASE1_SECURITY_SPEC.md`](./docs/archive/V6_PHASE1_SECURITY_SPEC.md) | گارد سیاست‌محور `route-policy`، اعتبارسنجی ورودی، چرخهٔ حذف داده و تست‌های `RT-9`/`RT-10` |
+| **۲** | [`/docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md) | ممیزی ۵بخشی کل آمارها، بازطراحی `win_prob_table.mjs` و تست‌های `Reconciliation` |
+| **۳** | [`/docs/archive/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/archive/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md) | دانش فضایی ۹ مپ، پنجرهٔ رفتاری `5–8s`، مدل ترکیبی `Model C` یوتیلیتی و `critical_moments` |
+| **۴** | [`/docs/archive/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/archive/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md) | بافت مشترک `CoachSceneContext`، مستر پرامپت واحد مربی، مکث خودکار بازپخش و اکشن‌های تصویری |
+| **۵** | [`/docs/archive/V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/archive/V6_PHASE5_STRAT_BOARD_SPEC.md) | اسکیمای `v2` تخته تاکتیک، `Before/After`، `Auto-Seeding`، جریان فردی و تعمیم به کلاب ۵v۵ |
+| **۶** | [`/docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md) | گیت نهایی کیفیت/امنیت/PWA و همگام‌سازی مستندات + بایگانی `v6.0` |
 
 ---
 
@@ -80,16 +80,16 @@
 | **۲** | حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند | ۵ | ۱۵ | ۱۵ / ۱۵ | ✅ تکمیل شده |
 | **۳** | موتور درک عمیق تاکتیکی CS2 | ۵ | ۱۴ | ۱۴ / ۱۴ | ✅ تکمیل شده |
 | **۴** | مستر پرامپت واحد مربی، بافت مشترک و بازپخش ۲بعدی | ۴ | ۱۲ | ۱۲ / ۱۲ | ✅ تکمیل شده |
-| **۵** | بلوغ کامل تخته تاکتیک (`فردی → گروهی`) | ۶ | ۱۶ | ۸ / ۱۶ | 🟡 در حال اجرا |
-| **۶** | ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات | ۲ | ۶ | ۰ / ۶ | ⚪ در انتظار |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۵۸ / ۷۲** | **۸۱٪** |
+| **۵** | بلوغ کامل تخته تاکتیک (`فردی → گروهی`) | ۶ | ۱۶ | ۱۶ / ۱۶ | ✅ تکمیل شده |
+| **۶** | ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات | ۲ | ۶ | ۶ / ۶ | ✅ تکمیل شده |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v6.0`** | **۲۵** | **۷۲** | **۷۲ / ۷۲** | **۱۰۰٪** |
 
 ---
 
 ## ۵. جزئیات کامل فازها، گام‌ها و اقدامات عملی
 
 ### فاز ۱ — معماری امنیتی یکپارچه (`Security-by-Default`) · `۹ / ۹` ✅
-*سند مرجع:* [`/docs/V6_PHASE1_SECURITY_SPEC.md`](./docs/V6_PHASE1_SECURITY_SPEC.md)
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE1_SECURITY_SPEC.md`](./docs/archive/V6_PHASE1_SECURITY_SPEC.md)
 
 #### گام ۱.۱ — گارد مرکزی سیاست‌محور روی تمام مسیرهای سرور · `۳ / ۳` ✅
 - [x] **`1.1.1`** ساخت `server/middleware/route-policy.js` (`definePolicyRoute` با ۴ سطح `public_read` / `solo_owner` / `club_member` / `club_admin` و خطا در صورت نبود سیاست صریح هنگام boot).
@@ -109,7 +109,7 @@
 ---
 
 ### فاز ۲ — حسابرسی عمیق آمارها و بازطراحی احتمال برد / نوسان راند · `۱۵ / ۱۵` ✅
-*سند مرجع:* [`/docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md)
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md`](./docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md)
 
 #### گام ۲.۱ — ممیزی آمارهای پایهٔ نبرد و بقا · `۳ / ۳` ✅
 - [x] **`2.1.1`** ممیزی و اصلاح موارد مرزی `K/D/A`, `ADR`, `HS%` و `Multi-kills` (warmup، knife، TK، suicide، OT، بات/disconnect و دمیج واقعی بالای HP).
@@ -139,7 +139,7 @@
 ---
 
 ### فاز ۳ — موتور درک عمیق تاکتیکی CS2 · `۱۴ / ۱۴` ✅
-*سند مرجع:* [`/docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md)
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md`](./docs/archive/V6_PHASE3_TACTICAL_INTELLIGENCE_SPEC.md)
 
 #### گام ۳.۱ — لایهٔ دانش فضایی ۹ مپ اصلی (`Spatial Map Knowledge`) · `۳ / ۳` ✅
 - [x] **`3.1.1`** تعریف اسکیمای `/demo-extractor/data/map_tactics/<map>.json` (`choke_points`, `bombsite_entrances`, `common_holds`, `key_sightlines`, `retake_lanes`, برچسب طبقه).
@@ -168,7 +168,7 @@
 ---
 
 ### فاز ۴ — مستر پرامپت واحد مربی، بافت مشترک و بازپخش ۲بعدی · `۱۲ / ۱۲` ✅
-*سند مرجع:* [`/docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md)
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md`](./docs/archive/V6_PHASE4_AI_MASTER_PROMPT_AND_REPLAY_SPEC.md)
 
 #### گام ۴.۱ — بافت مشترک واحد (`Unified Coach Context`) · `۳ / ۳` ✅
 - [x] **`4.1.1`** تعریف قرارداد `CoachSceneContext` مشترک بین داشبورد، جزئیات بازی، خطاهای راندی، رادار، بازپخش و تخته تاکتیک.
@@ -192,8 +192,8 @@
 
 ---
 
-### فاز ۵ — بلوغ کامل تخته تاکتیک (`فردی → گروهی`) · `۸ / ۱۶` 🟡
-*سند مرجع:* [`/docs/V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/V6_PHASE5_STRAT_BOARD_SPEC.md)
+### فاز ۵ — بلوغ کامل تخته تاکتیک (`فردی → گروهی`) · `۱۶ / ۱۶` ✅
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE5_STRAT_BOARD_SPEC.md`](./docs/archive/V6_PHASE5_STRAT_BOARD_SPEC.md)
 
 #### گام ۵.۱ — اسکیمای نسخه‌دار و معماری لایه‌های جدید · `۳ / ۳` ✅
 - [x] **`5.1.1`** تعریف `strat.schema.v2` (`schema_version`, `scope: solo|club`, `source_context`, لایه‌های `actual`/`suggested`/`utility`/`sightlines`/`timing`) با سازگاری عقب‌رو با طرح‌های `v1`.
@@ -205,42 +205,164 @@
 - [x] **`5.2.2`** افزودن ابزار مخروط خط دید / زاویهٔ هولد (`FOV / Hold Angle Cone`) با کنترل زاویه و طول.
 - [x] **`5.2.3`** افزودن بردار کامل پرتاب یوتیلیتی (`Origin → Landing` + شعاع اثر) و برچسب فاز زمانی (`0s / +3s / +6s`).
 
-#### گام ۵.۳ — ورود مستقیم سناریو از دمو و بازپخش (`Auto-Seeding`) · `۲ / ۳` 🟡
+#### گام ۵.۳ — ورود مستقیم سناریو از دمو و بازپخش (`Auto-Seeding`) · `۳ / ۳` ✅
 - [x] **`5.3.1`** ساخت تابع خالص `buildStratSceneFromReplayMoment` برای قرار دادن موقعیت واقعی بازیکنان، طبقه، بمب و یوتیلیتی فعال روی لایهٔ `actual`.
 - [x] **`5.3.2`** افزودن دکمهٔ «باز کردن روی تخته تاکتیک» در کارت مکث بازپخش، پنل رویداد رادار و کارت خطاهای راندی.
-- [ ] **`5.3.3`** افزودن پیوند برگشت از تخته تاکتیک به دقیقاً همان راند/`tick` در بازپخش ۲بعدی.
+- [x] **`5.3.3`** افزودن پیوند برگشت از تخته تاکتیک به دقیقاً همان راند/`tick` در بازپخش ۲بعدی.
 
-#### گام ۵.۴ — جریان کامل تخته تاکتیک فردی (`solo_pro`) · `۰ / ۳` ⚪
-- [ ] **`5.4.1`** اتصال `open_strat_board_draft` مربی به لایهٔ `suggested` با پیش‌نمایش `Human-in-the-Loop` و امکان ویرایش دستی.
-- [ ] **`5.4.2`** تکمیل مدیریت ذخیره/فهرست/نام‌گذاری/حذف طرح‌های شخصی در `strats.json` داخل Google Drive (`CS2 Data`، توکن RAM).
-- [ ] **`5.4.3`** افزودن دکمهٔ «تبدیل این تاکتیک به تمرین `To-Do`» متصل به داشبورد شخصی.
+#### گام ۵.۴ — جریان کامل تخته تاکتیک فردی (`solo_pro`) · `۳ / ۳` ✅
+- [x] **`5.4.1`** اتصال `open_strat_board_draft` مربی به لایهٔ `suggested` با پیش‌نمایش `Human-in-the-Loop` و امکان ویرایش دستی.
+- [x] **`5.4.2`** تکمیل مدیریت ذخیره/فهرست/نام‌گذاری/حذف طرح‌های شخصی در `strats.json` داخل Google Drive (`CS2 Data`، توکن RAM).
+- [x] **`5.4.3`** افزودن دکمهٔ «تبدیل این تاکتیک به تمرین `To-Do`» متصل به داشبورد شخصی.
 
-#### گام ۵.۵ — تعمیم به تخته تاکتیک گروهی (کلاب ۵v۵) · `۰ / ۲` ⚪
-- [ ] **`5.5.1`** فعال‌سازی چیدمان ۵نفرهٔ نقش‌محور (`Entry/Support/AWP/IGL/Lurk`) و هماهنگی زمانی یوتیلیتی‌ها در فضای کلاب ۵v۵ (فقط عضو/ادمین).
-- [ ] **`5.5.2`** تغذیهٔ الگوهای ضعف/قوت پرتکرار تیم از تاریخچهٔ دموهای کلاب روی تخته تاکتیک کلاب با جداسازی کامل از `solo_pro`.
+#### گام ۵.۵ — تعمیم به تخته تاکتیک گروهی (کلاب ۵v۵) · `۲ / ۲` ✅
+- [x] **`5.5.1`** فعال‌سازی چیدمان ۵نفرهٔ نقش‌محور (`Entry/Support/AWP/IGL/Lurk`) و هماهنگی زمانی یوتیلیتی‌ها در فضای کلاب ۵v۵ (فقط عضو/ادمین).
+- [x] **`5.5.2`** تغذیهٔ الگوهای ضعف/قوت پرتکرار تیم از تاریخچهٔ دموهای کلاب روی تخته تاکتیک کلاب با جداسازی کامل از `solo_pro`.
 
-#### گام ۵.۶ — آزمون تجربهٔ کاربری، رندر و پایداری · `۰ / ۲` ⚪
-- [ ] **`5.6.1`** تست کامل لمس/موبایل، دسکتاپ، `RTL/LTR`، `Undo/Redo` و خروجی PNG خوانا (همراه Legend `Before/After`).
-- [ ] **`5.6.2`** افزودن تست‌های قراردادی و امنیتی اختصاصی برای تبدیل `v1 → v2`، مختصات `[0..1024]`، `Auto-Seeding` و عدم نشت `solo`/`club`.
+#### گام ۵.۶ — آزمون تجربهٔ کاربری، رندر و پایداری · `۲ / ۲` ✅
+- [x] **`5.6.1`** تست کامل لمس/موبایل، دسکتاپ، `RTL/LTR`، `Undo/Redo` و خروجی PNG خوانا (همراه Legend `Before/After`).
+- [x] **`5.6.2`** افزودن تست‌های قراردادی و امنیتی اختصاصی برای تبدیل `v1 → v2`، مختصات `[0..1024]`، `Auto-Seeding` و عدم نشت `solo`/`club`.
 
 ---
 
-### فاز ۶ — ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات · `۰ / ۶` ⚪
-*سند مرجع:* [`/docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
+### فاز ۶ — ممیزی نهایی، آزمون یکپارچه و همگام‌سازی مستندات · `۶ / ۶` ✅
+*سند مرجع (بایگانی):* [`/docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`](./docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md)
 
-#### گام ۶.۱ — گیت نهایی کیفیت، امنیت، دقت آماری و PWA · `۰ / ۳` ⚪
-- [ ] **`6.1.1`** عبور صفر-خطای تمام آزمون‌ها (`i18n:check`, `build`, `lint`, `smoke_contract`, `security_redteam`, اسکیما، `calibration_audit`, `win_prob_calibration`, `metrics_reconciliation`, `utility_model_c`, `coach_prompt_golden`, `firestore.rules.test.ts`).
-- [ ] **`6.1.2`** بررسی `CORE_ASSETS` و ارتقای نهایی `CACHE_NAME` در `/public/sw.js` و اطمینان از صفر بودن فایل خام دمو یا راز در `/public/`.
-- [ ] **`6.1.3`** عبور تمیز `compile_applet`، `lint_applet` و بررسی `cycles: 0`.
+#### گام ۶.۱ — گیت نهایی کیفیت، امنیت، دقت آماری و PWA · `۳ / ۳` ✅
+- [x] **`6.1.1`** عبور صفر-خطای تمام آزمون‌ها (`i18n:check`, `build`, `lint`, `smoke_contract`, `security_redteam`, اسکیما، `calibration_audit`, `win_prob_calibration`, `metrics_reconciliation`, `utility_model_c`, `coach_prompt_golden`, `firestore.rules.test.ts`).
+- [x] **`6.1.2`** بررسی `CORE_ASSETS` و ارتقای نهایی `CACHE_NAME` در `/public/sw.js` و اطمینان از صفر بودن فایل خام دمو یا راز در `/public/`.
+- [x] **`6.1.3`** عبور تمیز `compile_applet`، `lint_applet` و بررسی `cycles: 0`.
 
-#### گام ۶.۲ — همگام‌سازی کامل مستندات و بایگانی `v6.0` · `۰ / ۳` ⚪
-- [ ] **`6.2.1`** به‌روزرسانی `/AGENTS.md` و `/README.md` با آخرین نسخهٔ SW، آمار تست‌ها و معماری جدید `v6.0`.
-- [ ] **`6.2.2`** به‌روزرسانی `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/demo-extractor/Schema for AI/AI_MASTER_PROMPT.md`.
-- [ ] **`6.2.3`** بایگانی نسخهٔ نهایی بستهٔ `v6.0` در `/docs/archive/STATUS_V6.md` و انتقال اسناد `V6_PHASE*_SPEC.md` به `/docs/archive/`.
+#### گام ۶.۲ — همگام‌سازی کامل مستندات و بایگانی `v6.0` · `۳ / ۳` ✅
+- [x] **`6.2.1`** به‌روزرسانی `/AGENTS.md` و `/README.md` با آخرین نسخهٔ SW، آمار تست‌ها و معماری جدید `v6.0`.
+- [x] **`6.2.2`** به‌روزرسانی `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/demo-extractor/Schema for AI/AI_MASTER_PROMPT.md`.
+- [x] **`6.2.3`** بایگانی نسخهٔ نهایی بستهٔ `v6.0` در `/docs/archive/STATUS_V6.md` و انتقال اسناد `V6_PHASE*_SPEC.md` به `/docs/archive/`.
 
 ---
 
 ## ۶. لاگ اجرا و تغییرات (`Execution Log`)
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.2.3`، بستن رسمی گام `6.2` (`۳ / ۳ ✅`)، فاز `۶` (`۶ / ۶ ✅`) و کل نقشهٔ راه `MatchMind CS2 v6.0` (`۷۲ / ۷۲ ✅` — `۱۰۰٪`):**
+  - **انتقال و بایگانی اسناد تخصصی ۶ فاز `v6.0`:** هر ۶ سند `/docs/V6_PHASE1_SECURITY_SPEC.md` تا `/docs/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md` به `/docs/archive/` منتقل شدند و بنر استاندارد بایگانی (`Archived — v6.0`) + لینک‌های نسبی صحیح در ابتدای هرکدام ثبت شد؛ کپی منجمد‌شدهٔ نهایی در **`/docs/archive/STATUS_V6.md`** با حفظ فعال `/STATUS.md` ایجاد شد.
+  - **هم‌ترازسازی لینک‌ها و مرجع‌ها:** `AGENTS.md`، `README.md`، `docs/DOCS_INDEX.md`، `docs/PROJECT_MAP.md`، `docs/CODING_CONVENTIONS.md`، و کامنت‌های سرآیند `metrics_reconciliation_test.mjs` و `security_redteam_test.mjs` به‌روز شدند تا هیچ مسیر شکسته‌ای باقی نماند.
+  - **خلاصهٔ تکامل پروژه (`v5.0` → `v6.0`):**
+
+    | محور و شاخص کلیدی | وضعیت پایان `v5.0` (`۵۹ / ۵۹ ✅`) | وضعیت نهایی **`v6.0`** (`۷۲ / ۷۲ ✅`) |
+    | :--- | :--- | :--- |
+    | **امنیت و کنترل دسترسی** | رجیستری مسیرهای پراکنده و `RT-1..RT-8` (`35/35`) | گارد اجباری **`route-policy.js`** (`4` سطح)، **`input-guard.js`** ضد Prototype Pollution، پاک‌سازی یکپارچه خطا/حذف حساب و **`Red-Team RT-1..RT-10` (`43/43 PASS, 0 FINDINGS`)** + **`14/14` Firestore Rules (`257 expect()`)** |
+    | **آمارها، شفافیت و احتمال برد** | `win_prob_table` پایه بدون آزمون تطبیق متقابل | بازطراحی **`win_prob_table v6.0`** (تایمر C4، HP، کیت، اقتصاد `±22%`، `CT+T=100`)، کالیبراسیون صفر تناقض در **`metrics_reconciliation_test` (`7/7`)** و **`null`-Safe** روی دموهای قدیمی |
+    | **درک تاکتیکی و یوتیلیتی** | شمارش پایهٔ یوتیلیتی بدون بافت فضایی/زمانی | دانش فضایی ۹ مپ (`map_tactics/` + `tactical_geometry.mjs`)، پنجرهٔ رفتاری `5–8s`، **`Model C`** شرطی (`neutral_insufficient` با `score: null` در نبود شواهد — `16/16`) و **`critical_moments[]`** (۰ توکن در پخش) |
+    | **مربی هوشمند و بازپخش ۲بعدی** | پرامپت‌های پراکنده بدون بافت مکانی مشترک | **`CoachSceneContext`** مشترک + **`Tactical Fact Sheet`** + مستر پرامپت واحد **`coach-master-prompt.js`** با **`<<UNTRUSTED_DATA>>`** (`8/8 Golden`) + مکث خودکار بازپخش روی `critical_moments` و کارت اقدام تصویری |
+    | **تخته تاکتیک (`Solo → Club`)** | تختهٔ تک‌لایهٔ `v1` | **`strat.schema.v2`** (۵ لایه + `Before/After/Overlay` + مخروط دید `FOV` + بردار زمان‌بندی `0s/+3s/+6s` + `Auto-Seeding` از بازپخش + `HITL` + تبدیل به `To-Do` + کلاب ۵نقشه و الگوهای تاریخچه با جداسازی کامل `solo`/`club`) |
+    | **کیفیت کد، `i18n` و PWA** | `135` JS · `3,070/198` کلید · `188` smoke · `SW v111` | **`141` JS** (`cycles: 0`) · **`3,362/208` کلید (`56` ns)** · **`250/250` smoke** · **`42` سوئیت `.mjs`** · **`SW cs2-lobby-pwa-v178`** (`100%` JS/CSS کاربری و صفر فایل خام در `/public/`) |
+
+  - **فایل‌های ساخته‌شده/جابه‌جاشده/دست‌خورده:** `docs/archive/STATUS_V6.md`، `docs/archive/V6_PHASE1_SECURITY_SPEC.md` .. `docs/archive/V6_PHASE6_AUDIT_AND_DOCS_SPEC.md`، `AGENTS.md`، `README.md`، `docs/DOCS_INDEX.md`، `docs/PROJECT_MAP.md`، `docs/CODING_CONVENTIONS.md`، `demo-extractor/tests/metrics_reconciliation_test.mjs`، `demo-extractor/tests/security_redteam_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **ندارد — نقشهٔ راه `MatchMind CS2 v6.0` با `۷۲ / ۷۲ ✅` به‌صورت کامل بسته شد.**
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.2.2` (گام `6.2`: `۲ / ۳ 🟡` — همگام‌سازی مستندات فنی و مستر پرامپت اسکیمای AI با `v6.0`):**
+  - **به‌روزرسانی `/docs/PROJECT_MAP.md`:** همگام‌سازی سرصفحه، نمودار معماری، ۶ جریان داده، درخت واقعی فایل‌های دیسک (`server.js` با `140` خط، `83` فایل زیر `server/` شامل `route-policy.js`، `input-guard.js`، `coach-master-prompt.js`، `coach-scene-context.js`، `53` فایل زیر `public/js/` شامل `strat-board-state.js`، `42` سوئیت آزمون در `demo-extractor/tests/`، ماژول‌های `tactical_geometry.mjs`، `tactical_behavior.mjs`، `utility_effectiveness.mjs`، `critical_moments.mjs`، `tactical_fact_sheet.mjs`، `strat_schema_v2.mjs`، داده‌های `map_tactics/` و `strat.schema.v2.json`، `radar-map.js` با `8,783` خط، `node_pipeline.mjs` با `12,424` خط، `i18n.js` با `3,362` کلید / `56` namespace و سرویس‌ورکر `cs2-lobby-pwa-v178`)، جدول کشف قابلیت‌ها و دستورات گیت (`250` smoke، `43/43` Red-Team، `14/14` Firestore).
+  - **به‌روزرسانی `/docs/CODING_CONVENTIONS.md`:** به‌روزرسانی آمار واقعی فایل‌های یکپارچه، قواعد امنیتی `route-policy.js` (`allowPublicUser: false`)، `coach-master-prompt.js` (`<<UNTRUSTED_DATA>>`)، محدودیت‌های `strat.schema.v2` (`[0..1024]` و پاک‌سازی `[<>]`)، صداقت `null`-Safe مدل ترکیبی `Model C` (`neutral_insufficient`) و قوانین `14/14` Firestore.
+  - **به‌روزرسانی `/docs/DOCS_INDEX.md`:** همگام‌سازی توضیح فایل‌های مرجع (`AGENTS.md`، `README.md`، `PROJECT_MAP.md`، `CODING_CONVENTIONS.md`، `STATUS.md`) و وضعیت ۶ سند `V6_PHASE*_SPEC.md` در `v6.0`.
+  - **به‌روزرسانی `/demo-extractor/Schema for AI/AI_MASTER_PROMPT.md`:** هم‌ترازسازی کامل قرارداد استخراج JSON (`cs2-ai-overview` v1.2.0 / `cs2-ai-deep` v1.1.0 + فیلدهای اختیاری `v4`/`v5`/`v6`) با مستر پرامپت زمان اجرای `server/services/ai-context/coach-master-prompt.js` (`v6.0.0`): ثبت قرارداد کامل `Model C` (`utility_impact_tier`، `utility_score` `null`-Safe، `utility_confidence`، `reason_tags`، `evidence`، `model_c_summary` و تفکیک `tactical_denial` از `neutral_insufficient`)، `critical_moments[]` (حداکثر ۱۵ لنگر)، `Tactical Fact Sheet`، `CoachSceneContext`، حصار `<<UNTRUSTED_DATA>>`، ساختار ۵بخشی خروجی، سقف ۳ فراخوانی ابزار با تأیید HITL و بازهٔ `[0..1024]` در `draw_strat_diagram`.
+  - **آزمون‌های تأییدشده پس از ویرایش:** `coach_prompt_golden_test.mjs` (`8/8`)، `v5_schema_contract_test.mjs` (`11/11`)، `smoke_contract_test.mjs --strict` (`250 passed, 0 failed`) و `security_redteam_test.mjs --strict` (`43/43 PASS, 0 FINDINGS`).
+  - **فایل‌های دست‌خورده:** `docs/PROJECT_MAP.md`، `docs/CODING_CONVENTIONS.md`، `docs/DOCS_INDEX.md`، `demo-extractor/Schema for AI/AI_MASTER_PROMPT.md`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۲.۳`** — بایگانی نسخهٔ نهایی بستهٔ `v6.0` در `/docs/archive/STATUS_V6.md` و انتقال اسناد `V6_PHASE*_SPEC.md` به `/docs/archive/`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.2.1` (گام `6.2`: `۱ / ۳ 🟡` — همگام‌سازی `/AGENTS.md` و `/README.md` با نسخهٔ نهایی `v6.0`):**
+  - **به‌روزرسانی `/AGENTS.md`:** همگام‌سازی معرفی معماری دو‌فضایی با قابلیت‌های `v6.0` (`strat.schema.v2`، `CoachSceneContext`، `critical_moments`، تخته تاکتیک ۵نقشهٔ کلاب و الگوهای تاریخچهٔ کلاب)، ارجاع نقشهٔ راه فعال `v6.0` و اسناد `V6_PHASE*.md`، ثبت سرویس‌ورکر **`cs2-lobby-pwa-v178`**، گنجاندن خط‌قرمزهای گارد سیاست‌محور `route-policy` / `input-guard`، مستر پرامپت واحد (`<<UNTRUSTED_DATA>>`)، مدل ترکیبی `Model C` (`neutral_insufficient` با `score: null`) و `win_prob_table v6.0`، به‌همراه به‌روزرسانی کامل دستورات گیت تأیید و آمار واقعی (`3362/208` کلید، `141` فایل، `250/250`، `43/43`، `14/14` و تمام سوئیت‌های `v6.0`).
+  - **به‌روزرسانی `/README.md`:** افزودن بخش معماری و قابلیت‌های کلیدی `v6.0` (`route-policy`، `Model C`، مستر پرامپت واحد + مکث خودکار بازپخش، تخته تاکتیک `v2`)، همگام‌سازی بخش انگلیسی و فارسی با **`cs2-lobby-pwa-v178`** و کامل‌کردن دستورات Verify برای گیت‌های `v6.0`.
+  - **فایل‌های دست‌خورده:** `AGENTS.md`، `README.md`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۲.۲`** — به‌روزرسانی `/docs/PROJECT_MAP.md`، `/docs/CODING_CONVENTIONS.md`، `/docs/DOCS_INDEX.md` و `/demo-extractor/Schema for AI/AI_MASTER_PROMPT.md`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.1.3` و پایان گام `6.1` (`۳ / ۳ ✅` — عبور تمیز `compile_applet`، `lint_applet` و ممیزی `cycles: 0`):**
+  - **ممیزی کامل گراف وابستگی و انزوای Barrel:** پیمایش **`156`** فایل JS/MJS (`server.js`, `server/`, `public/`, `demo-extractor/`, `scripts/`) و **`613`** یال import ایستا و پویا با نتیجهٔ **`cycles: 0`**، **`missing_imports: 0`** و **`0`** نقض الگوی Barrel در زیرماژول‌های `demo-insights`، `sheets-store`، `ai-context`، `demo-pipeline` و `drive`.
+  - **تأیید ساخت و لینت اپلت:** عبور تمیز `compile_applet` و `lint_applet` (`141` فایل JS + `eslint firestore.rules`) بدون هیچ خطا یا هشدار.
+  - **فایل‌های دست‌خورده:** `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۲.۱`** — به‌روزرسانی `/AGENTS.md` و `/README.md` با آخرین نسخهٔ SW، آمار تست‌ها و معماری جدید `v6.0`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.1.2` (گام `6.1`: `۲ / ۳ 🟡` — تکمیل `CORE_ASSETS`، ارتقای PWA و ممیزی بهداشت `/public/`):**
+  - **سرویس‌ورکر و PWA (`/public/sw.js`):** ارتقای `CACHE_NAME` به **`cs2-lobby-pwa-v178`** و افزودن ۸ فایل CSS صفحات کاربری (`coach.css`، `dashboard.css`، `legal.css`، `maps.css`، `matches.css`، `sample.css`، `settings.css`، `upload.css`) به `CORE_ASSETS` (با حفظ استثنای عمدی `/css/pages/admin.css`) تا پوشش تمام فایل‌های اجرایی JS، CSS غیرِادمین، `/data/lineups/*.json`، `/sample/mirage-sample.json` و آیکون‌های `manifest.webmanifest` در کش آفلاین PWA کامل شود.
+  - **ممیزی بهداشت `/public/` و رگرسیون دائمی (`/demo-extractor/tests/smoke_contract_test.mjs`):** تأیید صفر بودن فایل خام دمو (`.dem`/`.bz2`/`.gz`/`PBDEMS2`/`HL2DEMO`)، فایل >2MB و کلید خصوصی یا راز سرور در کل درخت `/public/` و ثبت **`Regression [182]`** برای قفل خودکار این شرایط.
+  - **آزمون‌ها و گیت‌ها:** `npm run i18n:check` (`3362/208`)، `npm run build` و `npm run lint` (`141` فایل JS + `eslint firestore.rules`)، `smoke_contract_test.mjs --strict` (**`250 passed, 0 failed`**)، `security_redteam_test.mjs --strict` (**`43/43 PASS, 0 FINDINGS`**) و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های دست‌خورده:** `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۱.۳`** — عبور تمیز `compile_applet`، `lint_applet` و بررسی `cycles: 0`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `6.1.1` (گام `6.1`: `۱ / ۳ 🟡` — عبور صفر-خطای تمام آزمون‌های کیفیت، امنیت، اسکیما، کالیبراسیون و قوانین داده):**
+  - **گیت‌های پایه و زبان:** `npm run i18n:check` (`PASSED` — کلاینت `fa=3362, en=3362` در `56` namespace، `HTML t() refs=530`، سرور `fa=208, en=208`، `persianInEn=0`)، `npm run build` (`141` فایل JS بدون خطا) و `npm run lint` (`141` فایل JS + `eslint firestore.rules`).
+  - **گیت‌های امنیت، قرارداد و قوانین داده:** `node demo-extractor/tests/smoke_contract_test.mjs --strict` (**`249 passed, 0 failed`**، صفر هشدار مبنا)، `node demo-extractor/tests/security_redteam_test.mjs --strict` (**`43/43 PASS, 0 FINDINGS`** در `RT-1..RT-10`) و `bun test firestore.rules.test.ts` (**`14 pass, 0 fail, 257 expect()`** شامل `Pillar 9..11`).
+  - **گیت‌های اسکیما، آمار، کالیبراسیون و مربی:** `v5_schema_contract_test.mjs` (`11/11`)، `calibration_audit_test.mjs` (`BASELINE_RECORDED` — `21/21`, `MAE=0.3ms`, `0/15 FP`)، `win_prob_calibration_test.mjs` (`8/8`)، `metrics_reconciliation_test.mjs` (`7/7`)، `utility_model_c_test.mjs` (`16/16`)، `coach_prompt_golden_test.mjs` (`8/8`) و عبور کامل تمام **۴۲ فایل آزمون `.mjs`** در `demo-extractor/tests/` بدون هیچ خطا.
+  - **فایل‌های دست‌خورده:** `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۱.۲`** — بررسی `CORE_ASSETS` و ارتقای نهایی `CACHE_NAME` در `/public/sw.js` و اطمینان از صفر بودن فایل خام دمو یا راز در `/public/`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.6.2`، پایان گام `5.6` (`۲ / ۲ ✅`) و بستن کامل فاز ۵ (`۱۶ / ۱۶ ✅`):**
+  - **سوئیت قراردادی و امنیتی فاز ۵ (`/demo-extractor/tests/strat_phase5_security_contract_test.mjs` — `6/6 ✅`):**
+    1. بررسی تبدیل `v1 → v2` روی هر سه قالب legacy (`v1_board`، `v1_personal`، `v1_club` سریالایزشده در Sheets)، ویژگی idempotency (`v2 → v2`)، یکتا‌سازی شناسه‌های تکراری بین لایه‌ها، حذف `target_item_id` معلق، نگاشت تک‌طبقه (`de_mirage`) در برابر دوطبقه (`de_nuke`/`de_vertigo`) و انطباق با `strat.schema.v2.json`؛
+    2. اعتبارسنجی یکپارچهٔ بازهٔ مختصات `[0..1024]`، سقف عناصر (`maxTotalElements=320`، `maxAiElements=18`، `maxArrowPoints=180`، `150 KB`) و مسدودسازی کلیدهای `__proto__`/`constructor`/`prototype` در `validateStratCoordinate`، `validateStratImportPayload` (تمام ۵ لایهٔ `v2`)، `validateCoachToolCall('draw_strat_diagram')`، `validateStratSemanticInvariants` و `normalizeClubStratPayload`؛
+    3. آزمون سرتاسری `Auto-Seeding` روی فیکسچر واقعی `v4_mechanics_replay_reference.parsed.json` (`buildAiPairFromParsed` ← `buildStratSceneFromReplayMoment`)، حذف بازیکنان خارج از بازه/`NaN`، کالیبراسیون چندطبقهٔ `de_nuke`/`de_vertigo`، خنثی‌سازی کاراکترهای کنترل/برچسب در فیلدهای متنی و ممانعت از path traversal و schemeهای غیرمجاز در `buildStratReplayReturnUrl`؛
+    4. ایزوله‌سازی `solo`/`club`: اطمینان از پاک‌شدن شناسه‌ها و تیم‌های کلاب در `normalizePersonalStratRecord`، `applyCoachDraftToSuggestedLayer`، `buildPracticeTodoFromStrat`، `resolveCoachSpacePolicy`، `validateCoachActionOwnershipAndScope` (`CLUB_LEAK_BLOCKED`) و `scrubClubLeaksInValue`، به‌همراه ممیزی استاتیک `lineups.js` (صفر فراخوانی به `/api/lobby/strats`) و `lobby.routes.js` (صفر `allowPublicUser: true` و حفاظت `GET /api/lobby/strats/insights`)؛
+    5. کنترل `Undo/Redo` روی نمایش مستقل لایه‌ها در `createStratV2StateController` و عدم رندر نوار/نقش‌های کلاب در خروجی SVG و Canvas PNG حالت `solo`.
+  - **بهبود دفاع در عمق و گسترش Red-Team (`/public/js/components/strat-board.js`، `/demo-extractor/tests/security_redteam_test.mjs`، `/public/sw.js`):** هم‌ترازی حذف `[<>]` در `normalizeStratDocument` (`title` و `notes`)، تطبیق قرارداد فراخوانی آبجکتی `{ name, arguments }` در `RT-2.2` / `RT-2.3` / `RT-3.4` برای بررسی دقیق کدهای خطا (`INVALID_COORDINATE`، `UNKNOWN_FIELD`، `TOOL_CALL_LIMIT_EXCEEDED`، `CLUB_ACCESS_FORBIDDEN`، `ROUND_OUT_OF_MATCH_RANGE`)، افزودن چک **`RT-2.5`** (تبدیل `v1 → v2`، مختصات `[0..1024]`، `Auto-Seeding` و ایزوله‌سازی `solo`/`club`) و گنجاندن `GET /api/lobby/strats/insights` در `RT-3.1` (**`43/43 PASS, 0 FINDINGS`**)، و ارتقای `CACHE_NAME` سرویس‌ورکر به **`cs2-lobby-pwa-v177`**.
+  - **آزمون‌ها و گیت‌ها:** ثبت **`Regression [181]`** در `smoke_contract_test.mjs` — `strat_phase5_security_contract_test.mjs` (`6/6 ✅`)، `i18n:check` (`fa=3362, en=3362` در `56` namespace، `HTML=530`، سرور `208/208`، `persianInEn=0`)، `smoke_contract --strict` (`249 passed, 0 failed`)، `security_redteam --strict` (`43/43 PASS, 0 FINDINGS`)، `v5_schema_contract_test.mjs` (`11/11`)، `calibration_audit_test.mjs` (`BASELINE_RECORDED`)، و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `demo-extractor/tests/strat_phase5_security_contract_test.mjs`، `public/js/components/strat-board.js`، `demo-extractor/tests/security_redteam_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `public/sw.js`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`۶.۱.۱`** — عبور صفر-خطای تمام آزمون‌ها (`i18n:check`, `build`, `lint`, `smoke_contract`, `security_redteam`, اسکیما، `calibration_audit`, `win_prob_calibration`, `metrics_reconciliation`, `utility_model_c`, `coach_prompt_golden`, `firestore.rules.test.ts`).
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.6.1` (گام `5.6`: `۱ / ۲ 🟡` — تست و اصلاح تجربهٔ کاربری لمس/موبایل، دسکتاپ، `RTL/LTR`، `Undo/Redo` و خروجی PNG خوانا):**
+  - **بهینه‌سازی خروجی PNG در Canvas 2D (`/public/js/components/strat-board.js`):** افزایش `STRAT_PNG_FOOTER_H` به `96px`، افزودن رندر بمب `C4` در `drawItems2D` هم‌تراز با SVG، قفل `canvas.dir = 'ltr'` و `ctx.textAlign = 'left'` در فوتر (رفع برش متن در حالت `RTL` فارسی)، حفظ عبارت قراردادی `Before (dashed) vs After (solid) · <mode>` و رسم نوار Legend بصری شامل خطوط خط‌چین/توپر `Before/After` با شمارنده، چیپ‌های رنگی `0s/+3s/+6s` و خلاصهٔ ۵ نقش کلاب (بدون نمایش در حالت `solo`).
+  - **اصلاح تعامل لمسی، کلید میانبر و `Undo/Redo` (`/public/js/components/strat-board.js`):** اصلاح شرط `disabled` دکمهٔ `Clear` برای طرح‌های صرفاً دارای `utilityItems`/`sightlineItems`/`timingItems`، افزایش `hitRadius` در `pointerType === 'touch'` (`38px`/`34px`)، پاک‌سازی `selectedUtilityId` هنگام انتخاب المان عادی، حفظ برچسب فاز زمانی حین کشیدن فلش، افزودن `sliderUndoBaseDoc` برای `Undo` تک‌مرحله‌ای اسلایدرهای FOV و شعاع، و هرس انتخاب‌های کهنه هنگام `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`.
+  - **واکنش‌گرایی موبایل و PWA (`/public/css/pages/lineups.css`، `/public/css/pages/lobby.css`، `/public/sw.js`):** افزودن اهداف لمسی `>= 40px` در `@media (max-width: 640px)` با ویژگی‌های منطقی `RTL/LTR`، جلوگیری از سرریز نشان مقایسه و چیپ‌ها، و ارتقای `CACHE_NAME` به **`cs2-lobby-pwa-v176`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_ux_png_legend_test.mjs` (`4/4 ✅`) و ثبت **`Regression [180]`** در `smoke_contract_test.mjs` — `i18n:check` (`3362 / 208`, `HTML=530`, صفر فارسی در `en`), `smoke_contract --strict` (`248 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `public/js/components/strat-board.js`، `public/css/pages/lineups.css`، `public/css/pages/lobby.css`، `public/sw.js`، `demo-extractor/tests/strat_ux_png_legend_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.6.2`** — افزودن تست‌های قراردادی و امنیتی اختصاصی برای تبدیل `v1 → v2`، مختصات `[0..1024]`، `Auto-Seeding` و عدم نشت `solo`/`club`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.5.2` و گام `5.5` (گام `5.5`: `۲ / ۲ ✅` — تغذیهٔ الگوهای ضعف/قوت پرتکرار تاریخچهٔ کلاب روی تخته تاکتیک):**
+  - **تولیدکنندهٔ خالص الگوها (`/server/services/club-scouting.js`):** افزودن `buildPatternSeedDoc` و export تابع خالص `buildClubStratInsights(appData, { targetTeamId, mapSlug, side, locale, minGames })` مبتنی صرفاً بر تاریخچهٔ ۵v۵ کلاب (صفر اتصال به Google Drive/Firestore یا فضای فردی)؛ برگشت امن `status: 'insufficient_sample', patterns: []` هنگام `< 3` مسابقه و تولید تا ۴ الگوی پرتکرار (`WEAK_MAP_RETAKE_SETUP`، `STRONG_MAP_DEFAULT_EXECUTE`، `ROLE_GAP_LAYERED_EXECUTE`، `CONTAIN_KEY_THREAT_SETUP`) همراه `seedHints` معتبر اسکیمای `v2` (`scope: 'club'`, `source: 'club'`, مختصات `[0..1024]`, ۵ نقش متمایز و بردارهای یوتیلیتی فازبندی‌شدهٔ `0s/+3s/+6s` + مخروط خط دید در حالت مهار تهدید).
+  - **مسیر سیاست‌محور سرور (`/server/routes/lobby.routes.js`):** ثبت `GET /api/lobby/strats/insights` با `policy.get(..., { access: 'club_member', allowPublicUser: false, rateLimitProfile: 'user' })` و اعتبارسنجی ورودی/تیم/نقشه بدون نشت داده به کاربران عمومی یا مهمان.
+  - **رابط کاربری تخته تاکتیک کلاب (`/public/js/lobby/strats.js` و `/public/css/pages/lobby.css`):** export تابع `renderClubInsightsSectionHtml`، وضعیت بارگذاری و تغییر تیم هدف (`data-club-insight-team`) صرفاً هنگام `!isLobbyReadOnly()`، دکمهٔ تک‌کلیکی «بارگذاری روی تخته کلاب» (`data-club-apply-pattern`) برای تبدیل `seedHints` به پیش‌نویس جدید `club` با escape کامل `esc()` و استایل منطقی `RTL/LTR` منحصراً در `lobby.css`.
+  - **دوزبانه‌سازی و PWA:** افزودن ۱۴ کلید متقارن `fa`/`en` در `stratBoard` داخل `/public/i18n/i18n.js` (`3362 / 3362` در `56` namespace، `HTML=530`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v175`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_club_insights_test.mjs` (`4/4 ✅`) و ثبت **`Regression [179]`** در `smoke_contract_test.mjs` — `i18n:check` (`3362 / 208`), `smoke_contract --strict` (`247 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `server/services/club-scouting.js`، `server/routes/lobby.routes.js`، `public/js/lobby/strats.js`، `public/css/pages/lobby.css`، `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/strat_club_insights_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.6.1`** — تست کامل لمس/موبایل، دسکتاپ، `RTL/LTR`، `Undo/Redo` و خروجی PNG خوانا (همراه Legend `Before/After`).
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.5.1` (گام `5.5`: `۱ / ۲ 🟡` — چیدمان ۵نفرهٔ نقش‌محور و هماهنگی زمانی یوتیلیتی در کلاب ۵v۵):**
+  - **ارتقای ذخیره‌سازی سرور به `v2` (`/server/services/sheets-store/strats.js`):** پشتیبانی کامل از `role`، `phase`، `offset_sec`، `utilityItems`، `sightlineItems`، `timingItems`، `beforeItems`، `compare_mode` و `layer_visibility` همراه اعتبارسنجی دقیق `[0..1024]`، سقف هر لایه و ضد-prototype-pollution؛ حفظ صددرصدی `version: 1` برای طرح‌های قدیمی `v1_club` تا سازگاری با `detectStratSchemaVersion` نشکند و حفظ کامل `allowPublicUser: false` روی `/api/lobby/strats`.
+  - **توابع خالص نقش و زمان‌بندی (`/public/js/components/strat-board-state.js`):** افزودن `STRAT_CLUB_ROLE_META`، `getDefaultRoleForToken`، `buildClubFiveRolePresetDoc` (تولید چیدمان ۵نفره `T1..T5` / `CT1..CT5` همراه بردارهای یوتیلیتی فازبندی‌شده در `0s/+3s/+6s` و پشتیبانی `upper`/`lower` مپ‌هایی مثل Nuke) و `buildClubUtilityTimingSummary` (پوشش ۵ نقش و خط زمان مرتب‌شدهٔ فازها).
+  - **رابط کاربری ایزولهٔ کلاب (`/public/js/components/strat-board.js` و `/public/js/lobby/strats.js`):** فعال‌سازی `clubMode: true` فقط از `/lobby/strats` (پیش‌فرض `false` برای حفظ ایزوله‌سازی کامل `/lineups` و `solo_pro`)، رندر نشان نقش (`ENT/SUP/AWP/IGL/LUR`) زیر مهره‌ها در SVG و خروجی PNG (`Canvas 2D`)، انتخابگر نقش + دکمهٔ پریست ۵نقش (`Undo/Redo`-پذیر)، بازتخصیص نقش مهرهٔ انتخاب‌شده، کارت وضعیت ۵ نقش و خط زمان همگام یوتیلیتی، و نشان‌های نقش/یوتیلیتی روی کارت‌های ذخیرهٔ کلاب همراه حفظ صفحهٔ قفل مهمان/`public_user`.
+  - **استایل، دوزبانه‌سازی و PWA:** افزودن استایل‌های منطقی `RTL/LTR` منحصراً در `/public/css/pages/lobby.css`، افزودن ۱۷ کلید متقارن `fa`/`en` در `stratBoard` داخل `/public/i18n/i18n.js` (`3348 / 3348` در `56` namespace، `HTML=516`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v174`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_club_roles_test.mjs` (`4/4 ✅`) و ثبت **`Regression [178]`** در `smoke_contract_test.mjs` — `i18n:check` (`3348 / 208`)، `smoke_contract --strict` (`246 passed, 0 failed`)، `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`)، `v5_schema_contract_test.mjs` (`11/11`)، `calibration_audit_test.mjs` (`BASELINE_RECORDED`)، و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `server/services/sheets-store/strats.js`، `public/js/components/strat-board-state.js`، `public/js/components/strat-board.js`، `public/js/lobby/strats.js`، `public/css/pages/lobby.css`، `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/strat_club_roles_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.5.2`** — تغذیهٔ الگوهای ضعف/قوت پرتکرار تیم از تاریخچهٔ دموهای کلاب روی تخته تاکتیک کلاب با جداسازی کامل از `solo_pro`.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.4.3` و گام `5.4` (گام `5.4`: `۳ / ۳ ✅` — تبدیل تاکتیک به تمرین `To-Do` متصل به داشبورد شخصی):**
+  - **توابع خالص و سازگاری با Firestore (`/public/js/components/strat-board-state.js`):** افزودن `buildStratBoardDeepLink`، `buildPracticeTodoFromStrat` و `extractStratLinkFromTodo` با اعتبارسنجی امن مپ/`stratId`، پاک‌سازی `<>`، سقف `300`/`500` کاراکتر، خلاصهٔ راند/لایه‌ها، جداسازی کامل `solo`/`club` و کدگذاری امن لینک داخلی `/lineups?tab=board&map=...&stratId=...` در `description` تا بدون هیچ تغییری در `firestore.rules` یا قرارداد `Pillar 11` روی Firestore، Drive و حافظهٔ محلی کار کند.
+  - **پل دوطرفهٔ داشبورد و تخته تاکتیک (`/public/js/components/todo-card.js` و `/public/js/pages/lineups.js`):** حفظ فرادادهٔ اختیاری `linkedStratId`/`mapSlug` روی نسخهٔ کلاینت/Drive (`sanitizeUserTodoInput` همچنان دقیقاً ۷ فیلد مجاز Firestore را می‌فرستد)، رندر دکمهٔ `data-nav-link` «باز کردن در تخته تاکتیک» با escape کامل روی کارت `To-Do` داشبورد، افزودن دکمهٔ `convert-to-todo` در پنل استراتژی‌های شخصی، ذخیرهٔ خودکار `linked_todo_id` روی طرح Drive، نشان `To-Do فعال` روی pill طرح، پشتیبانی دیپ‌لینک `?stratId=` (با پیام اطلاع‌رسانی در صورت حذف‌شدن طرح)، و اشتراک در برش `todos` برای بروزرسانی آنی نشان پس از تیک‌زدن تمرین.
+  - **استایل، دوزبانه‌سازی و PWA:** افزودن استایل‌های منطقی `RTL/LTR` برای `.todo-list__meta-row` / `.todo-list__strat-link` در `/public/css/shell.css` و `.sb-saved-pill__badge--todo` در `/public/css/pages/lineups.css`، افزودن ۸ کلید متقارن `fa`/`en` در `lineups` داخل `/public/i18n/i18n.js` (`3331 / 3331` در `56` namespace، `HTML=514`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v173`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_todo_bridge_test.mjs` (`4/4 ✅`) و ثبت **`Regression [177]`** در `smoke_contract_test.mjs` — `i18n:check` (`3331 / 208`), `smoke_contract --strict` (`245 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `public/js/components/strat-board-state.js`، `public/js/components/todo-card.js`، `public/js/pages/lineups.js`، `public/css/shell.css`، `public/css/pages/lineups.css`، `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/strat_todo_bridge_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.5.1`** — فعال‌سازی چیدمان ۵نفرهٔ نقش‌محور (`Entry/Support/AWP/IGL/Lurk`) و هماهنگی زمانی یوتیلیتی‌ها در فضای کلاب ۵v۵ (فقط عضو/ادمین).
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.4.2` (گام `5.4`: `۲ / ۳ 🟡` — مدیریت کامل `v2` برای ذخیره/فهرست/نام‌گذاری/حذف `strats.json` روی Google Drive):**
+  - **موتور Drive و اسکیمای `v2` (`/public/js/core/drive/drive-index.js` و `/public/js/core/drive.js`):** ارتقای `normalizePersonalStratRecord` و `saveDriveStrats`/`loadDriveStrats` به `schemaVersion: 2` با استفاده از `convertStratV1ToV2` (حفظ ۵ لایهٔ `actual`/`suggested`/`utility`/`sightlines`/`timing`، `source_context`، `compare_mode`، `layer_visibility`، `linked_todo_id`، `tags` و `is_coach_draft`، ارتقای تمیز طرح‌های قدیمی `v1`، پاک‌سازی `<>` و حذف `author` کلاب در فضای `solo`)، حفظ محافظ‌های `hasForbiddenStratPrototypeKey` و `STRAT_MAX_BYTES = 150 * 1024` (توکن درایو همچنان صرفاً در RAM بدون ذخیره در `localStorage`/`sessionStorage`)، و افزودن/re-export تابع `renameDriveStrat(stratId, nextTitle, opts)` با خطاهای `INVALID_STRAT_TITLE`/`STRAT_NOT_FOUND` بدون دست‌زدن به لایه‌ها.
+  - **رابط کاربری مدیریت آرشیو (`/public/js/pages/lineups.js`):** افزودن دکمهٔ بروزرسانی از Drive (`refresh-strats`)، نوار جستجو و فیلتر نقشه (`data-board-strat-search` و `data-board-strat-map-filter`)، نشان‌های `قبل/بعد` و `چندلایه`، تغییر نام درون‌خطی (`data-board-rename-strat`/`form`/`input`/`cancel-rename` + کلید `Escape`)، محافظ `skipBoardCaptureOnce` برای جلوگیری از بازنویسی عنوان یا طرح جدید هنگام رندر، حفظ فوکوس/مکان‌نما، نگهداری حذف دومرحله‌ای بدون دیالوگ بومی، و پاک‌سازی لیسنرهای `change` و `submit` در `unmount()`.
+  - **استایل، دوزبانه‌سازی و PWA:** افزودن استایل‌های منطقی `RTL/LTR` در `/public/css/pages/lineups.css`، افزودن ۱۷ کلید متقارن `fa`/`en` در `lineups` داخل `/public/i18n/i18n.js` (`3323 / 3323` در `56` namespace، `HTML=514`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v172`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_drive_crud_test.mjs` (`4/4 ✅`) و ثبت **`Regression [176]`** در `smoke_contract_test.mjs` — `i18n:check` (`3323 / 208`), `smoke_contract --strict` (`244 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `public/js/core/drive/drive-index.js`، `public/js/core/drive.js`، `public/js/pages/lineups.js`، `public/css/pages/lineups.css`، `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/strat_drive_crud_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.4.3`** — افزودن دکمهٔ «تبدیل این تاکتیک به تمرین `To-Do`» متصل به داشبورد شخصی.
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.4.1` (آغاز گام `5.4`: `۱ / ۳ 🟡` — پیش‌نمایش `Human-in-the-Loop` و ویرایش دستی لایهٔ `suggested` مربی):**
+  - **توابع خالص ادغام لایه (`/public/js/components/strat-board-state.js` و re-export در `/public/js/components/strat-board.js`):** پیاده‌سازی `applyCoachDraftToSuggestedLayer(baseDoc, coachDraftDoc, opts)` برای اتصال امن `open_strat_board_draft` روی لایهٔ `suggested` با حفظ لایهٔ واقعی `actual`، ادغام `source_context`، `compare_mode: overlay`، حفظ طبقهٔ `lower` در `nuke` و clamp به `upper` در مپ‌های تک‌طبقه، ضد Prototype Pollution، محدودیت `[0..1024]` و جداسازی کامل `solo`/`club` (حذف `author` کلاب در `solo`) به‌همراه `isSuggestedItemsModified`.
+  - **جریان `Human-in-the-Loop` و حذف سریع (`/public/js/components/strat-board.js` و `/public/js/pages/matches.js`):** پیش‌فرض شدن ابزار `select` روی پیش‌نویس‌های مربی، اسنپ‌شات RAM-only (`originalCoachDraftItems`، صفر ذخیره در `localStorage`/`sessionStorage`)، افزودن نوار `.sb-hitl-bar` (`accept-coach-draft`، `reset-coach-draft` و `discard-coach-draft` با حفظ `actual` و تغییر نما به `before` هنگام رد، همگی قابل `Undo/Redo` روی دکمه و کلید میانبر)، افزودن نوار حذف سریع `.sb-selected-item-bar` (`delete-item`) برای لمس/موبایل، expose متدهای `applyCoachDraft`/`acceptCoachDraft`/`discardCoachDraft`/`getCoachDraftStatus` روی کنترلر، و استفاده از `applyCoachDraftToSuggestedLayer` در `openStratBoardFromMatchHandoff`.
+  - **استایل، دوزبانه‌سازی و PWA:** افزودن استایل‌های منطقی `RTL/LTR` در `/public/css/pages/lineups.css` و `/public/css/pages/lobby.css`، افزودن ۱۰ کلید متقارن `fa`/`en` در `stratBoard` داخل `/public/i18n/i18n.js` (`3306 / 3306` در `56` namespace، `HTML=514`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v171`**.
+  - **آزمون‌ها و گیت‌ها:** ساخت `/demo-extractor/tests/strat_coach_hitl_test.mjs` (`4/4 ✅`) و ثبت **`Regression [175]`** در `smoke_contract_test.mjs` — `i18n:check` (`3306 / 208`), `smoke_contract --strict` (`243 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های ساخته‌شده/دست‌خورده:** `public/js/components/strat-board-state.js`، `public/js/components/strat-board.js`، `public/js/pages/matches.js`، `public/css/pages/lineups.css`، `public/css/pages/lobby.css`، `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/strat_coach_hitl_test.mjs`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md`.
+  - **اقدام عملی بعدی:** **`5.4.2`** — تکمیل مدیریت ذخیره/فهرست/نام‌گذاری/حذف طرح‌های شخصی در `strats.json` داخل Google Drive (`CS2 Data`، توکن RAM).
+
+- **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.3.3` و گام `5.3` (گام `۵.۳`: `۳ / ۳ ✅` — پیوند برگشت دقیق از تخته تاکتیک به بازپخش ۲بعدی):**
+  - **ساخت URL امن و حفظ بافت (`/public/js/components/strat-board-state.js`):** پیاده‌سازی و export تابع خالص `buildStratReplayReturnUrl` با اعتبارسنجی امن `matchId` (رد `..` و اسکیماهای غیرمجاز `javascript:`/`data:`/`vbscript:`)، بررسی محدودهٔ `roundNumber` (`1..60`)، `tick` (`0..2000000`)، `sec` (`0..180`)، `cm` و `focus` و حفظ کامل `sourceContext` همراه ایزوله‌سازی هدف `personal` از `club_lobby`.
+  - **رندر دکمهٔ برگشت و مصرف دیپ‌لینک (`/public/js/components/strat-board.js`، `/public/js/pages/matches.js`، `/public/css/pages/lineups.css`، `/public/css/pages/lobby.css`):** نمایش `.sb-replay-back-btn` با `data-nav-link`، `data-sb-action="back-to-replay"` و callback اختیاری `opts.onBackToReplay`، عنوان اختصاصی `stratBoard.replaySceneTitle` برای صحنه‌های بازپخش، استایل دکمه در هر دو تم شخصی و کلاب، و مصرف کامل `pendingDeepLinkReplay` در `matches.js` از طریق `openMatchRoundReplay(...)`.
+  - **دوزبانه‌سازی و PWA:** افزودن کلیدهای متقارن `fa`/`en` (`stratBoard.replaySceneTitle` و `stratBoard.backToReplay` — کل کلاینت `3296 / 3296` در `56` namespace، `HTML=514`، سرور `208 / 208`، `persianInEn=0`) و ارتقای `CACHE_NAME` در `/public/sw.js` به **`cs2-lobby-pwa-v170`**.
+  - **آزمون‌ها و گیت‌ها:** عبور کامل `/demo-extractor/tests/strat_replay_return_link_test.mjs` (`4/4 ✅`) و ثبت **`Regression [174]`** در `smoke_contract_test.mjs` — `i18n:check` (`3296 / 208`), `smoke_contract --strict` (`242 passed, 0 failed`), `security_redteam --strict` (`42/42 PASS, 0 FINDINGS`), `v5_schema_contract_test.mjs` (`11/11`), `calibration_audit_test.mjs` (`BASELINE_RECORDED`), و `firestore.rules.test.ts` (`14 pass, 0 fail`, `257 expect()`).
+  - **فایل‌های دست‌خورده:** `public/i18n/i18n.js`، `public/sw.js`، `demo-extractor/tests/smoke_contract_test.mjs`، `STATUS.md` (در کنار ماژول‌ها/استایل‌ها و تست `strat_replay_return_link_test.mjs` آماده‌شده در `strat-board-state.js`، `strat-board.js`، `matches.js`، `lineups.css`، `lobby.css`).
+  - **اقدام عملی بعدی:** **`5.4.1`** — اتصال `open_strat_board_draft` مربی به لایهٔ `suggested` با پیش‌نمایش `Human-in-the-Loop` و امکان ویرایش دستی.
 
 - **۲۹ دسامبر ۲۰۲۶ — تکمیل اقدام `5.3.2` (گام `۵.۳`: `۲ / ۳ 🟡` — اتصال ۳ سطح UI بازپخش/رادار/خطاها به تخته تاکتیک با `Auto-Seeding`):**
   - **رادار تمام‌صفحه و کارت مکث (`/public/radar-map.js`):** افزودن دکمهٔ `data-fs-action="open-event-strat"` به `renderFsEventSidePanel` با پارامتر `hasStratBoard`، پیاده‌سازی و export هلپر خالص `buildRadarEventStratDraft(selectedEvent, dataset, opts)` (پشتیبانی از `kills`/`deaths` با زاویهٔ `yaw` نرمال‌شده بدون `-0`، `utility` با بردار `in_flight` + اسموک/مولی/فلش/HE فرود و `bomb_plants` با بمب کاشته‌شده و حامل بمب + الزام `upper` روی مپ‌های تک‌طبقه و حفظ `lower` روی دوطبقه) و اتصال هر دو دکمهٔ `open-event-strat` و `open-critical-strat` به `callbacks.onOpenStratBoard`.

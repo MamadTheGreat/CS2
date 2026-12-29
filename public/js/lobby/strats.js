@@ -9,6 +9,7 @@ import { ACTIVE_DUTY_MAPS, formatMapLabel, normalizeMapSlug } from '../core/maps
 import { subscribe } from '../core/state.js';
 import { esc, fmtDate, fmtDigits, getLocale, renderSkeleton, t, toast } from '../core/ui.js';
 import {
+  buildClubUtilityTimingSummary,
   consumePendingStratBoardDraft,
   mountStratBoard,
   normalizeStratDocument,
@@ -44,6 +45,102 @@ export function filterClubStrats(strats, { mapFilter = 'all', sideFilter = 'all'
   });
 }
 
+export function renderClubInsightsSectionHtml({
+  insights = null,
+  insightsLoading = false,
+  insightsError = '',
+  targetTeamId = '',
+} = {}) {
+  const isFa = getLocale() === 'fa';
+  if (insightsLoading && !insights) {
+    return `<section class="lobby-strat-insights card-surface">${renderSkeleton('rows', 2)}</section>`;
+  }
+  if (insightsError && !insights) {
+    return `<section class="lobby-strat-insights card-surface"><div class="lobby-strat-insights__empty"><p class="text-xs text-muted" style="margin:0;">${esc(insightsError)}</p></div></section>`;
+  }
+  const targets = Array.isArray(insights?.availableTargets) ? insights.availableTargets : [];
+  const activeTeamId = targetTeamId || insights?.targetTeam?.id || targets[0]?.id || '';
+  const matchesCount = Number(insights?.matchesAnalyzed || 0);
+  const minGames = Number(insights?.minGames || 3);
+  const patterns = Array.isArray(insights?.patterns) ? insights.patterns : [];
+
+  const teamsHtml = targets.length
+    ? `<div class="lobby-strat-insights__teams" role="group" aria-label="${esc(t('stratBoard.clubInsightsTeamAria', {}, pickLobbyText('Select club team for patterns', 'انتخاب تیم کلاب برای الگوها')))}">
+        ${targets
+          .map((tm) => `<button type="button" class="lobby-chip${String(tm.id) === String(activeTeamId) ? ' is-active' : ''}" data-club-insight-team="${esc(tm.id)}">${esc(tm.name)}</button>`)
+          .join('')}
+      </div>`
+    : '';
+
+  const presetLabel = (presetType) => {
+    if (presetType === 'retake_setup') return t('stratBoard.clubInsightsPresetRetake', {}, pickLobbyText('Retake', 'ریتیک'));
+    if (presetType === 'role_balance') return t('stratBoard.clubInsightsPresetRoles', {}, pickLobbyText('5-Role Balance', 'توازن ۵ نقش'));
+    if (presetType === 'threat_contain') return t('stratBoard.clubInsightsPresetCounter', {}, pickLobbyText('Counter Setup', 'مهار حریف'));
+    return t('stratBoard.clubInsightsPresetExecute', {}, pickLobbyText('Execute Setup', 'ست‌آپ حمله'));
+  };
+
+  const bodyHtml = (!insights || insights.status !== 'ready' || !patterns.length)
+    ? `<div class="lobby-strat-insights__empty" data-club-insights-empty>
+        <strong class="text-sm">${esc(t('stratBoard.clubInsightsEmptyTitle', {}, pickLobbyText('Not enough club match history yet', 'دادهٔ کافی برای استخراج الگوی تیمی نیست')))}</strong>
+        <p class="text-xs text-muted" style="margin:0;">${esc(
+          insights?.note || t(
+            'stratBoard.clubInsightsEmptySub',
+            { min: isFa ? fmtDigits(minGames) : minGames },
+            pickLobbyText(
+              `At least ${minGames} recorded 5v5 club matches are required to generate recurring setup and retake patterns.`,
+              `برای پیشنهاد خودکار ست‌آپ و ریتیک از روی تاریخچهٔ کلاب حداقل ${fmtDigits(minGames)} بازی ثبت‌شده لازم است.`
+            )
+          )
+        )}</p>
+      </div>`
+    : `<div class="lobby-strat-insights__grid">
+        ${patterns
+          .map((pat) => {
+            const isStrength = pat.kind === 'strength';
+            const kindLabel = isStrength
+              ? t('stratBoard.clubInsightsKindStrength', {}, pickLobbyText('Strength', 'نقطه قوت'))
+              : t('stratBoard.clubInsightsKindWeakness', {}, pickLobbyText('Weakness', 'نقطه ضعف'));
+            return `<article class="lobby-pattern-card is-${isStrength ? 'strength' : 'weakness'}" data-club-pattern-card="${esc(pat.id)}">
+              <div>
+                <div class="lobby-pattern-card__badges">
+                  <span class="lobby-pattern-badge is-${isStrength ? 'strength' : 'weakness'}">${esc(kindLabel)}</span>
+                  <span class="lobby-pattern-badge">${esc(presetLabel(pat.presetType))}</span>
+                  <span class="lobby-strat-side is-${esc(String(pat.side || 'T').toLowerCase())}">${esc(pat.side || 'T')}</span>
+                  <span class="lobby-strat-map dir-ltr">${esc(formatMapLabel(pat.map))}</span>
+                </div>
+                <strong class="lobby-pattern-card__title" style="margin-top:8px;">${esc(pat.title || '')}</strong>
+                <p class="lobby-pattern-card__desc" style="margin-top:4px;">${esc(pat.summary || '')}</p>
+              </div>
+              <div class="lobby-pattern-card__foot">
+                <button type="button" class="btn btn--accent-outline btn--sm" data-club-apply-pattern="${esc(pat.id)}">${esc(t('stratBoard.clubInsightsApplyBtn', {}, pickLobbyText('Load on Club Board', 'بارگذاری روی تخته کلاب')))}</button>
+              </div>
+            </article>`;
+          })
+          .join('')}
+      </div>`;
+
+  return `
+    <section class="lobby-strat-insights card-surface" data-club-insights-section>
+      <div class="lobby-strat-insights__head">
+        <div>
+          <h3 class="lobby-section-title" style="margin:0; font-size:0.96rem;">${esc(t('stratBoard.clubInsightsTitle', {}, pickLobbyText('Recurring Club Patterns from Match History', 'الگوهای پرتکرار تیم از تاریخچهٔ کلاب')))}</h3>
+          <p class="text-xs text-muted" style="margin:3px 0 0;">${esc(
+            t(
+              'stratBoard.clubInsightsSub',
+              { count: isFa ? fmtDigits(matchesCount) : matchesCount },
+              pickLobbyText(
+                `Setup and retake suggestions built from ${matchesCount} recorded 5v5 club matches (strictly isolated from solo space).`,
+                `پیشنهاد ست‌آپ و ریتیک بر اساس ${fmtDigits(matchesCount)} مسابقهٔ ثبت‌شده در کلاب ۵v۵ (کاملاً جدا از فضای شخصی).`
+              )
+            )
+          )}</p>
+        </div>
+        ${teamsHtml}
+      </div>
+      ${bodyHtml}
+    </section>`;
+}
+
 export function renderClubStratsPageHtml({
   readOnly = isLobbyReadOnly(),
   strats = [],
@@ -55,6 +152,10 @@ export function renderClubStratsPageHtml({
   loading = false,
   saving = false,
   error = '',
+  insights = null,
+  insightsLoading = false,
+  insightsError = '',
+  insightTeamId = '',
 } = {}) {
   const bannerHtml = renderLobbyBannerHtml({ activeSubKey: 'strats', readOnly });
 
@@ -116,6 +217,13 @@ export function renderClubStratsPageHtml({
           const author = String(st.authorName || '').trim() || t('stratBoard.clubAuthorFallback', {}, pickLobbyText('Club Member', 'عضو کلاب'));
           const updatedTxt = st.updatedAt ? fmtDate(st.updatedAt, { month: 'short', day: 'numeric' }) : '';
           const count = Array.isArray(st.items) ? st.items.length : 0;
+          const clubSummary = buildClubUtilityTimingSummary(st);
+          const badgesHtml = (clubSummary.assignedCount > 0 || clubSummary.totalSyncedUtilities > 0)
+            ? `<div class="lobby-strat-card__badges">
+                ${clubSummary.assignedCount > 0 ? `<span class="lobby-strat-badge is-roles${clubSummary.assignedCount === clubSummary.totalRoles ? ' is-full' : ''}">${esc(t('stratBoard.clubRolesFilledBadge', { count: isFa ? fmtDigits(clubSummary.assignedCount) : clubSummary.assignedCount, total: isFa ? fmtDigits(clubSummary.totalRoles) : clubSummary.totalRoles }, isFa ? `${fmtDigits(clubSummary.assignedCount)}/${fmtDigits(clubSummary.totalRoles)} نقش` : `${clubSummary.assignedCount}/${clubSummary.totalRoles} roles`))}</span>` : ''}
+                ${clubSummary.totalSyncedUtilities > 0 ? `<span class="lobby-strat-badge is-timing">${esc(t('stratBoard.clubUtilSyncedBadge', { count: isFa ? fmtDigits(clubSummary.totalSyncedUtilities) : clubSummary.totalSyncedUtilities }, isFa ? `${fmtDigits(clubSummary.totalSyncedUtilities)} یوتیلیتی همگام` : `${clubSummary.totalSyncedUtilities} synced util`))}</span>` : ''}
+              </div>`
+            : '';
 
           return `
             <article class="lobby-strat-card${isActive ? ' is-active' : ''}">
@@ -125,6 +233,7 @@ export function renderClubStratsPageHtml({
                   <span class="lobby-strat-map dir-ltr">${esc(formatMapLabel(st.slug))}</span>
                 </div>
                 <strong class="lobby-strat-card__title">${esc(title)}</strong>
+                ${badgesHtml}
                 <div class="lobby-strat-card__meta">
                   <span>${esc(t('stratBoard.clubByAuthor', { author }, pickLobbyText(`By ${author}`, `توسط ${author}`)))}</span>
                   <span>${esc(t('stratBoard.clubItemsCount', { count: isFa ? fmtDigits(count) : count }, isFa ? `${fmtDigits(count)} المان` : `${count} items`))}${updatedTxt ? ` · ${esc(updatedTxt)}` : ''}</span>
@@ -211,6 +320,8 @@ export function renderClubStratsPageHtml({
         <div class="lobby-strats-grid">${cardsHtml}</div>
       </section>
 
+      ${renderClubInsightsSectionHtml({ insights, insightsLoading, insightsError, targetTeamId: insightTeamId })}
+
       <section id="lobby-strat-board-host" class="lobby-strat-board-host" aria-label="${esc(t('stratBoard.clubBoardAria', {}, pickLobbyText('Club tactical strat board', 'تختهٔ تاکتیک کلاب')))}"></section>
     </div>`;
 }
@@ -235,6 +346,10 @@ export async function mount(container) {
     loading: !isLobbyReadOnly(),
     saving: false,
     error: '',
+    insights: null,
+    insightsLoading: !isLobbyReadOnly(),
+    insightsError: '',
+    insightTeamId: '',
   };
 
   const paint = () => {
@@ -271,6 +386,7 @@ export async function mount(container) {
         stratBoardCtrl = mountStratBoard(host, {
           mapSlug: state.mapFilter === 'all' ? 'mirage' : state.mapFilter,
           initialDoc: currentDoc,
+          clubMode: true,
           onChange: (nextDoc) => {
             currentDoc = nextDoc;
           },
@@ -279,10 +395,40 @@ export async function mount(container) {
     }
   };
 
+  const loadInsights = async (targetTeamId = state.insightTeamId) => {
+    if (isLobbyReadOnly()) {
+      state.insights = null;
+      state.insightsLoading = false;
+      state.insightsError = '';
+      return;
+    }
+    state.insightsLoading = true;
+    state.insightsError = '';
+    try {
+      const qs = new URLSearchParams();
+      if (targetTeamId) qs.set('targetTeamId', targetTeamId);
+      if (state.mapFilter && state.mapFilter !== 'all') qs.set('map', state.mapFilter);
+      if (state.sideFilter === 'T' || state.sideFilter === 'CT') qs.set('side', state.sideFilter);
+      const url = `/api/lobby/strats/insights${qs.toString() ? `?${qs.toString()}` : ''}`;
+      const res = await get(url, { headers: buildClubAuthHeaders() });
+      if (destroyed) return;
+      state.insights = res && typeof res === 'object' ? res : null;
+      if (res?.targetTeam?.id) state.insightTeamId = String(res.targetTeam.id);
+    } catch (err) {
+      if (destroyed) return;
+      state.insightsError = err?.message || t('stratBoard.clubInsightsLoadErr', {}, pickLobbyText('Failed to load recurring club patterns.', 'بارگذاری الگوهای تیمی کلاب ناموفق بود.'));
+    } finally {
+      state.insightsLoading = false;
+      if (!destroyed) paint();
+    }
+  };
+
   const loadStrats = async () => {
     if (isLobbyReadOnly()) {
       state.loading = false;
       state.strats = [];
+      state.insights = null;
+      state.insightsLoading = false;
       state.error = '';
       paint();
       return;
@@ -298,6 +444,7 @@ export async function mount(container) {
         currentDoc = normalizeStratDocument(state.strats[0]);
         state.activeStratId = state.strats[0].id;
       }
+      void loadInsights(state.insightTeamId);
     } catch (err) {
       if (destroyed) return;
       state.error = err?.message || t('stratBoard.clubLoadErr', {}, pickLobbyText('Failed to load club strategies.', 'بارگذاری استراتژی‌های کلاب ناموفق بود.'));
@@ -317,6 +464,52 @@ export async function mount(container) {
     }
 
     if (isLobbyReadOnly()) return;
+
+    const insightTeamBtn = target.closest('[data-club-insight-team]');
+    if (insightTeamBtn) {
+      const nextTeam = insightTeamBtn.getAttribute('data-club-insight-team') || '';
+      if (nextTeam && nextTeam !== state.insightTeamId) {
+        state.insightTeamId = nextTeam;
+        paint();
+        void loadInsights(nextTeam);
+      }
+      return;
+    }
+
+    const applyPatternBtn = target.closest('[data-club-apply-pattern]');
+    if (applyPatternBtn) {
+      const patId = applyPatternBtn.getAttribute('data-club-apply-pattern') || '';
+      const foundPat = (Array.isArray(state.insights?.patterns) ? state.insights.patterns : []).find(
+        (p) => String(p.id) === patId
+      );
+      if (foundPat && foundPat.seedHints) {
+        currentDoc = normalizeStratDocument({
+          ...foundPat.seedHints,
+          id: '',
+          scope: 'club',
+          source: 'club',
+        });
+        state.activeStratId = '';
+        state.confirmDeleteId = '';
+        toast(
+          t(
+            'stratBoard.clubInsightsAppliedToast',
+            { title: foundPat.title || '' },
+            pickLobbyText(
+              `Loaded "${foundPat.title || ''}" onto the club strat board. Click Save to keep it.`,
+              `الگوی «${foundPat.title || ''}» روی تختهٔ تاکتیک کلاب بارگذاری شد. برای ثبت نهایی، ذخیره را بزنید.`
+            )
+          ),
+          'ok'
+        );
+        paint();
+        const hostEl = container.querySelector('#lobby-strat-board-host');
+        if (hostEl && typeof hostEl.scrollIntoView === 'function') {
+          try { hostEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {}
+        }
+      }
+      return;
+    }
 
     const mapBtn = target.closest('[data-club-map]');
     if (mapBtn) {

@@ -13,6 +13,7 @@ import {
 import { getDriveAccessToken, loadDriveTodos, saveDriveTodos } from '../core/drive.js';
 import { getState, removeTodoItem, setTodos, subscribe, upsertTodoItem } from '../core/state.js';
 import { esc, fmtDigits, getLocale, toast } from '../core/ui.js';
+import { extractStratLinkFromTodo } from './strat-board-state.js';
 
 const TODO_COLLAPSE_KEY = 'cs2_dash_todo_collapsed';
 
@@ -59,11 +60,17 @@ export async function addPracticeTodos(entries = [], { source = 'manual' } = {})
     if (seenTexts.has(normKey)) continue;
     seenTexts.add(normKey);
     const description = normalizeTodoText(typeof raw === 'string' ? '' : raw?.description).slice(0, 500);
+    const rawStratId = typeof raw === 'object' && raw ? String(raw.linkedStratId || raw.linked_strat_id || '').trim() : '';
+    const linkedStratId = /^[A-Za-z0-9_-]{4,80}$/.test(rawStratId) ? rawStratId : '';
+    const rawMapSlug = typeof raw === 'object' && raw ? String(raw.mapSlug || '').trim().toLowerCase() : '';
+    const mapSlug = /^[a-z0-9_]{2,24}$/.test(rawMapSlug) ? rawMapSlug : '';
     const item = {
       id: makeTodoId(safeSource === 'ai_report' ? 'todo_ai' : 'todo'),
       text,
       description,
       source: safeSource,
+      ...(linkedStratId ? { linkedStratId } : {}),
+      ...(mapSlug ? { mapSlug } : {}),
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -334,8 +341,10 @@ export function renderTodoCardHtml(
   const rowsHtml = list.length
     ? `<ul class="todo-list">
         ${list
-          .map(
-            (item) => `
+          .map((item) => {
+            const stratLink = extractStratLinkFromTodo(item);
+            const shownDesc = stratLink ? stratLink.cleanDescription : String(item.description || '');
+            return `
           <li class="todo-list__item" data-todo-id="${esc(item.id)}">
             <div class="todo-list__check-wrap">
               <input
@@ -346,12 +355,19 @@ export function renderTodoCardHtml(
               >
               <div class="todo-list__content">
                 <span class="todo-list__text">${esc(item.text)}</span>
-                ${item.description ? `<p class="todo-list__desc">${esc(item.description)}</p>` : ''}
-                ${item.source === 'ai_report' ? `<span class="todo-list__src">${esc(isFa ? 'از گزارش مربی' : 'From AI Report')}</span>` : ''}
+                ${shownDesc ? `<p class="todo-list__desc">${esc(shownDesc)}</p>` : ''}
+                <div class="todo-list__meta-row">
+                  ${item.source === 'ai_report' ? `<span class="todo-list__src">${esc(isFa ? 'از گزارش مربی' : 'From AI Report')}</span>` : ''}
+                  ${
+                    stratLink
+                      ? `<a href="${esc(stratLink.url)}" class="todo-list__strat-link" data-nav-link>${esc(isFa ? 'باز کردن در تخته تاکتیک' : 'Open on Strat Board')}</a>`
+                      : ''
+                  }
+                </div>
               </div>
             </div>
-          </li>`
-          )
+          </li>`;
+          })
           .join('')}
       </ul>`
     : `<p class="todo-card__empty text-xs text-muted">${esc(

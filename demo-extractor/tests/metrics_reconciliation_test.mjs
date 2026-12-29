@@ -3,7 +3,7 @@
  * MatchMind CS2 — v6.0 Phase 2 Action 2.5.1 Metrics Reconciliation Harness
  *
  * Enforces Single-Source-of-Truth additivity & cross-surface parity invariants
- * specified in /docs/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md:
+ * specified in /docs/archive/V6_PHASE2_METRICS_AND_WINPROB_SPEC.md:
  *   1. Team kills sum === player kills sum (without warmup, knife, TK, suicide) + side_splits sum
  *   2. Utility subtype sum === total utility across overview, deep, coaching, and public/radar-map.js
  *   3. Hitbox hit counts & damage sum === actual non-TK enemy weapon + utility real HP damage (no overkill)

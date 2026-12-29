@@ -33,12 +33,13 @@ import { listProviderStatuses } from '../services/providers/registry.js';
 import { syncPollingScheduler } from '../services/sync-scheduler.js';
 import { matchDossierPlayer, computeDossierCoachingInsights } from '../services/demo-insights.js';
 import { buildLobbyDraftMapAdvice } from '../services/map-advice.js';
-import { buildClubOpponentScouting } from '../services/club-scouting.js';
+import { buildClubOpponentScouting, buildClubStratInsights } from '../services/club-scouting.js';
 import {
   uid,
   clean,
   num,
   safeJson,
+  normalizeClubStratSlug,
   evaluateSingleGoalAgainstMatch,
   normalizeLinkedEmail,
   canonicalInviteCode,
@@ -581,6 +582,32 @@ export function registerLobbyRoutes(app, { requirePlayerAuth, requireAdminOrPlay
         const mapFilter = clean(req.query?.map, 32);
         const strats = await loadClubStrats({ mapFilter });
         res.json({ ok: true, strats });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  policy.get(
+    '/api/lobby/strats/insights',
+    {
+      access: 'club_member',
+      allowPublicUser: false,
+      rateLimitProfile: 'user',
+      description: 'Get recurring 5v5 club strength/weakness patterns for club strat board seeding',
+    },
+    async (req, res, next) => {
+      try {
+        const auth = req.authContext;
+        const locale = auth.locale || resolveRequestLocale(req);
+        const token = await getServiceAccessToken();
+        const data = token ? await getAppDataFromSheets(token) : getMemoryAppData();
+        if (token) setAppDataSnapshot(data);
+        const targetTeamId = clean(req.query?.targetTeamId, 80);
+        const rawMap = clean(req.query?.map, 32);
+        const mapSlug = rawMap && rawMap.toLowerCase() !== 'all' ? normalizeClubStratSlug(rawMap) : '';
+        const side = String(req.query?.side || 'T').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+        res.json(buildClubStratInsights(data, { targetTeamId, mapSlug, side, locale }));
       } catch (err) {
         next(err);
       }

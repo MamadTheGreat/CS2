@@ -3,7 +3,7 @@
  * Null-safe when sample size < 3 matches. Zero personal Google Drive imports or references.
  */
 import { normalizeServerLocale } from '../locales/registry.js';
-import { clean, num } from './sheets-store.js';
+import { clean, num, normalizeClubStratSlug } from './sheets-store.js';
 import { computeLobbyTacticalAnalysis, roundTrendValue } from './map-advice.js';
 
 export const CLUB_MIN_SCOUT_GAMES = 3;
@@ -349,3 +349,363 @@ export function buildClubOpponentScouting(
     playerReport,
   };
 }
+
+function buildPatternSeedDoc({ mapSlug, side, presetType, title, notes, isEn }) {
+  const slug = normalizeClubStratSlug(mapSlug || 'mirage');
+  const safeSide = side === 'CT' ? 'CT' : 'T';
+  const prefix = safeSide === 'CT' ? 'CT' : 'T';
+
+  const coords = presetType === 'retake_setup'
+    ? [
+        { role: 'entry', x: 255, y: 295, toX: 355, toY: 405, phase: 'phase_2', offset: 3, color: '#fb7185' },
+        { role: 'support', x: 215, y: 365, toX: 325, toY: 445, phase: 'phase_1', offset: 0, color: '#38bdf8' },
+        { role: 'awp', x: 520, y: 255, toX: 485, toY: 365, phase: 'phase_2', offset: 3, color: '#facc15' },
+        { role: 'igl', x: 645, y: 310, toX: 540, toY: 420, phase: 'phase_1', offset: 0, color: '#b4f71e' },
+        { role: 'lurk', x: 755, y: 380, toX: 620, toY: 445, phase: 'phase_3', offset: 6, color: '#c084fc' },
+      ]
+    : presetType === 'threat_contain'
+      ? [
+          { role: 'entry', x: 325, y: 345, toX: 395, toY: 425, phase: 'phase_2', offset: 3, color: '#fb7185' },
+          { role: 'support', x: 405, y: 315, toX: 430, toY: 410, phase: 'phase_1', offset: 0, color: '#38bdf8' },
+          { role: 'awp', x: 540, y: 340, toX: 515, toY: 455, phase: 'phase_2', offset: 3, color: '#facc15' },
+          { role: 'igl', x: 635, y: 375, toX: 565, toY: 465, phase: 'phase_2', offset: 3, color: '#b4f71e' },
+          { role: 'lurk', x: 740, y: 320, toX: 675, toY: 425, phase: 'phase_3', offset: 6, color: '#c084fc' },
+        ]
+      : [
+          { role: 'entry', x: 310, y: 735, toX: 320, toY: 545, phase: 'phase_2', offset: 3, color: '#fb7185' },
+          { role: 'support', x: 395, y: 785, toX: 380, toY: 605, phase: 'phase_1', offset: 0, color: '#38bdf8' },
+          { role: 'awp', x: 512, y: 790, toX: 512, toY: 615, phase: 'phase_2', offset: 3, color: '#facc15' },
+          { role: 'igl', x: 620, y: 765, toX: 575, toY: 585, phase: 'phase_1', offset: 0, color: '#b4f71e' },
+          { role: 'lurk', x: 745, y: 715, toX: 720, toY: 525, phase: 'phase_3', offset: 6, color: '#c084fc' },
+        ];
+
+  const items = [];
+  for (let i = 0; i < coords.length; i += 1) {
+    const c = coords[i];
+    items.push({
+      id: `ci_tk_${presetType}_${i + 1}`,
+      kind: 'token',
+      label: `${prefix}${i + 1}`,
+      side: safeSide,
+      role: c.role,
+      x: c.x,
+      y: c.y,
+      level: 'upper',
+    });
+    items.push({
+      id: `ci_arr_${presetType}_${i + 1}`,
+      kind: 'arrow',
+      role: c.role,
+      phase: c.phase,
+      offset_sec: c.offset,
+      color: c.color,
+      level: 'upper',
+      points: [
+        { x: c.x, y: c.y },
+        { x: c.toX, y: c.toY },
+      ],
+    });
+  }
+
+  const utilityItems = presetType === 'retake_setup'
+    ? [
+        {
+          id: `ci_uv_${presetType}_1`,
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'support',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'stand',
+          radius: 36,
+          origin: { x: 215, y: 365 },
+          landing: { x: 405, y: 455 },
+          level: 'upper',
+        },
+        {
+          id: `ci_uv_${presetType}_2`,
+          kind: 'utility_vector',
+          grenade: 'flash',
+          role: 'igl',
+          phase: 'phase_2',
+          offset_sec: 3,
+          throw_style: 'popflash',
+          radius: 26,
+          origin: { x: 645, y: 310 },
+          landing: { x: 495, y: 430 },
+          level: 'upper',
+        },
+        {
+          id: `ci_uv_${presetType}_3`,
+          kind: 'utility_vector',
+          grenade: 'molotov',
+          role: 'entry',
+          phase: 'phase_3',
+          offset_sec: 6,
+          throw_style: 'runthrow',
+          radius: 34,
+          origin: { x: 325, y: 385 },
+          landing: { x: 455, y: 465 },
+          level: 'upper',
+        },
+      ]
+    : [
+        {
+          id: `ci_uv_${presetType}_1`,
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'support',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'jumpthrow',
+          radius: 38,
+          origin: { x: 395, y: 785 },
+          landing: { x: 365, y: 465 },
+          level: 'upper',
+        },
+        {
+          id: `ci_uv_${presetType}_2`,
+          kind: 'utility_vector',
+          grenade: 'smoke',
+          role: 'igl',
+          phase: 'phase_1',
+          offset_sec: 0,
+          throw_style: 'jumpthrow',
+          radius: 38,
+          origin: { x: 620, y: 765 },
+          landing: { x: 525, y: 450 },
+          level: 'upper',
+        },
+        {
+          id: `ci_uv_${presetType}_3`,
+          kind: 'utility_vector',
+          grenade: 'flash',
+          role: 'support',
+          phase: 'phase_2',
+          offset_sec: 3,
+          throw_style: 'popflash',
+          radius: 26,
+          origin: { x: 390, y: 660 },
+          landing: { x: 340, y: 495 },
+          level: 'upper',
+        },
+      ];
+
+  const sightlineItems = presetType === 'threat_contain'
+    ? [
+        {
+          id: `ci_sl_${presetType}_1`,
+          kind: 'sightline_cone',
+          role: 'awp',
+          position: { x: 540, y: 340 },
+          angle_deg: 105,
+          fov_deg: 28,
+          length_px: 190,
+          opacity: 0.28,
+          level: 'upper',
+          label: isEn ? 'Crossfire Hold' : 'هولد کراس‌فایر',
+        },
+      ]
+    : [];
+
+  return {
+    version: 2,
+    scope: 'club',
+    source: 'club',
+    slug,
+    map: `de_${slug}`,
+    level: 'upper',
+    side: safeSide,
+    title: clean(title, 100),
+    items,
+    utilityItems,
+    ...(sightlineItems.length ? { sightlineItems } : {}),
+    notes: clean(notes, 600),
+  };
+}
+
+/**
+ * Derives recurring team strength/weakness patterns from 5v5 club match history ONLY
+ * for seeding setups/retakes onto the shared club strat board.
+ * Strictly isolated from personal user accounts and private archives.
+ */
+export function buildClubStratInsights(
+  appData = {},
+  {
+    targetTeamId = '',
+    mapSlug = '',
+    side = 'T',
+    locale = 'fa',
+    minGames = CLUB_MIN_SCOUT_GAMES,
+  } = {}
+) {
+  const safeLocale = normalizeServerLocale(locale) || 'fa';
+  const isEn = safeLocale === 'en';
+  const safeSide = String(side || 'T').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+  const wantedMap = mapSlug && String(mapSlug).trim().toLowerCase() !== 'all'
+    ? normalizeClubStratSlug(mapSlug)
+    : '';
+
+  const scouting = buildClubOpponentScouting(appData, {
+    targetTeamId,
+    locale: safeLocale,
+    minGames,
+  });
+  const report = scouting.teamReport;
+  const targetName = report?.target_team?.name || (isEn ? 'Club Team' : 'تیم کلاب');
+
+  if (!report || report.status !== 'ready') {
+    return {
+      ok: true,
+      workspace: 'club_lobby',
+      locale: safeLocale,
+      status: 'insufficient_sample',
+      minGames: scouting.minGames,
+      matchesAnalyzed: num(report?.matches_analyzed),
+      targetTeam: report?.target_team || null,
+      availableTargets: scouting.availableTargets,
+      mapFilter: wantedMap || 'all',
+      sideFilter: safeSide,
+      patterns: [],
+      note: report?.note || (isEn
+        ? `At least ${scouting.minGames} recorded 5v5 club matches are required to generate recurring team patterns.`
+        : `برای استخراج الگوهای پرتکرار تیمی حداقل ${scouting.minGames} مسابقهٔ ثبت‌شده در کلاب ۵v۵ لازم است.`),
+    };
+  }
+
+  const patterns = [];
+
+  // 1) Weakest map -> structured CT retake / anchor stabilization setup
+  const weakList = Array.isArray(report.weakest_maps) ? report.weakest_maps : [];
+  const weakMatch = (wantedMap ? weakList.find((m) => normalizeClubStratSlug(m.map) === wantedMap) : null)
+    || weakList.find((m) => m.games >= 2 && (m.win_rate_pct ?? 100) <= 50)
+    || null;
+  if (weakMatch) {
+    const slug = normalizeClubStratSlug(weakMatch.map);
+    const title = isEn
+      ? `Retake Reset — ${weakMatch.map} (${weakMatch.win_rate_pct}% WR)`
+      : `بازآرایی ریتیک — ${weakMatch.map} (${weakMatch.win_rate_pct}٪ برد)`;
+    const summary = isEn
+      ? `${targetName} sits at ${weakMatch.win_rate_pct}% win rate over ${weakMatch.games} matches on ${weakMatch.map}. Seed a synchronized 5-role retake with 0s smoke, +3s popflash, and +6s clear molly.`
+      : `${targetName} در ${weakMatch.games} بازی روی ${weakMatch.map} نرخ برد ${weakMatch.win_rate_pct}٪ داشته است. چیدمان ریتیک هماهنگ با اسموک (0s)، پاپ‌فلش (+3s) و مولی پاک‌سازی (+6s).`;
+    patterns.push({
+      id: `club_pat_weak_${slug}`,
+      code: 'WEAK_MAP_RETAKE_SETUP',
+      kind: 'weakness',
+      presetType: 'retake_setup',
+      map: slug,
+      side: 'CT',
+      title,
+      summary,
+      evidence: { games: weakMatch.games, winRate: weakMatch.win_rate_pct, avgRating: weakMatch.avg_rating ?? null },
+      recommendedRoles: ['support', 'igl', 'entry', 'awp', 'lurk'],
+      seedHints: buildPatternSeedDoc({ mapSlug: slug, side: 'CT', presetType: 'retake_setup', title, notes: summary, isEn }),
+    });
+  }
+
+  // 2) Strongest map -> reinforce repeatable execute default
+  const favList = Array.isArray(report.favorite_maps) ? report.favorite_maps : [];
+  const strongMatch = (wantedMap ? favList.find((m) => normalizeClubStratSlug(m.map) === wantedMap) : null)
+    || favList.find((m) => m.games >= scouting.minGames && (m.win_rate_pct ?? 0) >= 52)
+    || favList[0]
+    || null;
+  if (strongMatch) {
+    const slug = normalizeClubStratSlug(strongMatch.map);
+    const title = isEn
+      ? `Core Execute — ${strongMatch.map} (${strongMatch.win_rate_pct ?? '—'}% WR)`
+      : `ست‌آپ اصلی — ${strongMatch.map} (${strongMatch.win_rate_pct ?? '—'}٪ برد)`;
+    const summary = isEn
+      ? `Highest comfort map for ${targetName} (${strongMatch.games} matches). Lock in a repeatable 5-role layered execute with dual 0s smokes and +3s entry flash.`
+      : `پرتکرارترین نقشهٔ ${targetName} (${strongMatch.games} بازی). تثبیت ست‌آپ ۵نقش با دو اسموک هم‌زمان (0s) و فلش ورود (+3s).`;
+    patterns.push({
+      id: `club_pat_strong_${slug}`,
+      code: 'STRONG_MAP_DEFAULT_EXECUTE',
+      kind: 'strength',
+      presetType: 'execute_setup',
+      map: slug,
+      side: 'T',
+      title,
+      summary,
+      evidence: { games: strongMatch.games, winRate: strongMatch.win_rate_pct ?? null, avgRating: strongMatch.avg_rating ?? null },
+      recommendedRoles: ['support', 'igl', 'entry', 'awp', 'lurk'],
+      seedHints: buildPatternSeedDoc({ mapSlug: slug, side: 'T', presetType: 'execute_setup', title, notes: summary, isEn }),
+    });
+  }
+
+  // 3) Role coverage gap -> balanced 5-role template
+  const missingRoles = Array.isArray(report.role_coverage?.missing_core_roles_labels)
+    ? report.role_coverage.missing_core_roles_labels
+    : [];
+  if (missingRoles.length > 0 && patterns.length < 4) {
+    const slug = wantedMap || normalizeClubStratSlug(strongMatch?.map || weakMatch?.map || 'mirage');
+    const title = isEn
+      ? `Role Balance Setup (${missingRoles.slice(0, 2).join(', ')})`
+      : `پوشش کمبود نقش (${missingRoles.slice(0, 2).join('، ')})`;
+    const summary = isEn
+      ? `Recurring gap detected in ${missingRoles.slice(0, 2).join(' & ')}. Assign all 5 slots explicitly before round start so trade & utility responsibilities stay covered.`
+      : `کمبود تکرارشونده در نقش‌های ${missingRoles.slice(0, 2).join(' و ')} دیده می‌شود؛ با تعیین هر ۵ نقش روی تخته، ترید و یوتیلیتی بدون خلأ می‌ماند.`;
+    patterns.push({
+      id: `club_pat_roles_${slug}`,
+      code: 'ROLE_GAP_LAYERED_EXECUTE',
+      kind: 'weakness',
+      presetType: 'role_balance',
+      map: slug,
+      side: safeSide,
+      title,
+      summary,
+      evidence: { missingRoles: missingRoles.slice(0, 3) },
+      recommendedRoles: ['entry', 'support', 'awp', 'igl', 'lurk'],
+      seedHints: buildPatternSeedDoc({ mapSlug: slug, side: safeSide, presetType: 'execute_setup', title, notes: summary, isEn }),
+    });
+  }
+
+  // 4) Key opposing threat -> crossfire & utility containment setup
+  const topThreat = Array.isArray(report.key_threats) ? report.key_threats[0] : null;
+  if (topThreat && topThreat.games >= scouting.minGames && patterns.length < 4) {
+    const slug = wantedMap || normalizeClubStratSlug(topThreat.best_map?.map || strongMatch?.map || 'mirage');
+    const title = isEn
+      ? `Anti-Threat Hold (${clean(topThreat.name, 40)})`
+      : `چیدمان مهار (${clean(topThreat.name, 40)})`;
+    const summary = isEn
+      ? `${clean(topThreat.name, 40)} averages ${topThreat.avg_rating ?? '—'} rating${topThreat.avg_adr != null ? ` / ${topThreat.avg_adr} ADR` : ''} across ${topThreat.games} matches. Set up an AWP crossfire cone with close trade support.`
+      : `${clean(topThreat.name, 40)} میانگین امتیاز ${topThreat.avg_rating ?? '—'}${topThreat.avg_adr != null ? ` و ADR ${topThreat.avg_adr}` : ''} در ${topThreat.games} بازی دارد؛ زاویهٔ کراس‌فایر AWP و ترید نزدیک بچینید.`;
+    patterns.push({
+      id: `club_pat_threat_${clean(topThreat.player_id || 'top', 40).replace(/[^a-zA-Z0-9_-]/g, '')}`,
+      code: 'CONTAIN_KEY_THREAT_SETUP',
+      kind: 'weakness',
+      presetType: 'threat_contain',
+      map: slug,
+      side: 'CT',
+      title,
+      summary,
+      evidence: {
+        playerName: clean(topThreat.name, 60),
+        games: topThreat.games,
+        avgRating: topThreat.avg_rating ?? null,
+        avgAdr: topThreat.avg_adr ?? null,
+      },
+      recommendedRoles: ['awp', 'support', 'entry', 'igl', 'lurk'],
+      seedHints: buildPatternSeedDoc({ mapSlug: slug, side: 'CT', presetType: 'threat_contain', title, notes: summary, isEn }),
+    });
+  }
+
+  return {
+    ok: true,
+    workspace: 'club_lobby',
+    locale: safeLocale,
+    status: patterns.length ? 'ready' : 'insufficient_sample',
+    minGames: scouting.minGames,
+    matchesAnalyzed: num(report.matches_analyzed),
+    targetTeam: report.target_team,
+    availableTargets: scouting.availableTargets,
+    mapFilter: wantedMap || 'all',
+    sideFilter: safeSide,
+    patterns: patterns.slice(0, 4),
+    note: patterns.length
+      ? null
+      : (isEn
+          ? 'Not enough recurring map or role patterns yet from recorded club history.'
+          : 'هنوز الگوی پرتکرار نقشه یا نقش کافی در تاریخچهٔ مسابقات کلاب ثبت نشده است.'),
+  };
+}
+

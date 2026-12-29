@@ -11,6 +11,7 @@ import {
 import { getState, setActiveGoals, setMatches, setPersonalLineups, setPersonalStrats, setPersonalSummary, setQuota, setTodos } from '../state.js';
 import { getLocale, showConfirmModal, t } from '../ui.js';
 import { normalizeMapSlug } from '../maps-meta.js';
+import { STRAT_SCHEMA_V2_VERSION, convertStratV1ToV2 } from '../../components/strat-board-state.js';
 import {
   ROOT_FOLDER_NAME,
   INDEX_FILE_NAME,
@@ -1022,31 +1023,45 @@ function sanitizePersonalStratItem(raw, idx = 0) {
 }
 
 export function normalizePersonalStratRecord(raw = {}) {
-  const slug = normalizeMapSlug(raw.slug || raw.map || 'mirage') || 'mirage';
-  const side = String(raw.side || '').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
-  const level = raw.level === 'lower' ? 'lower' : 'upper';
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const v2 = convertStratV1ToV2({ ...src, scope: 'solo' }, { defaultScope: 'solo' });
   const now = new Date().toISOString();
-  const id = String(raw.id || `strat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 80);
-  const title = String(raw.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
-  const notes = String(raw.notes || '').replace(/[<>]/g, '').trim().slice(0, 600);
-  const items = (Array.isArray(raw.items) ? raw.items : [])
-    .map((it, idx) => sanitizePersonalStratItem(it, idx))
-    .filter(Boolean)
-    .slice(0, 200);
-  return {
+  const id = String(v2.id || `strat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 80);
+  const title = String(v2.title || '').replace(/[<>]/g, '').trim().slice(0, 100);
+  const notes = String(v2.notes || '').replace(/[<>]/g, '').trim().slice(0, 600);
+  const actual = Array.isArray(v2.layers?.actual) ? v2.layers.actual : [];
+  const suggested = Array.isArray(v2.layers?.suggested) ? v2.layers.suggested : [];
+  const utility = Array.isArray(v2.layers?.utility) ? v2.layers.utility : [];
+  const sightlines = Array.isArray(v2.layers?.sightlines) ? v2.layers.sightlines : [];
+  const timing = Array.isArray(v2.layers?.timing) ? v2.layers.timing : [];
+  const out = {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    version: 2,
     id,
-    version: 1,
+    scope: 'solo',
     source: 'personal',
-    slug,
-    map: `de_${slug}`,
-    side,
-    level,
+    slug: v2.slug,
+    map: `de_${v2.slug}`,
+    side: v2.side,
+    level: v2.level,
     title,
-    items,
+    items: suggested,
+    ...(actual.length ? { beforeItems: actual } : {}),
+    ...(utility.length ? { utilityItems: utility } : {}),
+    ...(sightlines.length ? { sightlineItems: sightlines } : {}),
+    ...(timing.length ? { timingItems: timing } : {}),
+    ...(v2.source_context ? { source_context: v2.source_context, sourceContext: v2.source_context } : {}),
+    ...(v2.compare_mode ? { compare_mode: v2.compare_mode, compareMode: v2.compare_mode } : {}),
+    ...(v2.is_coach_draft ? { is_coach_draft: true, isCoachDraft: true } : {}),
+    ...(v2.linked_todo_id ? { linked_todo_id: v2.linked_todo_id } : {}),
+    ...(Array.isArray(v2.tags) && v2.tags.length ? { tags: [...v2.tags] } : {}),
+    layers: { actual, suggested, utility, sightlines, timing },
+    layer_visibility: v2.layer_visibility,
     notes,
-    createdAt: String(raw.createdAt || now),
-    updatedAt: String(raw.updatedAt || now),
+    createdAt: String(v2.createdAt || src.createdAt || now),
+    updatedAt: String(v2.updatedAt || src.updatedAt || now),
   };
+  return out;
 }
 
 function normalizePersonalStratsList(list) {
@@ -1091,7 +1106,7 @@ export async function saveDriveStrats(stratsList, { interactiveAuth = false } = 
   }
   const items = normalizePersonalStratsList(stratsList);
   const payload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: new Date().toISOString(),
     strats: items,
   };
@@ -1128,7 +1143,7 @@ export async function loadDriveStrats({ forceReload = false, resolveToken = fals
     if (res.found && res.data && typeof res.data === 'object') {
       const rawItems = Array.isArray(res.data.strats) ? res.data.strats : [];
       const strats = normalizePersonalStratsList(rawItems);
-      driveState.stratsData = { schemaVersion: 1, updatedAt: String(res.data.updatedAt || new Date().toISOString()), strats };
+      driveState.stratsData = { schemaVersion: 2, updatedAt: String(res.data.updatedAt || new Date().toISOString()), strats };
       setPersonalStrats(strats);
       notifyDriveListeners();
       return strats;
@@ -1136,7 +1151,7 @@ export async function loadDriveStrats({ forceReload = false, resolveToken = fals
     const localItems = Array.isArray(getState().strats?.items)
       ? normalizePersonalStratsList(getState().strats.items)
       : [];
-    driveState.stratsData = { schemaVersion: 1, updatedAt: new Date().toISOString(), strats: localItems };
+    driveState.stratsData = { schemaVersion: 2, updatedAt: new Date().toISOString(), strats: localItems };
     setPersonalStrats(localItems);
     notifyDriveListeners();
     return localItems;
@@ -1199,6 +1214,54 @@ export async function deleteDriveStrat(stratId, opts = {}) {
     ok: true,
     deleted,
     id: targetId,
+    strats: savedPayload.strats,
+    total: savedPayload.strats.length,
+  };
+}
+
+export async function renameDriveStrat(stratId, nextTitle, opts = {}) {
+  requireActivePlayerSession();
+  if (!getDriveAccessToken()) {
+    await resolveDriveToken({ interactive: Boolean(opts.interactiveAuth) });
+  }
+  const targetId = String(stratId || '').trim();
+  const cleanTitle = String(nextTitle || '').replace(/[<>]/g, '').trim().slice(0, 100);
+  if (!cleanTitle) {
+    const err = new Error(
+      getLocale() === 'fa'
+        ? 'عنوان استراتژی نمی‌تواند خالی باشد.'
+        : 'Strategy title cannot be empty.'
+    );
+    err.code = 'INVALID_STRAT_TITLE';
+    throw err;
+  }
+  const loaded = await loadDriveStrats({ forceReload: Boolean(opts.forceReload), resolveToken: false }).catch(() => null);
+  const current = Array.isArray(loaded)
+    ? loaded
+    : Array.isArray(driveState.stratsData?.strats)
+      ? driveState.stratsData.strats
+      : [];
+  const existing = current.find((item) => String(item.id) === targetId);
+  if (!existing) {
+    const err = new Error(
+      getLocale() === 'fa'
+        ? 'استراتژی موردنظر در Google Drive یافت نشد.'
+        : 'Strategy not found in Google Drive.'
+    );
+    err.code = 'STRAT_NOT_FOUND';
+    throw err;
+  }
+  const updated = normalizePersonalStratRecord({
+    ...existing,
+    title: cleanTitle,
+    updatedAt: new Date().toISOString(),
+  });
+  const rest = current.filter((item) => String(item.id) !== targetId);
+  const savedPayload = await saveDriveStrats([updated, ...rest], opts);
+  const savedRecord = savedPayload.strats.find((it) => it.id === updated.id) || updated;
+  return {
+    ok: true,
+    strat: savedRecord,
     strats: savedPayload.strats,
     total: savedPayload.strats.length,
   };

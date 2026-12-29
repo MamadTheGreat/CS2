@@ -24,7 +24,7 @@ export {
   normalizeMatchRecord, normalizeMatchesIndex, loadMatchesIndex, saveMatchesIndex,
   loadDriveGoals, saveDriveGoals, loadDriveTodos, saveDriveTodos,
   normalizePersonalLineupRecord, loadDriveLineups, saveDriveLineups, upsertDriveLineup, deleteDriveLineup,
-  normalizePersonalStratRecord, loadDriveStrats, saveDriveStrats, upsertDriveStrat, deleteDriveStrat,
+  normalizePersonalStratRecord, loadDriveStrats, saveDriveStrats, upsertDriveStrat, renameDriveStrat, deleteDriveStrat,
   syncDrivePracticeState, uploadDemoJobFilesToPersonalDrive, computePersonalSummary,
   loadServerSummaryStatus, setPersonalSummarySharing, savePersonalMatch, deletePersonalMatch,
   updatePersonalMatch, readPersonalDemoFileJson, migrateLegacyDriveData, bindDriveLifecycle,

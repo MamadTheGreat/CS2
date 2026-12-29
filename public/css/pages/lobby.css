@@ -1885,6 +1885,74 @@
   border-color: #F3CE74;
 }
 
+.lobby-page .sb-draft-banner.is-hitl-pending {
+  border-color: rgba(243, 206, 116, 0.5);
+}
+
+.lobby-page .sb-draft-banner__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-page .sb-hitl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(243, 206, 116, 0.45);
+  background-color: rgba(243, 206, 116, 0.12);
+  color: #F3CE74;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.lobby-page .sb-hitl-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2, 8px);
+  width: 100%;
+  padding-block-start: var(--space-2, 8px);
+  border-block-start: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.lobby-page .sb-hitl-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.lobby-page .sb-hitl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-page .sb-selected-item-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  background-color: #131820;
+}
+
+.lobby-page .sb-selected-item-bar__label {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
 .lobby-page .sb-compare-legend {
   display: flex;
   align-items: center;
@@ -2294,3 +2362,377 @@
   }
 }
 
+/* ── v6.0 Action 5.5.1: 5v5 Club Role Formation & Utility Timing Sync ── */
+.sb-roles-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sb-role-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-block: 4px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  background: rgba(11, 14, 17, 0.9);
+  color: var(--text-secondary, #cbd5e1);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.sb-role-chip:hover {
+  border-color: rgba(243, 206, 116, 0.55);
+  color: var(--text-primary, #f8fafc);
+}
+
+.sb-role-chip.is-active {
+  border-color: var(--sb-role-color, #F3CE74);
+  background: rgba(243, 206, 116, 0.14);
+  color: var(--text-primary, #f8fafc);
+}
+
+.sb-role-chip__dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 999px;
+  background: var(--sb-role-color, #F3CE74);
+  flex-shrink: 0;
+}
+
+.sb-role-preset-btn {
+  margin-inline-start: 4px;
+  border-color: rgba(243, 206, 116, 0.36);
+  color: #F3CE74;
+}
+
+.sb-selected-item-roles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.sb-club-sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid rgba(243, 206, 116, 0.24);
+  background: rgba(11, 14, 17, 0.86);
+}
+
+.sb-club-sync-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sb-club-sync-card__head .lineups-spec__label {
+  margin: 0;
+}
+
+.sb-club-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sb-club-role-pill {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-block-size: 46px;
+  padding-block: 5px;
+  padding-inline: 4px;
+  border-radius: 10px;
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.5);
+  color: var(--text-muted, #94a3b8);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.sb-club-role-pill:hover {
+  border-color: var(--sb-role-color, #F3CE74);
+}
+
+.sb-club-role-pill.is-assigned {
+  border-style: solid;
+  border-color: var(--sb-role-color, #F3CE74);
+  background: rgba(243, 206, 116, 0.1);
+  color: var(--text-primary, #f8fafc);
+}
+
+.sb-club-role-pill__badge {
+  color: var(--sb-role-color, #F3CE74);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.sb-club-role-pill__token {
+  font-size: 0.66rem;
+  opacity: 0.9;
+}
+
+.sb-club-timing-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid rgba(212, 175, 55, 0.16);
+}
+
+.sb-club-timing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sb-club-timing-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.62);
+  border-inline-start: 2px solid var(--sb-phase-color, #F3CE74);
+  font-size: 0.74rem;
+}
+
+.sb-club-timing-row__offset {
+  font-weight: 800;
+  color: var(--sb-phase-color, #F3CE74);
+}
+
+.sb-club-timing-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sb-club-timing-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-block: 2px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary, #e2e8f0);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.lobby-strat-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-block-start: 4px;
+}
+
+.lobby-strat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 2px;
+  padding-inline: 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  border: 1px solid rgba(243, 206, 116, 0.28);
+  color: #F3CE74;
+  background: rgba(243, 206, 116, 0.08);
+}
+
+.lobby-strat-badge.is-roles.is-full {
+  border-color: rgba(180, 247, 30, 0.45);
+  color: #B4F71E;
+  background: rgba(180, 247, 30, 0.1);
+}
+
+.lobby-strat-badge.is-timing {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+@media (max-width: 560px) {
+  .sb-club-roster-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ── v6.0 Action 5.5.2: Recurring Club History Patterns -> Club Strat Board ── */
+.lobby-strat-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--space-4, 16px);
+  border-color: rgba(243, 206, 116, 0.24);
+}
+
+.lobby-strat-insights__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lobby-strat-insights__teams {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-strat-insights__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.lobby-pattern-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid rgba(212, 175, 55, 0.2);
+  background: rgba(11, 14, 17, 0.88);
+}
+
+.lobby-pattern-card.is-strength {
+  border-inline-start: 3px solid #B4F71E;
+}
+
+.lobby-pattern-card.is-weakness {
+  border-inline-start: 3px solid #E52131;
+}
+
+.lobby-pattern-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.lobby-pattern-badge {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 2px;
+  padding-inline: 7px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  border: 1px solid rgba(243, 206, 116, 0.26);
+  background: rgba(243, 206, 116, 0.08);
+  color: #F3CE74;
+}
+
+.lobby-pattern-badge.is-strength {
+  border-color: rgba(180, 247, 30, 0.42);
+  background: rgba(180, 247, 30, 0.12);
+  color: #B4F71E;
+}
+
+.lobby-pattern-badge.is-weakness {
+  border-color: rgba(229, 33, 49, 0.45);
+  background: rgba(229, 33, 49, 0.12);
+  color: #fda4af;
+}
+
+.lobby-pattern-card__title {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text-primary, #f8fafc);
+  line-height: 1.4;
+}
+
+.lobby-pattern-card__desc {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.lobby-pattern-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-block-start: 6px;
+  border-block-start: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.lobby-strat-insights__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px dashed rgba(212, 175, 55, 0.3);
+  background: rgba(11, 14, 17, 0.75);
+}
+
+/* ── v6.0 Action 5.6.1: Club Strat Board mobile touch & RTL/LTR polish ── */
+@media (max-width: 640px) {
+  .lobby-page .sb-input--title {
+    min-width: 0;
+    flex: 1 1 100%;
+    min-height: 40px;
+  }
+
+  .lobby-page .sb-select,
+  .lobby-page .sb-tool-btn,
+  .lobby-page .sb-compare-btn,
+  .lobby-page .sb-role-chip,
+  .lobby-page .sb-phase-chip,
+  .lobby-page .sb-replay-back-btn,
+  .lobby-page .sb-history-actions .btn,
+  .lobby-page .sb-export-btns .btn,
+  .lobby-page .sb-export-btns .sb-import-lbl {
+    min-height: 40px;
+  }
+
+  .lobby-page .sb-compare-seg,
+  .lobby-page .sb-roles-picker,
+  .lobby-page .sb-history-actions,
+  .lobby-page .sb-export-btns {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .lobby-page .sb-compare-btn,
+  .lobby-page .sb-history-actions > *,
+  .lobby-page .sb-export-btns > * {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .lobby-page .sb-selected-item-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lobby-page .sb-selected-item-bar .btn {
+    min-height: 40px;
+    justify-content: center;
+  }
+}

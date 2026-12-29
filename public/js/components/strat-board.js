@@ -13,6 +13,8 @@ import {
   DEFAULT_LAYER_VISIBILITY,
   STRAT_CANVAS_MAX,
   STRAT_CANVAS_MIN,
+  STRAT_CLUB_ROLES,
+  STRAT_CLUB_ROLE_META,
   STRAT_LAYER_KEYS,
   STRAT_LIMITS,
   STRAT_MAP_RADAR_META,
@@ -22,6 +24,9 @@ import {
   STRAT_SCHEMA_V2_VERSION,
   STRAT_TIMING_PHASES,
   STRAT_UTILITY_DEFAULT_RADII,
+  applyCoachDraftToSuggestedLayer,
+  buildClubFiveRolePresetDoc,
+  buildClubUtilityTimingSummary,
   buildStratReplayReturnUrl,
   buildStratSceneFromReplayMoment,
   cloneStratV2Snapshot,
@@ -37,7 +42,9 @@ import {
   findTimingMarkerAtPoint,
   findUtilityVectorAtPoint,
   formatPhaseOffsetLabel,
+  getDefaultRoleForToken,
   hasForbiddenStratKey,
+  isSuggestedItemsModified,
   normalizeLayerVisibility,
   normalizeSourceContextV2,
   applyCompareModeToVisibility,
@@ -54,6 +61,8 @@ export {
   DEFAULT_LAYER_VISIBILITY,
   STRAT_CANVAS_MAX,
   STRAT_CANVAS_MIN,
+  STRAT_CLUB_ROLES,
+  STRAT_CLUB_ROLE_META,
   STRAT_LAYER_KEYS,
   STRAT_LIMITS,
   STRAT_MAP_RADAR_META,
@@ -63,7 +72,10 @@ export {
   STRAT_SCHEMA_V2_VERSION,
   STRAT_TIMING_PHASES,
   STRAT_UTILITY_DEFAULT_RADII,
+  applyCoachDraftToSuggestedLayer,
   applyCompareModeToVisibility,
+  buildClubFiveRolePresetDoc,
+  buildClubUtilityTimingSummary,
   buildStratReplayReturnUrl,
   buildStratSceneFromReplayMoment,
   cloneStratV2Snapshot,
@@ -79,7 +91,9 @@ export {
   findTimingMarkerAtPoint,
   findUtilityVectorAtPoint,
   formatPhaseOffsetLabel,
+  getDefaultRoleForToken,
   hasForbiddenStratKey,
+  isSuggestedItemsModified,
   normalizeLayerVisibility,
   normalizeSourceContextV2,
   validateStratCoordinate,
@@ -98,7 +112,7 @@ function trBoard(locale, key, fallback, vars = null) {
 }
 
 export const STRAT_CANVAS_SIZE = STRAT_CANVAS_MAX;
-export const STRAT_PNG_FOOTER_H = 72;
+export const STRAT_PNG_FOOTER_H = 96;
 export const STRAT_COMPARE_MODES = Object.freeze(['overlay', 'before', 'after']);
 
 const VALID_STRAT_IMPORT_ITEM_KINDS = new Set([
@@ -362,6 +376,8 @@ export function sanitizeStratItem(raw) {
     if (points.length < 2) return null;
     const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#c8f36b';
     const item = { id, kind: 'arrow', points, color, level };
+    const roleRaw = String(raw.role || '').trim().toLowerCase();
+    if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
     if (STRAT_TIMING_PHASES.includes(raw.phase)) item.phase = raw.phase;
     if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
       item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
@@ -377,6 +393,8 @@ export function sanitizeStratItem(raw) {
       y: clampCoord(raw.y),
       level,
     };
+    const roleRaw = String(raw.role || '').trim().toLowerCase();
+    if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
     if (STRAT_TIMING_PHASES.includes(raw.phase)) item.phase = raw.phase;
     if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
       item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
@@ -388,7 +406,8 @@ export function sanitizeStratItem(raw) {
     const rawLabel = String(raw.label || 'T1').trim().toUpperCase();
     const label = STRAT_TOKEN_ROSTER.includes(rawLabel) ? rawLabel : 'T1';
     const side = label.startsWith('CT') ? 'CT' : 'T';
-    return {
+    const roleRaw = String(raw.role || '').trim().toLowerCase();
+    const item = {
       id,
       kind: 'token',
       label,
@@ -397,6 +416,8 @@ export function sanitizeStratItem(raw) {
       y: clampCoord(raw.y),
       level,
     };
+    if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
+    return item;
   }
 
   if (kind === 'text') {
@@ -464,10 +485,13 @@ export function normalizeStratDocument(raw = {}) {
   const sourceContext = normalizeStratSourceContext(isV2 ? src.source_context : src.sourceContext);
   const isCoachDraft = Boolean(isV2 ? src.is_coach_draft : src.isCoachDraft);
 
+  const isClubScope = src.scope === 'club' || src.source === 'club';
+
   return {
     schemaVersion: 1,
+    ...(isClubScope ? { scope: 'club', source: 'club' } : {}),
     id: String(src.id || makeItemId('strat')).slice(0, 80),
-    title: String(src.title || '').trim().slice(0, 100),
+    title: String(src.title || '').replace(/[<>]/g, '').trim().slice(0, 100),
     slug,
     map: `de_${slug}`,
     level,
@@ -480,7 +504,7 @@ export function normalizeStratDocument(raw = {}) {
     ...(compareMode ? { compareMode } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(isCoachDraft ? { isCoachDraft: true } : {}),
-    notes: String(src.notes || '').trim().slice(0, 600),
+    notes: String(src.notes || '').replace(/[<>]/g, '').trim().slice(0, 600),
     updatedAt: String(src.updatedAt || new Date().toISOString()),
   };
 }
@@ -952,10 +976,18 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       }
       const fill = isCt ? '#0ea5e9' : '#f59e0b';
       const ink = isCt ? '#031521' : '#1b1002';
+      const roleMeta = (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
+      const roleBadgeSvg = roleMeta
+        ? `<g class="cs2-sb-role-badge" data-sb-role-badge="${esc(roleMeta.id)}" style="pointer-events:none">
+            <rect x="${(it.x - 16).toFixed(1)}" y="${(it.y + 16).toFixed(1)}" width="32" height="14" rx="5" fill="#090d11" stroke="${esc(roleMeta.color)}" stroke-width="1.3"></rect>
+            <text x="${it.x}" y="${(it.y + 26.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8.6" font-weight="900" fill="${esc(roleMeta.color)}">${esc(roleMeta.badge)}</text>
+          </g>`
+        : '';
       return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
         <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
+        ${roleBadgeSvg}
       </g>`;
     }
 
@@ -1222,6 +1254,20 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.label, it.x, it.y);
+        const roleMeta = !isBefore && (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
+        if (roleMeta) {
+          ctx.fillStyle = '#090d11';
+          ctx.strokeStyle = roleMeta.color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') ctx.roundRect(it.x - 16, it.y + 16, 32, 14, 5);
+          else ctx.rect(it.x - 16, it.y + 16, 32, 14);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = roleMeta.color;
+          ctx.font = 'bold 8.6px sans-serif';
+          ctx.fillText(roleMeta.badge, it.x, it.y + 23.2);
+        }
         ctx.restore();
       } else if (it.kind === 'text') {
         ctx.save();
@@ -1242,6 +1288,23 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.text, it.x, it.y);
+        ctx.restore();
+      } else if (it.kind === 'bomb') {
+        ctx.save();
+        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        ctx.fillStyle = it.state === 'planted' ? '#ef4444' : '#f59e0b';
+        ctx.strokeStyle = '#090d11';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect?.(it.x - 11, it.y - 11, 22, 22, 5);
+        if (!ctx.roundRect) ctx.rect(it.x - 11, it.y - 11, 22, 22);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#090d11';
+        ctx.font = 'bold 10.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('C4', it.x, it.y);
         ctx.restore();
       }
     }
@@ -1343,10 +1406,11 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
     }
   }
 
-  // Footer strip
+  // Footer strip (explicit LTR alignment prevents RTL canvas clipping)
+  ctx.save();
   ctx.fillStyle = '#111820';
   ctx.fillRect(0, size, size, STRAT_PNG_FOOTER_H);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(0, size + 0.5);
@@ -1356,19 +1420,104 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
   const headerText = `MatchMind CS2 · ${formatMapLabel(norm.slug)}${isMultiLevelStratMap(norm.slug) ? ` (${norm.level})` : ''} · ${norm.title || norm.side}`;
   ctx.fillStyle = '#c8f36b';
   ctx.font = 'bold 16px sans-serif';
-  ctx.textAlign = 'start';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(headerText.slice(0, 76), 20, size + 12);
 
   if (hasBefore) {
     ctx.fillStyle = '#fda4af';
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillText(`Before (dashed) vs After (solid) · ${compareMode}`, 20, size + 42);
+    ctx.fillText(`Before (dashed) vs After (solid) · ${compareMode}`, 20, size + 38);
   } else if (norm.notes) {
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '13px sans-serif';
-    ctx.fillText(norm.notes.replace(/\s+/g, ' ').slice(0, 118), 20, size + 40);
+    ctx.fillText(norm.notes.replace(/\s+/g, ' ').slice(0, 118), 20, size + 38);
   }
+
+  // Row 3: Visual legend strip (Before/After swatches, active timing phases, club roles)
+  const measure = (txt) => (typeof ctx.measureText === 'function' ? (ctx.measureText(txt)?.width || txt.length * 6.5) : txt.length * 6.5);
+  const legendY = size + 70;
+  let lx = 20;
+
+  if (hasBefore) {
+    ctx.save();
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 3;
+    ctx.setLineDash?.([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(lx, legendY);
+    ctx.lineTo(lx + 24, legendY);
+    ctx.stroke();
+    ctx.setLineDash?.([]);
+    ctx.fillStyle = '#fecdd3';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textBaseline = 'middle';
+    const bTxt = `Before (${visibleBefore.length})`;
+    ctx.fillText(bTxt, lx + 30, legendY);
+    lx += 30 + measure(bTxt) + 18;
+
+    ctx.strokeStyle = '#c8f36b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(lx, legendY);
+    ctx.lineTo(lx + 24, legendY);
+    ctx.stroke();
+    ctx.fillStyle = '#e2f9a6';
+    const aTxt = `After (${visibleItems.length})`;
+    ctx.fillText(aTxt, lx + 30, legendY);
+    lx += 30 + measure(aTxt) + 20;
+    ctx.restore();
+  }
+
+  const usedPhases = [];
+  const collectPhase = (ph) => {
+    if (STRAT_TIMING_PHASES.includes(ph) && !usedPhases.includes(ph)) usedPhases.push(ph);
+  };
+  for (const it of visibleItems) collectPhase(it?.phase);
+  for (const u of (norm.utilityItems || [])) {
+    if (!u.level || u.level === levelFilter) collectPhase(u?.phase);
+  }
+  usedPhases.sort((a, b) => STRAT_TIMING_PHASES.indexOf(a) - STRAT_TIMING_PHASES.indexOf(b));
+  if (usedPhases.length) {
+    ctx.save();
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const ph of usedPhases) {
+      const pLbl = formatPhaseOffsetLabel(ph, STRAT_PHASE_DEFAULT_OFFSETS_SEC[ph]);
+      if (!pLbl) continue;
+      const pCol = STRAT_PHASE_BADGE_STYLE[ph]?.color || '#c8f36b';
+      const cw = Math.max(30, measure(pLbl) + 12);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = pCol;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect?.(lx, legendY - 9, cw, 18, 5);
+      if (!ctx.roundRect) ctx.rect(lx, legendY - 9, cw, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pCol;
+      ctx.textAlign = 'center';
+      ctx.fillText(pLbl, lx + cw / 2, legendY);
+      ctx.textAlign = 'left';
+      lx += cw + 8;
+    }
+    ctx.restore();
+  }
+
+  if ((opts.clubMode || norm.scope === 'club') && visibleItems.some((it) => it.kind === 'token' && it.role)) {
+    const roleLegend = STRAT_CLUB_ROLES.map((rk) => STRAT_CLUB_ROLE_META[rk]?.badge).filter(Boolean).join(' · ');
+    const roleText = `Roles: ${roleLegend}`;
+    const rw = measure(roleText);
+    if (size - 20 - rw > lx + 10) {
+      ctx.fillStyle = '#F3CE74';
+      ctx.font = 'bold 10.5px sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      ctx.fillText(roleText, size - 20, legendY);
+      ctx.textAlign = 'left';
+    }
+  }
+  ctx.restore();
 }
 
 export async function exportStratBoardToPngBlob(doc, opts = {}) {
@@ -1386,12 +1535,14 @@ export async function exportStratBoardToPngBlob(doc, opts = {}) {
   });
 
   const canvas = document.createElement('canvas');
+  canvas.dir = 'ltr';
   canvas.width = STRAT_CANVAS_SIZE;
   canvas.height = STRAT_CANVAS_SIZE + STRAT_PNG_FOOTER_H;
   const ctx = canvas.getContext('2d');
   drawStratStateToCanvas2D(ctx, norm, bgImg, {
     compareMode: opts.compareMode || norm.compareMode,
     layerVisibility: opts.layerVisibility,
+    clubMode: Boolean(opts.clubMode),
   });
 
   return new Promise((resolve) => {
@@ -1446,6 +1597,9 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     { id: 'eraser', label: trBoard(locale, 'stratBoard.toolEraser', isFa ? 'پاک‌کن' : 'Eraser') },
   ];
 
+  const isClubMode = Boolean(uiState.clubMode);
+  const activeRole = uiState.activeRole ?? 'entry';
+  const clubSummary = isClubMode ? buildClubUtilityTimingSummary(doc) : null;
   const layerVis = normalizeLayerVisibility(uiState.layerVisibility);
   const svgHtml = renderStratBoardSvgMarkup(doc, {
     draftArrow: uiState.draftArrow,
@@ -1455,6 +1609,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     selectedSightlineId: uiState.selectedSightlineId,
     selectedUtilityId: uiState.selectedUtilityId,
     layerVisibility: layerVis,
+    clubMode: isClubMode,
   });
 
   const textPromptHtml = uiState.textPrompt
@@ -1549,11 +1704,74 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
       </a>`
     : '';
 
+  const isPendingCoachDraft = Boolean(doc.isCoachDraft);
+  const canResetCoachDraft =
+    isPendingCoachDraft &&
+    Array.isArray(uiState.originalCoachDraftItems) &&
+    isSuggestedItemsModified(doc.items, uiState.originalCoachDraftItems);
+
+  const hitlBarHtml = isPendingCoachDraft
+    ? `
+      <div class="sb-hitl-bar" data-sb-hitl-bar role="region" aria-label="${esc(trBoard(locale, 'stratBoard.hitlBadgePending', isFa ? 'در انتظار تأیید' : 'Awaiting Review'))}">
+        <p class="sb-hitl-hint">${esc(
+          trBoard(
+            locale,
+            'stratBoard.hitlHint',
+            isFa
+              ? 'پیش از پذیرش، تفاوت قبل/بعد را بررسی کنید؛ هر المان پیشنهادی را می‌توانید با ابزار جابه‌جایی حرکت دهید یا حذف کنید. بدون تأیید و ذخیرهٔ شما چیزی ثبت نمی‌شود.'
+              : 'Review the Before/After diff before accepting. Move or delete any suggested element before saving—nothing is committed without your approval.'
+          )
+        )}</p>
+        <div class="sb-hitl-actions">
+          <button type="button" class="btn btn--primary btn--sm" data-sb-action="accept-coach-draft">${esc(trBoard(locale, 'stratBoard.hitlAcceptBtn', isFa ? 'تأیید پیشنهاد مربی' : 'Accept Coach Suggestion'))}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="reset-coach-draft" ${canResetCoachDraft ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.hitlResetBtn', isFa ? 'بازنشانی پیشنهاد' : 'Reset Draft'))}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="discard-coach-draft">${esc(trBoard(locale, 'stratBoard.hitlDiscardBtn', isFa ? 'رد پیشنهاد' : 'Discard Suggestion'))}</button>
+        </div>
+      </div>`
+    : '';
+
+  const selSuggestedItem = uiState.selectedItemId
+    ? (doc.items || []).find((it) => it.id === uiState.selectedItemId)
+    : null;
+  const selItemSummary = selSuggestedItem
+    ? selSuggestedItem.kind === 'token'
+      ? selSuggestedItem.label || 'Token'
+      : selSuggestedItem.kind === 'text'
+        ? selSuggestedItem.text || 'Label'
+        : selSuggestedItem.kind
+    : '';
+  const selectedTokenRoleHtml = isClubMode && selSuggestedItem?.kind === 'token'
+    ? `<div class="sb-selected-item-roles" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubTokenRoleLabel', isFa ? 'نقش مهره:' : 'Token role:'))}">
+        <span class="text-xs text-muted">${esc(trBoard(locale, 'stratBoard.clubTokenRoleLabel', isFa ? 'نقش مهره:' : 'Token role:'))}</span>
+        ${STRAT_CLUB_ROLES.map((rk) => {
+          const rm = STRAT_CLUB_ROLE_META[rk];
+          const isCur = selSuggestedItem.role === rk;
+          return `<button type="button" class="sb-role-chip${isCur ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-assign-role="${esc(rk)}" aria-pressed="${isCur ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
+        }).join('')}
+        <button type="button" class="sb-role-chip${!selSuggestedItem.role ? ' is-active' : ''}" data-sb-assign-role="" aria-pressed="${!selSuggestedItem.role ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
+      </div>`
+    : '';
+  const selectedItemBarHtml = selSuggestedItem
+    ? `
+      <div class="sb-selected-item-bar" data-sb-selected-item-bar>
+        <span class="sb-selected-item-bar__label">${esc(trBoard(locale, 'stratBoard.selectedItemLabel', isFa ? 'المان انتخاب‌شده:' : 'Selected element:'))} <strong>${esc(selItemSummary)}</strong></span>
+        ${selectedTokenRoleHtml}
+        <button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-item">${esc(trBoard(locale, 'stratBoard.selectedItemDeleteBtn', isFa ? 'حذف المان' : 'Delete Element'))}</button>
+      </div>`
+    : '';
+
   const draftCompareBarHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext)
     ? `
-      <div class="sb-draft-banner" data-sb-draft-banner>
+      <div class="sb-draft-banner${isPendingCoachDraft ? ' is-hitl-pending' : ''}" data-sb-draft-banner>
         <div class="sb-draft-banner__info">
-          <strong class="sb-draft-banner__title">${esc(bannerTitle)}</strong>
+          <div class="sb-draft-banner__head">
+            <strong class="sb-draft-banner__title">${esc(bannerTitle)}</strong>
+            ${
+              isPendingCoachDraft
+                ? `<span class="sb-hitl-badge" data-sb-hitl-badge>${esc(trBoard(locale, 'stratBoard.hitlBadgePending', isFa ? 'در انتظار تأیید' : 'Awaiting Review'))}</span>`
+                : ''
+            }
+          </div>
           ${
             sourceMetaLine
               ? `<span class="sb-draft-banner__meta num dir-ltr">${esc(sourceMetaLine)}</span>`
@@ -1574,8 +1792,9 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
             ? `<div class="sb-draft-banner__actions">${replayBackBtnHtml}${compareSegHtml}</div>`
             : ''
         }
-      </div>`
-    : '';
+        ${hitlBarHtml}
+      </div>${selectedItemBarHtml}`
+    : selectedItemBarHtml;
 
   return `
     <div class="sb-root">
@@ -1612,7 +1831,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         <div class="sb-history-actions">
           <button type="button" class="btn btn--ghost btn--sm" data-sb-action="undo" ${uiState.canUndo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.undo', isFa ? 'برگشت (Undo)' : 'Undo'))}</button>
           <button type="button" class="btn btn--ghost btn--sm" data-sb-action="redo" ${uiState.canRedo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.redo', isFa ? 'بازگشت مجدد (Redo)' : 'Redo'))}</button>
-          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.utilityItems?.length || doc.sightlineItems?.length || doc.timingItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
         </div>
       </div>
 
@@ -1655,6 +1874,20 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               })
               .join('')}
           </div>
+
+          ${
+            isClubMode
+              ? `<div class="sb-roles-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
+                  ${STRAT_CLUB_ROLES.map((rk) => {
+                    const rm = STRAT_CLUB_ROLE_META[rk];
+                    const isSel = activeRole === rk;
+                    return `<button type="button" class="sb-role-chip${isSel ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-role="${esc(rk)}" aria-pressed="${isSel ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
+                  }).join('')}
+                  <button type="button" class="sb-role-chip${!activeRole ? ' is-active' : ''}" data-sb-role="" aria-pressed="${!activeRole ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
+                  <button type="button" class="btn btn--ghost btn--sm sb-role-preset-btn" data-sb-action="club-5role-preset" title="${esc(trBoard(locale, 'stratBoard.clubPresetTooltip', isFa ? 'افزودن چیدمان پایهٔ ۵نفره (Entry/Support/AWP/IGL/Lurk) همراه یوتیلیتی همگام' : 'Load a base 5-role formation (Entry/Support/AWP/IGL/Lurk) with phased utility'))}">${esc(trBoard(locale, 'stratBoard.clubPresetBtn', isFa ? 'چیدمان ۵نقش' : '5-Role Preset'))}</button>
+                </div>`
+              : ''
+          }
         </div>
       </div>
 
@@ -1711,6 +1944,51 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               )}"
             >${esc(doc.notes)}</textarea>
           </div>
+
+          ${
+            isClubMode && clubSummary
+              ? `<div class="sb-club-sync-card" data-sb-club-sync-card>
+                  <div class="sb-club-sync-card__head">
+                    <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubSyncHeading', isFa ? 'چیدمان ۵نفره و هماهنگی یوتیلیتی' : '5-Role Formation & Utility Sync'))}</h3>
+                    <span class="lobby-strat-badge is-roles${clubSummary.assignedCount === clubSummary.totalRoles ? ' is-full' : ''}">${esc(trBoard(locale, 'stratBoard.clubRolesFilledBadge', isFa ? `${clubSummary.assignedCount}/${clubSummary.totalRoles} نقش` : `${clubSummary.assignedCount}/${clubSummary.totalRoles} roles`, { count: clubSummary.assignedCount, total: clubSummary.totalRoles }))}</span>
+                  </div>
+                  <div class="sb-club-roster-grid" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRoleRosterLabel', isFa ? 'وضعیت ۵ نقش' : '5-Role Coverage'))}">
+                    ${clubSummary.roles
+                      .map((r) => `<button type="button" class="sb-club-role-pill${r.assigned ? ' is-assigned' : ''}" style="--sb-role-color:${esc(r.color)}" data-sb-pick-missing-role="${esc(r.role)}">
+                        <span class="sb-club-role-pill__badge dir-ltr">${esc(r.badge)}</span>
+                        <span class="sb-club-role-pill__token dir-ltr">${esc(r.assigned ? r.tokenLabel : '+')}</span>
+                      </button>`)
+                      .join('')}
+                  </div>
+                  <div class="sb-club-timing-block">
+                    <h4 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubUtilitySyncLabel', isFa ? 'خط زمان یوتیلیتی همگام' : 'Synchronized Utility Timeline'))}</h4>
+                    ${
+                      clubSummary.totalSyncedActions > 0
+                        ? `<div class="sb-club-timing-list">
+                            ${clubSummary.phases
+                              .map((ph) => {
+                                const phColor = STRAT_PHASE_BADGE_STYLE[ph.phase]?.color || '#F3CE74';
+                                const tagsHtml = ph.items.length
+                                  ? ph.items
+                                      .map((entry) => {
+                                        const rBadge = entry.role && STRAT_CLUB_ROLE_META[entry.role] ? STRAT_CLUB_ROLE_META[entry.role].badge : '';
+                                        return `<span class="sb-club-timing-tag dir-ltr">${rBadge ? `<strong>${esc(rBadge)}</strong> ` : ''}${esc(entry.kind)}</span>`;
+                                      })
+                                      .join('')
+                                  : '<span class="text-xs text-muted">—</span>';
+                                return `<div class="sb-club-timing-row" style="--sb-phase-color:${esc(phColor)}">
+                                  <span class="sb-club-timing-row__offset num dir-ltr">${esc(ph.label)}</span>
+                                  <div class="sb-club-timing-row__tags">${tagsHtml}</div>
+                                </div>`;
+                              })
+                              .join('')}
+                          </div>`
+                        : `<p class="text-xs text-muted" style="margin:0;">${esc(trBoard(locale, 'stratBoard.clubNoSyncedUtil', isFa ? 'هنوز یوتیلیتی با فاز زمانی (0s / +3s / +6s) ثبت نشده است.' : 'No phased utility (0s / +3s / +6s) placed yet.'))}</p>`
+                    }
+                  </div>
+                </div>`
+              : ''
+          }
 
           <div class="sb-layers-card" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.layersAria', isFa ? 'کنترل نمایش لایه‌های تخته تاکتیک' : 'Strat board layer visibility controls'))}">
             <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.layersHeading', isFa ? 'لایه‌های نقشه' : 'Map Layers'))}</h3>
@@ -1836,13 +2114,16 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   const initialDocSnap = history.get();
   const initialHasBefore = Array.isArray(initialDocSnap.beforeItems) && initialDocSnap.beforeItems.length > 0;
+  const initialIsCoachDraft = Boolean(initialDocSnap.isCoachDraft);
   const initialLayerVis = normalizeLayerVisibility(opts.initialDoc?.layer_visibility || opts.initialDoc?.layerVisibility);
   const uiState = {
     doc: initialDocSnap,
-    activeTool: 'arrow',
+    activeTool: initialIsCoachDraft ? 'select' : 'arrow',
     activeColor: '#c8f36b',
     activeToken: 'T1',
     activePhase: '',
+    clubMode: Boolean(opts.clubMode),
+    activeRole: 'entry',
     selectedItemId: '',
     selectedSightlineId: '',
     selectedUtilityId: '',
@@ -1853,6 +2134,8 @@ export function mountStratBoard(hostEl, opts = {}) {
     uvecDraft: { grenade: 'smoke', radius: 36, throw_style: 'stand' },
     textPrompt: null,
     textPromptValue: '',
+    originalCoachDraftItems: initialIsCoachDraft ? cloneStratItemsSnapshot(initialDocSnap.items) : null,
+    coachDraftStatus: initialIsCoachDraft ? 'pending' : '',
     layerVisibility: initialHasBefore && initialDocSnap.compareMode
       ? applyCompareModeToVisibility(initialDocSnap.compareMode, initialLayerVis)
       : initialLayerVis,
@@ -1871,6 +2154,7 @@ export function mountStratBoard(hostEl, opts = {}) {
   let arrowPoints = [];
   let sightlineOrigin = null;
   let uvecOrigin = null;
+  let sliderUndoBaseDoc = null;
 
   const getLocaleVal = () => (typeof opts.getLocale === 'function' ? opts.getLocale() : getLocale());
 
@@ -1903,6 +2187,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       selectedSightlineId: uiState.selectedSightlineId,
       selectedUtilityId: uiState.selectedUtilityId,
       layerVisibility: uiState.layerVisibility,
+      clubMode: Boolean(uiState.clubMode),
     });
   };
 
@@ -2052,12 +2337,17 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    const hitRadius = ev.pointerType === 'touch' ? 38 : 26;
+    const vecHitRadius = ev.pointerType === 'touch' ? 34 : 22;
+
     if (uiState.activeTool === 'select') {
-      const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level);
+      const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level, hitRadius);
       if (hit) {
         uiState.selectedItemId = hit.id;
         uiState.selectedSightlineId = '';
+        uiState.selectedUtilityId = '';
         draggingSightlineId = '';
+        draggingUtilityId = '';
         if (hit.kind !== 'arrow') {
           draggingItemId = hit.id;
           dragStartPt = pt;
@@ -2072,7 +2362,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         return;
       }
       const uvecHit = uiState.layerVisibility.utility
-        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level)
+        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       if (uvecHit) {
         uiState.selectedItemId = '';
@@ -2087,7 +2377,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         return;
       }
       const coneHit = uiState.layerVisibility.sightlines
-        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level)
+        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       uiState.selectedItemId = '';
       uiState.selectedUtilityId = '';
@@ -2110,7 +2400,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     if (uiState.activeTool === 'eraser') {
-      const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level);
+      const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level, hitRadius);
       if (hit) {
         history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== hit.id) }));
         if (uiState.selectedItemId === hit.id) uiState.selectedItemId = '';
@@ -2119,7 +2409,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         return;
       }
       const uvecHit = uiState.layerVisibility.utility
-        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level)
+        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       if (uvecHit) {
         history.commit((d) => {
@@ -2133,7 +2423,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         return;
       }
       const coneHit = uiState.layerVisibility.sightlines
-        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level)
+        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       if (coneHit) {
         history.commit((d) => {
@@ -2169,6 +2459,7 @@ export function mountStratBoard(hostEl, opts = {}) {
           kind: 'token',
           label: tkLabel,
           side: tkLabel.startsWith('CT') ? 'CT' : 'T',
+          ...(uiState.clubMode && uiState.activeRole ? { role: uiState.activeRole } : {}),
           x: pt.x,
           y: pt.y,
           level,
@@ -2176,6 +2467,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         return { ...d, items: nextItems };
       });
       advanceNextToken(tkLabel);
+      if (uiState.clubMode) uiState.activeRole = getDefaultRoleForToken(uiState.activeToken);
       activePointerId = null;
       render();
       return;
@@ -2205,7 +2497,14 @@ export function mountStratBoard(hostEl, opts = {}) {
       const last = arrowPoints[arrowPoints.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 6) {
         arrowPoints.push(pt);
-        uiState.draftArrow = { kind: 'arrow', points: arrowPoints, color: uiState.activeColor };
+        uiState.draftArrow = {
+          kind: 'arrow',
+          points: arrowPoints,
+          color: uiState.activeColor,
+          ...(uiState.activePhase
+            ? { phase: uiState.activePhase, offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[uiState.activePhase] }
+            : {}),
+        };
         updateStageFast();
       }
       return;
@@ -2438,7 +2737,46 @@ export function mountStratBoard(hostEl, opts = {}) {
     const tokBtn = target.closest('[data-sb-token]');
     if (tokBtn) {
       uiState.activeToken = tokBtn.getAttribute('data-sb-token') || 'T1';
+      if (uiState.clubMode) uiState.activeRole = getDefaultRoleForToken(uiState.activeToken);
       uiState.activeTool = 'token';
+      render();
+      return;
+    }
+
+    const roleBtn = target.closest('[data-sb-role]');
+    if (roleBtn && uiState.clubMode) {
+      const nextRole = String(roleBtn.getAttribute('data-sb-role') || '').trim().toLowerCase();
+      uiState.activeRole = STRAT_CLUB_ROLES.includes(nextRole) ? nextRole : '';
+      render();
+      return;
+    }
+
+    const pickMissingRoleBtn = target.closest('[data-sb-pick-missing-role]');
+    if (pickMissingRoleBtn && uiState.clubMode) {
+      const nextRole = String(pickMissingRoleBtn.getAttribute('data-sb-pick-missing-role') || '').trim().toLowerCase();
+      if (STRAT_CLUB_ROLES.includes(nextRole)) {
+        uiState.activeRole = nextRole;
+        const sidePrefix = uiState.doc?.side === 'CT' ? 'CT' : 'T';
+        const roleIdx = STRAT_CLUB_ROLE_META[nextRole]?.defaultIndex ?? 0;
+        uiState.activeToken = `${sidePrefix}${roleIdx + 1}`;
+        uiState.activeTool = 'token';
+        render();
+      }
+      return;
+    }
+
+    const assignRoleBtn = target.closest('[data-sb-assign-role]');
+    if (assignRoleBtn && uiState.clubMode && uiState.selectedItemId) {
+      const nextRole = String(assignRoleBtn.getAttribute('data-sb-assign-role') || '').trim().toLowerCase();
+      const validRole = STRAT_CLUB_ROLES.includes(nextRole) ? nextRole : '';
+      history.commit((d) => ({
+        ...d,
+        items: (d.items || []).map((it) => {
+          if (it.id !== uiState.selectedItemId || it.kind !== 'token') return it;
+          const { role: _prev, ...rest } = it;
+          return validRole ? { ...rest, role: validRole } : rest;
+        }),
+      }));
       render();
       return;
     }
@@ -2537,6 +2875,12 @@ export function mountStratBoard(hostEl, opts = {}) {
 
     if (act === 'undo') {
       const restored = history.undo();
+      if (restored.isCoachDraft) {
+        uiState.coachDraftStatus = 'pending';
+        if (Array.isArray(restored.beforeItems) && restored.beforeItems.length) {
+          uiState.layerVisibility = applyCompareModeToVisibility(restored.compareMode || 'overlay', uiState.layerVisibility);
+        }
+      }
       uiState.selectedItemId = '';
       if (uiState.selectedSightlineId && !(restored.sightlineItems || []).some((s) => s.id === uiState.selectedSightlineId)) {
         uiState.selectedSightlineId = '';
@@ -2547,6 +2891,9 @@ export function mountStratBoard(hostEl, opts = {}) {
       render();
     } else if (act === 'redo') {
       const restored = history.redo();
+      if (restored.isCoachDraft) {
+        uiState.coachDraftStatus = 'pending';
+      }
       uiState.selectedItemId = '';
       if (uiState.selectedSightlineId && !(restored.sightlineItems || []).some((s) => s.id === uiState.selectedSightlineId)) {
         uiState.selectedSightlineId = '';
@@ -2557,9 +2904,82 @@ export function mountStratBoard(hostEl, opts = {}) {
       render();
     } else if (act === 'clear') {
       history.clear();
+      uiState.originalCoachDraftItems = null;
+      uiState.coachDraftStatus = '';
       uiState.selectedItemId = '';
       uiState.selectedSightlineId = '';
       uiState.selectedUtilityId = '';
+      render();
+    } else if (act === 'delete-item' && uiState.selectedItemId) {
+      const delId = uiState.selectedItemId;
+      uiState.selectedItemId = '';
+      history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== delId) }));
+      render();
+    } else if (act === 'accept-coach-draft') {
+      const nextDoc = history.commit((d) => ({ ...d, isCoachDraft: false }));
+      uiState.coachDraftStatus = 'accepted';
+      if (typeof opts.onAcceptCoachDraft === 'function') opts.onAcceptCoachDraft(nextDoc);
+      toast(
+        trBoard(
+          loc,
+          'stratBoard.hitlAcceptedToast',
+          isFa
+            ? 'پیشنهاد مربی پذیرفته شد. اکنون می‌توانید آن را ویرایش یا ذخیره کنید.'
+            : 'Coach suggestion accepted. You can continue editing or save when ready.'
+        ),
+        'ok'
+      );
+      render();
+    } else if (act === 'reset-coach-draft') {
+      if (Array.isArray(uiState.originalCoachDraftItems)) {
+        const restoredItems = cloneStratItemsSnapshot(uiState.originalCoachDraftItems);
+        history.commit((d) => ({
+          ...d,
+          items: restoredItems,
+          isCoachDraft: true,
+          ...(Array.isArray(d.beforeItems) && d.beforeItems.length ? { compareMode: 'overlay' } : {}),
+        }));
+        uiState.coachDraftStatus = 'pending';
+        uiState.selectedItemId = '';
+        if (Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length) {
+          uiState.layerVisibility = applyCompareModeToVisibility('overlay', uiState.layerVisibility);
+        }
+        toast(
+          trBoard(
+            loc,
+            'stratBoard.hitlResetToast',
+            isFa
+              ? 'لایهٔ پیشنهادی مربی به حالت اولیه بازگردانده شد.'
+              : 'Suggested layer restored to the original coach proposal.'
+          ),
+          'ok'
+        );
+        render();
+      }
+    } else if (act === 'discard-coach-draft') {
+      const hasBefNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+      const nextDoc = history.commit((d) => ({
+        ...d,
+        items: [],
+        isCoachDraft: false,
+        ...(Array.isArray(d.beforeItems) && d.beforeItems.length ? { compareMode: 'before' } : {}),
+      }));
+      uiState.coachDraftStatus = 'discarded';
+      uiState.selectedItemId = '';
+      if (hasBefNow) {
+        uiState.layerVisibility = applyCompareModeToVisibility('before', uiState.layerVisibility);
+      }
+      if (typeof opts.onDiscardCoachDraft === 'function') opts.onDiscardCoachDraft(nextDoc);
+      toast(
+        trBoard(
+          loc,
+          'stratBoard.hitlDiscardedToast',
+          isFa
+            ? 'پیشنهاد مربی رد و از لایهٔ پیشنهادی پاک شد.'
+            : 'Coach suggestion discarded from the suggested layer.'
+        ),
+        'warn'
+      );
       render();
     } else if (act === 'delete-uvec' && uiState.selectedUtilityId) {
       const delVecId = uiState.selectedUtilityId;
@@ -2600,6 +3020,34 @@ export function mountStratBoard(hostEl, opts = {}) {
       const fname = `matchmind-strat-${snap.slug}-${snap.side.toLowerCase()}.json`;
       triggerFileDownload(blob, fname);
       toast(trBoard(loc, 'stratBoard.toastJsonExported', isFa ? 'فایل JSON استراتژی ذخیره شد.' : 'Strategy JSON downloaded.'), 'ok');
+    } else if (act === 'club-5role-preset' && uiState.clubMode) {
+      const curDoc = history.get();
+      const preset = buildClubFiveRolePresetDoc(curDoc.slug, curDoc.side, {
+        level: curDoc.level,
+        title: curDoc.title || '',
+      });
+      history.commit((d) => ({
+        ...d,
+        scope: 'club',
+        source: 'club',
+        title: d.title || preset.title,
+        items: preset.items,
+        utilityItems: preset.utilityItems,
+      }));
+      uiState.selectedItemId = '';
+      uiState.selectedUtilityId = '';
+      toast(
+        trBoard(
+          loc,
+          'stratBoard.clubPresetToast',
+          isFa
+            ? `چیدمان پایهٔ ۵نفره و یوتیلیتی همگام برای ${curDoc.side} بارگذاری شد.`
+            : `Base 5-role formation and synced utility loaded for ${curDoc.side}.`,
+          { side: curDoc.side }
+        ),
+        'ok'
+      );
+      render();
     } else if (act === 'export-png') {
       actBtn.disabled = true;
       try {
@@ -2607,6 +3055,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         const pngBlob = await exportStratBoardToPngBlob(snap, {
           compareMode: snap.compareMode,
           layerVisibility: uiState.layerVisibility,
+          clubMode: Boolean(uiState.clubMode),
         });
         if (pngBlob) {
           const fname = `matchmind-strat-${snap.slug}-${snap.side.toLowerCase()}.png`;
@@ -2643,6 +3092,9 @@ export function mountStratBoard(hostEl, opts = {}) {
       if (param === 'radius') {
         const val = Math.max(6, Math.min(120, Math.round(Number(target.value) || 36)));
         if (uiState.selectedUtilityId) {
+          const baseSnapshot = sliderUndoBaseDoc;
+          sliderUndoBaseDoc = null;
+          if (baseSnapshot) history.replaceWithoutHistory(() => baseSnapshot);
           history.commit((d) => ({
             ...d,
             utilityItems: (d.utilityItems || []).map((u) =>
@@ -2684,6 +3136,9 @@ export function mountStratBoard(hostEl, opts = {}) {
               ? Math.max(20, Math.min(420, Math.round(val)))
               : Math.max(0.05, Math.min(0.9, Math.round(val * 100) / 100));
         if (uiState.selectedSightlineId) {
+          const baseSnapshot = sliderUndoBaseDoc;
+          sliderUndoBaseDoc = null;
+          if (baseSnapshot) history.replaceWithoutHistory(() => baseSnapshot);
           history.commit((d) => ({
             ...d,
             sightlineItems: (d.sightlineItems || []).map((s) =>
@@ -2744,6 +3199,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       const valEl = hostEl.querySelector('[data-sb-uvec-val="radius"]');
       if (valEl) valEl.textContent = `${val}px`;
       if (uiState.selectedUtilityId) {
+        if (!sliderUndoBaseDoc) sliderUndoBaseDoc = history.get();
         uiState.doc = {
           ...uiState.doc,
           utilityItems: (uiState.doc.utilityItems || []).map((u) =>
@@ -2773,6 +3229,7 @@ export function mountStratBoard(hostEl, opts = {}) {
           valEl.textContent = param === 'length_px' ? `${clamped}px` : param === 'opacity' ? clamped.toFixed(2) : `${clamped}°`;
         }
         if (uiState.selectedSightlineId) {
+          if (!sliderUndoBaseDoc) sliderUndoBaseDoc = history.get();
           uiState.doc = {
             ...uiState.doc,
             sightlineItems: (uiState.doc.sightlineItems || []).map((s) =>
@@ -2828,18 +3285,42 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   const onKeyDown = (ev) => {
     const mod = ev.metaKey || ev.ctrlKey;
+    const pruneSelectionAfterHistory = (restored) => {
+      if (uiState.selectedItemId && !(restored.items || []).some((it) => it.id === uiState.selectedItemId)) {
+        uiState.selectedItemId = '';
+      }
+      if (uiState.selectedSightlineId && !(restored.sightlineItems || []).some((s) => s.id === uiState.selectedSightlineId)) {
+        uiState.selectedSightlineId = '';
+      }
+      if (uiState.selectedUtilityId && !(restored.utilityItems || []).some((u) => u.id === uiState.selectedUtilityId)) {
+        uiState.selectedUtilityId = '';
+      }
+    };
+
     if (mod && String(ev.key || '').toLowerCase() === 'z') {
       const inInput = ev.target?.matches?.('input, textarea, select');
       if (inInput) return;
       ev.preventDefault();
-      if (ev.shiftKey) history.redo();
-      else history.undo();
+      sliderUndoBaseDoc = null;
+      const restored = ev.shiftKey ? history.redo() : history.undo();
+      if (restored.isCoachDraft) {
+        uiState.coachDraftStatus = 'pending';
+        if (Array.isArray(restored.beforeItems) && restored.beforeItems.length) {
+          uiState.layerVisibility = applyCompareModeToVisibility(restored.compareMode || 'overlay', uiState.layerVisibility);
+        }
+      }
+      pruneSelectionAfterHistory(restored);
       render();
     } else if (mod && String(ev.key || '').toLowerCase() === 'y') {
       const inInput = ev.target?.matches?.('input, textarea, select');
       if (inInput) return;
       ev.preventDefault();
-      history.redo();
+      sliderUndoBaseDoc = null;
+      const restored = history.redo();
+      if (restored.isCoachDraft) {
+        uiState.coachDraftStatus = 'pending';
+      }
+      pruneSelectionAfterHistory(restored);
       render();
     } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && (uiState.selectedItemId || uiState.selectedSightlineId || uiState.selectedUtilityId)) {
       const inInput = ev.target?.matches?.('input, textarea, select');
@@ -2964,8 +3445,56 @@ export function mountStratBoard(hostEl, opts = {}) {
       render();
       return { ...uiState.layerVisibility };
     },
+    applyCoachDraft: (coachDraftDoc, mergeOpts = {}) => {
+      const mergedV2 = applyCoachDraftToSuggestedLayer(history.get(), coachDraftDoc, mergeOpts);
+      const nextNorm = normalizeStratDocument(mergedV2);
+      history.commit(nextNorm);
+      uiState.originalCoachDraftItems = cloneStratItemsSnapshot(nextNorm.items);
+      uiState.coachDraftStatus = 'pending';
+      uiState.activeTool = 'select';
+      uiState.selectedItemId = '';
+      uiState.selectedSightlineId = '';
+      uiState.selectedUtilityId = '';
+      uiState.layerVisibility = nextNorm.beforeItems?.length
+        ? applyCompareModeToVisibility('overlay', mergedV2.layer_visibility || uiState.layerVisibility)
+        : normalizeLayerVisibility(mergedV2.layer_visibility || uiState.layerVisibility);
+      render();
+      return history.get();
+    },
+    acceptCoachDraft: () => {
+      const nextDoc = history.commit((d) => ({ ...d, isCoachDraft: false }));
+      uiState.coachDraftStatus = 'accepted';
+      if (typeof opts.onAcceptCoachDraft === 'function') opts.onAcceptCoachDraft(nextDoc);
+      render();
+      return nextDoc;
+    },
+    discardCoachDraft: () => {
+      const hasBefNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+      const nextDoc = history.commit((d) => ({
+        ...d,
+        items: [],
+        isCoachDraft: false,
+        ...(Array.isArray(d.beforeItems) && d.beforeItems.length ? { compareMode: 'before' } : {}),
+      }));
+      uiState.coachDraftStatus = 'discarded';
+      uiState.selectedItemId = '';
+      if (hasBefNow) {
+        uiState.layerVisibility = applyCompareModeToVisibility('before', uiState.layerVisibility);
+      }
+      if (typeof opts.onDiscardCoachDraft === 'function') opts.onDiscardCoachDraft(nextDoc);
+      render();
+      return nextDoc;
+    },
+    getCoachDraftStatus: () => (uiState.doc.isCoachDraft ? 'pending' : (uiState.coachDraftStatus || '')),
     setDocument: (nextDoc) => {
-      history.commit(nextDoc);
+      const nextNorm = history.commit(nextDoc);
+      if (nextNorm.isCoachDraft) {
+        uiState.originalCoachDraftItems = cloneStratItemsSnapshot(nextNorm.items);
+        uiState.coachDraftStatus = 'pending';
+      } else {
+        uiState.originalCoachDraftItems = null;
+        uiState.coachDraftStatus = '';
+      }
       render();
     },
     refreshLocale: () => render(),

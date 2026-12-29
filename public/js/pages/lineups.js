@@ -16,6 +16,7 @@ import {
   getDriveState,
   loadDriveLineups,
   loadDriveStrats,
+  renameDriveStrat,
   subscribeDriveState,
   upsertDriveStrat,
 } from '../core/drive.js';
@@ -28,6 +29,8 @@ import {
 import { getState, subscribe } from '../core/state.js';
 import { esc, fmtDigits, getLocale, renderEmptyState, t, toast } from '../core/ui.js';
 import { consumePendingStratBoardDraft, mountStratBoard } from '../components/strat-board.js';
+import { buildPracticeTodoFromStrat } from '../components/strat-board-state.js';
+import { addPracticeTodos } from '../components/todo-card.js';
 
 function trLineup(locale, key, fallback, vars = null) {
   try {
@@ -701,6 +704,19 @@ export function renderLineupsPageHtml(localState, locale = getLocale()) {
     : '';
 
   const personalStrats = Array.isArray(localState.personalStrats) ? localState.personalStrats : [];
+  const activeTodoIdSet = new Set(Array.isArray(localState.activeTodoIds) ? localState.activeTodoIds : []);
+  const stratMapFilter = String(localState.stratMapFilter || 'all').toLowerCase();
+  const stratSearchQ = String(localState.stratSearch || '').trim().toLowerCase();
+  const availableStratMaps = Array.from(
+    new Set(personalStrats.map((st) => String(st.slug || '').trim().toLowerCase()).filter(Boolean))
+  ).sort();
+  const filteredPersonalStrats = personalStrats.filter((st) => {
+    const slug = String(st.slug || '').trim().toLowerCase();
+    if (stratMapFilter !== 'all' && slug !== stratMapFilter) return false;
+    if (!stratSearchQ) return true;
+    const hay = `${st.title || ''} ${slug} ${formatMapLabel(slug)} ${st.notes || ''} ${st.side || ''}`.toLowerCase();
+    return hay.includes(stratSearchQ);
+  });
   const personalStratsPanelHtml =
     activeTab !== 'board'
       ? ''
@@ -743,7 +759,7 @@ export function renderLineupsPageHtml(localState, locale = getLocale()) {
                   )}</span>
                 </div>
                 <div class="sb-personal-card__actions">
-                  <button type="button" class="btn btn--primary btn--sm" data-board-action="save-personal" ${localState.savingStrat ? 'disabled' : ''}>${esc(
+                  <button type="button" class="btn btn--primary btn--sm" data-board-action="save-personal" ${localState.savingStrat || localState.refreshingStrats ? 'disabled' : ''}>${esc(
                     localState.savingStrat
                       ? trLineup(locale, 'lineups.saving', isFa ? 'در حال ذخیره...' : 'Saving...')
                       : localState.activeBoardStratId
@@ -752,38 +768,119 @@ export function renderLineupsPageHtml(localState, locale = getLocale()) {
                   )}</button>
                   ${
                     localState.activeBoardStratId
-                      ? `<button type="button" class="btn btn--accent-outline btn--sm" data-board-action="save-as-new" ${localState.savingStrat ? 'disabled' : ''}>${esc(trLineup(locale, 'lineups.saveAsNew', isFa ? 'ذخیره با شناسهٔ جدید' : 'Save as New'))}</button>`
+                      ? `<button type="button" class="btn btn--accent-outline btn--sm" data-board-action="save-as-new" ${localState.savingStrat || localState.refreshingStrats ? 'disabled' : ''}>${esc(trLineup(locale, 'lineups.saveAsNew', isFa ? 'ذخیره با شناسهٔ جدید' : 'Save as New'))}</button>`
                       : ''
                   }
+                  <button type="button" class="btn btn--accent-outline btn--sm" data-board-action="convert-to-todo" ${localState.savingStrat || localState.refreshingStrats || localState.convertingTodo ? 'disabled' : ''}>${esc(
+                    localState.convertingTodo
+                      ? trLineup(locale, 'lineups.convertingTodoBtn', isFa ? 'در حال افزودن...' : 'Adding...')
+                      : trLineup(locale, 'lineups.convertToTodoBtn', isFa ? 'تبدیل به تمرین To-Do' : 'Convert to To-Do')
+                  )}</button>
+                  <button type="button" class="btn btn--ghost btn--sm" data-board-action="refresh-strats" ${localState.refreshingStrats || localState.savingStrat || localState.convertingTodo ? 'disabled' : ''}>${esc(
+                    localState.refreshingStrats
+                      ? trLineup(locale, 'lineups.refreshingStratsBtn', isFa ? 'در حال بروزرسانی...' : 'Refreshing...')
+                      : trLineup(locale, 'lineups.refreshStratsBtn', isFa ? 'بروزرسانی' : 'Refresh')
+                  )}</button>
                   <button type="button" class="btn btn--ghost btn--sm" data-board-action="new-board">${esc(trLineup(locale, 'lineups.newBoard', isFa ? 'تختهٔ جدید' : 'New Board'))}</button>
                 </div>
               </div>
               ${
                 personalStrats.length
-                  ? `<div class="sb-saved-list" role="list">
-                      ${personalStrats
-                        .map((st) => {
-                          const isActive = st.id === localState.activeBoardStratId;
-                          const isConfDel = localState.confirmDeleteStratId === st.id;
-                          const sTitle = String(st.title || '').trim() || `${formatMapLabel(st.slug)} (${st.side || 'T'})`;
-                          const itemCnt = Array.isArray(st.items) ? st.items.length : 0;
-                          return `
-                            <div class="sb-saved-pill${isActive ? ' is-active' : ''}" role="listitem">
-                              <button type="button" class="sb-saved-pill__main" data-board-load-strat="${esc(st.id)}">
-                                <span class="lineup-badge lineup-badge--side is-${esc(String(st.side || 'T').toLowerCase())}">${esc(st.side || 'T')}</span>
-                                <span class="sb-saved-pill__name">${esc(sTitle)}</span>
-                                <span class="sb-saved-pill__meta dir-ltr">${esc(formatMapLabel(st.slug))} · ${esc(fmtDigits(itemCnt))}</span>
-                              </button>
-                              ${
-                                isConfDel
-                                  ? `<button type="button" class="btn btn--danger btn--sm" data-board-confirm-del="${esc(st.id)}">${esc(trLineup(locale, 'lineups.confirmDeleteBtn', isFa ? 'حذف قطعی' : 'Confirm'))}</button>
-                                     <button type="button" class="btn btn--ghost btn--sm" data-board-cancel-del>${esc(trLineup(locale, 'lineups.cancelBtn', isFa ? 'انصراف' : 'Cancel'))}</button>`
-                                  : `<button type="button" class="sb-saved-pill__del" data-board-del-strat="${esc(st.id)}" aria-label="${esc(trLineup(locale, 'lineups.deletePersonalStratAria', isFa ? 'حذف استراتژی شخصی' : 'Delete personal strat'))}" title="${esc(trLineup(locale, 'lineups.deleteBtn', isFa ? 'حذف' : 'Delete'))}">×</button>`
-                              }
-                            </div>`;
-                        })
-                        .join('')}
-                    </div>`
+                  ? `<div class="sb-saved-filter-bar">
+                      <input
+                        type="search"
+                        class="sb-saved-filter-search"
+                        data-board-strat-search
+                        value="${esc(localState.stratSearch || '')}"
+                        placeholder="${esc(trLineup(locale, 'lineups.stratSearchPlaceholder', isFa ? 'جستجو در طرح‌های ذخیره‌شده...' : 'Search saved strats...'))}"
+                        aria-label="${esc(trLineup(locale, 'lineups.stratSearchAria', isFa ? 'جستجو در استراتژی‌های شخصی' : 'Search personal strategies'))}"
+                      />
+                      ${
+                        availableStratMaps.length > 1
+                          ? `<select class="sb-saved-filter-select" data-board-strat-map-filter aria-label="${esc(trLineup(locale, 'lineups.stratMapFilterAria', isFa ? 'فیلتر بر اساس نقشه' : 'Filter saved strats by map'))}">
+                              <option value="all"${stratMapFilter === 'all' ? ' selected' : ''}>${esc(trLineup(locale, 'lineups.stratMapFilterAll', isFa ? 'همهٔ نقشه‌ها' : 'All Maps'))}</option>
+                              ${availableStratMaps
+                                .map(
+                                  (slug) =>
+                                    `<option value="${esc(slug)}"${stratMapFilter === slug ? ' selected' : ''}>${esc(formatMapLabel(slug))}</option>`
+                                )
+                                .join('')}
+                            </select>`
+                          : ''
+                      }
+                    </div>
+                    ${
+                      filteredPersonalStrats.length
+                        ? `<div class="sb-saved-list" role="list">
+                            ${filteredPersonalStrats
+                              .map((st) => {
+                                const isActive = st.id === localState.activeBoardStratId;
+                                const isConfDel = localState.confirmDeleteStratId === st.id;
+                                const isRenaming = localState.renamingStratId === st.id;
+                                const sTitle = String(st.title || '').trim() || `${formatMapLabel(st.slug)} (${st.side || 'T'})`;
+                                const itemCnt = Array.isArray(st.items)
+                                  ? st.items.length
+                                  : Array.isArray(st.layers?.suggested)
+                                    ? st.layers.suggested.length
+                                    : 0;
+                                const beforeCnt = Array.isArray(st.beforeItems)
+                                  ? st.beforeItems.length
+                                  : Array.isArray(st.layers?.actual)
+                                    ? st.layers.actual.length
+                                    : 0;
+                                const extraLayerCnt =
+                                  (Array.isArray(st.utilityItems) ? st.utilityItems.length : Array.isArray(st.layers?.utility) ? st.layers.utility.length : 0) +
+                                  (Array.isArray(st.sightlineItems) ? st.sightlineItems.length : Array.isArray(st.layers?.sightlines) ? st.layers.sightlines.length : 0) +
+                                  (Array.isArray(st.timingItems) ? st.timingItems.length : Array.isArray(st.layers?.timing) ? st.layers.timing.length : 0);
+                                const v2Badge = beforeCnt > 0
+                                  ? trLineup(locale, 'lineups.badgeBeforeAfter', isFa ? 'قبل/بعد' : 'Before/After')
+                                  : extraLayerCnt > 0
+                                    ? trLineup(locale, 'lineups.badgeV2Layers', isFa ? 'چندلایه' : 'Multi-layer')
+                                    : '';
+                                const hasActiveTodo = Boolean(st.linked_todo_id && activeTodoIdSet.has(String(st.linked_todo_id)));
+                                if (isRenaming) {
+                                  return `
+                                    <div class="sb-saved-pill is-renaming${isActive ? ' is-active' : ''}" role="listitem">
+                                      <form class="sb-saved-pill__rename-form" data-board-rename-form="${esc(st.id)}">
+                                        <span class="lineup-badge lineup-badge--side is-${esc(String(st.side || 'T').toLowerCase())}">${esc(st.side || 'T')}</span>
+                                        <input
+                                          type="text"
+                                          class="sb-saved-pill__rename-input"
+                                          data-board-rename-input
+                                          maxlength="100"
+                                          value="${esc(localState.renameStratValue)}"
+                                          aria-label="${esc(trLineup(locale, 'lineups.renameInputAria', isFa ? 'نام جدید استراتژی' : 'New strategy title'))}"
+                                          required
+                                        />
+                                        <button type="submit" class="btn btn--primary btn--sm" ${localState.savingStrat ? 'disabled' : ''}>${esc(trLineup(locale, 'lineups.renameSaveBtn', isFa ? 'ثبت' : 'Save'))}</button>
+                                        <button type="button" class="btn btn--ghost btn--sm" data-board-cancel-rename>${esc(trLineup(locale, 'lineups.cancelBtn', isFa ? 'انصراف' : 'Cancel'))}</button>
+                                      </form>
+                                    </div>`;
+                                }
+                                return `
+                                  <div class="sb-saved-pill${isActive ? ' is-active' : ''}" role="listitem">
+                                    <button type="button" class="sb-saved-pill__main" data-board-load-strat="${esc(st.id)}">
+                                      <span class="lineup-badge lineup-badge--side is-${esc(String(st.side || 'T').toLowerCase())}">${esc(st.side || 'T')}</span>
+                                      <span class="sb-saved-pill__name">${esc(sTitle)}</span>
+                                      ${v2Badge ? `<span class="sb-saved-pill__badge">${esc(v2Badge)}</span>` : ''}
+                                      ${hasActiveTodo ? `<span class="sb-saved-pill__badge sb-saved-pill__badge--todo">${esc(trLineup(locale, 'lineups.badgeTodoLinked', isFa ? 'To-Do فعال' : 'To-Do active'))}</span>` : ''}
+                                      <span class="sb-saved-pill__meta dir-ltr">${esc(formatMapLabel(st.slug))} · ${esc(fmtDigits(itemCnt))}</span>
+                                    </button>
+                                    <div class="sb-saved-pill__actions">
+                                      ${
+                                        isConfDel
+                                          ? `<button type="button" class="btn btn--danger btn--sm" data-board-confirm-del="${esc(st.id)}">${esc(trLineup(locale, 'lineups.confirmDeleteBtn', isFa ? 'حذف قطعی' : 'Confirm'))}</button>
+                                             <button type="button" class="btn btn--ghost btn--sm" data-board-cancel-del>${esc(trLineup(locale, 'lineups.cancelBtn', isFa ? 'انصراف' : 'Cancel'))}</button>`
+                                          : `<button type="button" class="sb-saved-pill__edit" data-board-rename-strat="${esc(st.id)}" aria-label="${esc(trLineup(locale, 'lineups.renamePersonalStratAria', isFa ? 'تغییر نام استراتژی شخصی' : 'Rename personal strat'))}" title="${esc(trLineup(locale, 'lineups.renameBtn', isFa ? 'تغییر نام' : 'Rename'))}">✎</button>
+                                             <button type="button" class="sb-saved-pill__del" data-board-del-strat="${esc(st.id)}" aria-label="${esc(trLineup(locale, 'lineups.deletePersonalStratAria', isFa ? 'حذف استراتژی شخصی' : 'Delete personal strat'))}" title="${esc(trLineup(locale, 'lineups.deleteBtn', isFa ? 'حذف' : 'Delete'))}">×</button>`
+                                      }
+                                    </div>
+                                  </div>`;
+                              })
+                              .join('')}
+                          </div>`
+                        : `<p class="text-xs text-muted" style="margin:0;">${esc(trLineup(locale, 'lineups.noFilteredStratsHint', isFa ? 'طرحی با فیلتر یا جستجوی فعلی پیدا نشد.' : 'No saved strategies match your current filter or search.'))}</p>`
+                    }`
                   : `<p class="text-xs text-muted" style="margin:0;">${esc(trLineup(locale, 'lineups.noPersonalStratsHint', isFa ? 'هنوز استراتژی شخصی در Google Drive ذخیره نشده است. روی نقشه رسم کنید و دکمهٔ «ذخیره در Google Drive» را بزنید.' : 'No personal strats saved yet. Draw on the board and click "Save to Drive".'))}</p>`
               }
             </section>`;
@@ -995,8 +1092,11 @@ export async function mount(ctx) {
     pendingPersonalDraft?.slug || ctx?.query?.map || 'mirage'
   );
 
+  const rawDeepLinkStratId = String(ctx?.query?.stratId || '').trim();
+  let pendingDeepLinkStratId = /^[A-Za-z0-9_-]{4,80}$/.test(rawDeepLinkStratId) ? rawDeepLinkStratId : '';
+
   const localState = {
-    activeTab: pendingPersonalDraft ? 'board' : (ctx?.query?.tab === 'library' ? 'library' : 'board'),
+    activeTab: pendingPersonalDraft || pendingDeepLinkStratId ? 'board' : (ctx?.query?.tab === 'library' ? 'library' : 'board'),
     mapFilter: initialMap,
     sideFilter: normalizeLineupSideFilter(ctx?.query?.side || 'all'),
     utilityFilter: normalizeUtilityFilter(ctx?.query?.utility || 'all'),
@@ -1007,14 +1107,53 @@ export async function mount(ctx) {
     curatedItems: [],
     personalItems: Array.isArray(getState().lineups?.items) ? getState().lineups.items : [],
     personalStrats: Array.isArray(getState().strats?.items) ? getState().strats.items : [],
+    activeTodoIds: Array.isArray(getState().todos?.items)
+      ? getState().todos.items.map((it) => String(it?.id || '')).filter(Boolean)
+      : [],
     activeBoardStratId: '',
     confirmDeleteStratId: '',
+    renamingStratId: '',
+    renameStratValue: '',
+    stratSearch: '',
+    stratMapFilter: 'all',
+    refreshingStrats: false,
+    convertingTodo: false,
     savingStrat: false,
     loadingCurated: true,
     authenticated: isAuthenticated(),
     driveConnected: Boolean(getDriveAccessToken() || getDriveState().connected),
     confirmDeleteId: '',
     copiedId: '',
+  };
+  let skipBoardCaptureOnce = false;
+
+  const tryApplyDeepLinkStrat = ({ warnIfMissing = false } = {}) => {
+    if (!pendingDeepLinkStratId) return false;
+    const found = localState.personalStrats.find((it) => String(it.id) === pendingDeepLinkStratId);
+    if (found) {
+      pendingDeepLinkStratId = '';
+      savedBoardDoc = JSON.parse(JSON.stringify(found));
+      skipBoardCaptureOnce = true;
+      localState.activeTab = 'board';
+      localState.activeBoardStratId = found.id;
+      localState.mapFilter = normalizeLineupMapFilter(found.slug || localState.mapFilter);
+      return true;
+    }
+    if (warnIfMissing) {
+      const loc = getLocale();
+      pendingDeepLinkStratId = '';
+      toast(
+        trLineup(
+          loc,
+          'lineups.toastStratLinkNotFound',
+          loc === 'fa'
+            ? 'طرح لینک‌شده در آرشیو Drive پیدا نشد؛ ممکن است حذف شده باشد.'
+            : 'Linked strategy was not found in your Drive archive.'
+        ),
+        'info'
+      );
+    }
+    return false;
   };
 
   const getFilteredList = () =>
@@ -1086,17 +1225,40 @@ export async function mount(ctx) {
   const render = () => {
     if (disposed) return;
     if (stratBoardCtrl) {
-      savedBoardDoc = stratBoardCtrl.getDocument();
+      if (!skipBoardCaptureOnce) {
+        savedBoardDoc = stratBoardCtrl.getDocument();
+      }
+      skipBoardCaptureOnce = false;
       stratBoardCtrl.unmount();
       stratBoardCtrl = null;
+    } else {
+      skipBoardCaptureOnce = false;
     }
 
     const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
-    const preserveSearchFocus = Boolean(activeEl && activeEl.matches?.('[data-lineups-search]'));
-    const selStart = preserveSearchFocus ? activeEl.selectionStart : null;
-    const selEnd = preserveSearchFocus ? activeEl.selectionEnd : null;
+    const preserveSelector = activeEl?.matches?.('[data-lineups-search]')
+      ? '[data-lineups-search]'
+      : activeEl?.matches?.('[data-board-strat-search]')
+        ? '[data-board-strat-search]'
+        : activeEl?.matches?.('[data-board-rename-input]')
+          ? '[data-board-rename-input]'
+          : '';
+    const selStart = preserveSelector ? activeEl.selectionStart : null;
+    const selEnd = preserveSelector ? activeEl.selectionEnd : null;
 
     container.innerHTML = renderLineupsPageHtml(localState, getLocale());
+
+    if (preserveSelector) {
+      const nextInput = container.querySelector(preserveSelector);
+      if (nextInput && typeof nextInput.focus === 'function') {
+        nextInput.focus();
+        if (selStart !== null && typeof nextInput.setSelectionRange === 'function') {
+          try {
+            nextInput.setSelectionRange(selStart, selEnd);
+          } catch {}
+        }
+      }
+    }
 
     if (localState.activeTab === 'board') {
       const boardHost = container.querySelector('#lineups-strat-board-host');
@@ -1110,18 +1272,6 @@ export async function mount(ctx) {
         });
       }
       return;
-    }
-
-    if (preserveSearchFocus) {
-      const nextInput = container.querySelector('[data-lineups-search]');
-      if (nextInput && typeof nextInput.focus === 'function') {
-        nextInput.focus();
-        if (selStart !== null && typeof nextInput.setSelectionRange === 'function') {
-          try {
-            nextInput.setSelectionRange(selStart, selEnd);
-          } catch {}
-        }
-      }
     }
 
     void renderRadarCanvas();
@@ -1153,6 +1303,10 @@ export async function mount(ctx) {
     localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
     localState.personalItems = Array.isArray(getState().lineups?.items) ? getState().lineups.items : [];
     localState.personalStrats = Array.isArray(getState().strats?.items) ? getState().strats.items : [];
+    localState.activeTodoIds = Array.isArray(getState().todos?.items)
+      ? getState().todos.items.map((it) => String(it?.id || '')).filter(Boolean)
+      : [];
+    tryApplyDeepLinkStrat({ warnIfMissing: false });
 
     await ensureCuratedLoaded(localState.mapFilter);
 
@@ -1165,6 +1319,7 @@ export async function mount(ctx) {
         localState.personalItems = Array.isArray(getState().lineups?.items) ? getState().lineups.items : [];
         localState.personalStrats = Array.isArray(getState().strats?.items) ? getState().strats.items : [];
         localState.driveConnected = Boolean(getDriveAccessToken() || getDriveState().connected);
+        tryApplyDeepLinkStrat({ warnIfMissing: true });
         render();
       }
     }
@@ -1180,10 +1335,38 @@ export async function mount(ctx) {
       const found = localState.personalStrats.find((it) => String(it.id) === sid);
       if (found) {
         savedBoardDoc = JSON.parse(JSON.stringify(found));
+        skipBoardCaptureOnce = true;
         localState.activeBoardStratId = found.id;
         localState.confirmDeleteStratId = '';
+        localState.renamingStratId = '';
+        localState.renameStratValue = '';
         render();
       }
+      return;
+    }
+
+    const boardRenameBtn = target.closest('[data-board-rename-strat]');
+    if (boardRenameBtn) {
+      const sid = boardRenameBtn.getAttribute('data-board-rename-strat') || '';
+      const found = localState.personalStrats.find((it) => String(it.id) === sid);
+      if (found) {
+        localState.renamingStratId = found.id;
+        localState.renameStratValue = String(found.title || '').trim() || `${formatMapLabel(found.slug)} (${found.side || 'T'})`;
+        localState.confirmDeleteStratId = '';
+        render();
+        const inp = container.querySelector('[data-board-rename-input]');
+        if (inp && typeof inp.focus === 'function') {
+          inp.focus();
+          if (typeof inp.select === 'function') inp.select();
+        }
+      }
+      return;
+    }
+
+    if (target.closest('[data-board-cancel-rename]')) {
+      localState.renamingStratId = '';
+      localState.renameStratValue = '';
+      render();
       return;
     }
 
@@ -1196,6 +1379,10 @@ export async function mount(ctx) {
         await deleteDriveStrat(delSid, { interactiveAuth: true });
         localState.personalStrats = Array.isArray(getState().strats?.items) ? getState().strats.items : [];
         if (localState.activeBoardStratId === delSid) localState.activeBoardStratId = '';
+        if (localState.renamingStratId === delSid) {
+          localState.renamingStratId = '';
+          localState.renameStratValue = '';
+        }
         toast(trLineup(loc, 'lineups.toastStratDeleted', loc === 'fa' ? 'استراتژی شخصی از Google Drive حذف شد.' : 'Personal strat deleted from Google Drive.'), 'ok');
       } catch (err) {
         toast(err?.message || trLineup(loc, 'lineups.toastDeleteErr', loc === 'fa' ? 'حذف ناموفق بود.' : 'Delete failed.'), 'danger');
@@ -1213,6 +1400,8 @@ export async function mount(ctx) {
     const boardDelBtn = target.closest('[data-board-del-strat]');
     if (boardDelBtn) {
       localState.confirmDeleteStratId = boardDelBtn.getAttribute('data-board-del-strat') || '';
+      localState.renamingStratId = '';
+      localState.renameStratValue = '';
       render();
       return;
     }
@@ -1223,6 +1412,8 @@ export async function mount(ctx) {
       if (bAct === 'new-board') {
         localState.activeBoardStratId = '';
         localState.confirmDeleteStratId = '';
+        localState.renamingStratId = '';
+        localState.renameStratValue = '';
         savedBoardDoc = {
           slug: localState.mapFilter === 'all' ? 'mirage' : localState.mapFilter,
           side: 'T',
@@ -1231,7 +1422,112 @@ export async function mount(ctx) {
           items: [],
           notes: '',
         };
+        skipBoardCaptureOnce = true;
         render();
+      } else if (bAct === 'convert-to-todo') {
+        const currentDoc = stratBoardCtrl ? stratBoardCtrl.getDocument() : savedBoardDoc;
+        const loc = getLocale();
+        const todoEntry = buildPracticeTodoFromStrat(currentDoc || {}, {
+          locale: loc,
+          stratId: localState.activeBoardStratId || '',
+        });
+        if (!todoEntry) {
+          toast(
+            trLineup(
+              loc,
+              'lineups.toastTodoEmptyStrat',
+              loc === 'fa'
+                ? 'ابتدا عنوانی بنویسید یا المانی روی تخته قرار دهید.'
+                : 'Add a title or at least one item on the board first.'
+            ),
+            'warn'
+          );
+          return;
+        }
+        localState.convertingTodo = true;
+        render();
+        try {
+          const res = await addPracticeTodos([todoEntry], { source: 'manual' });
+          localState.activeTodoIds = Array.isArray(getState().todos?.items)
+            ? getState().todos.items.map((it) => String(it?.id || '')).filter(Boolean)
+            : [];
+          const addedItem = Array.isArray(res?.added) && res.added.length ? res.added[0] : null;
+          if (!addedItem) {
+            toast(
+              trLineup(
+                loc,
+                'lineups.toastTodoDuplicate',
+                loc === 'fa'
+                  ? 'این تاکتیک از قبل در لیست To-Do شما وجود دارد.'
+                  : 'This strategy is already in your Practice To-Do list.'
+              ),
+              'info'
+            );
+            return;
+          }
+          if (localState.activeBoardStratId && getDriveAccessToken()) {
+            const linkedRes = await upsertDriveStrat(
+              {
+                ...(currentDoc || {}),
+                id: localState.activeBoardStratId,
+                linked_todo_id: addedItem.id,
+              },
+              { interactiveAuth: false }
+            ).catch(() => null);
+            if (linkedRes?.strats) {
+              localState.personalStrats = linkedRes.strats;
+            }
+            if (linkedRes?.strat) {
+              savedBoardDoc = JSON.parse(JSON.stringify(linkedRes.strat));
+              skipBoardCaptureOnce = true;
+            }
+          }
+          toast(
+            trLineup(
+              loc,
+              'lineups.toastTodoCreated',
+              loc === 'fa'
+                ? 'تمرین این تاکتیک به لیست To-Do داشبورد اضافه شد.'
+                : 'Strategy added to your dashboard Practice To-Do list.'
+            ),
+            'ok'
+          );
+        } catch (err) {
+          toast(
+            err?.message || trLineup(loc, 'lineups.toastTodoErr', loc === 'fa' ? 'افزودن به لیست To-Do ناموفق بود.' : 'Could not add strategy to To-Do list.'),
+            'danger'
+          );
+        } finally {
+          localState.convertingTodo = false;
+          if (!disposed) render();
+        }
+      } else if (bAct === 'refresh-strats') {
+        localState.refreshingStrats = true;
+        render();
+        const loc = getLocale();
+        try {
+          const loaded = await loadDriveStrats({ forceReload: true, resolveToken: true });
+          localState.personalStrats = Array.isArray(loaded)
+            ? loaded
+            : Array.isArray(getState().strats?.items)
+              ? getState().strats.items
+              : [];
+          toast(
+            trLineup(
+              loc,
+              'lineups.toastStratsRefreshed',
+              loc === 'fa'
+                ? 'فهرست استراتژی‌های شخصی از Google Drive بروزرسانی شد.'
+                : 'Personal strategies refreshed from Google Drive.'
+            ),
+            'ok'
+          );
+        } catch (err) {
+          toast(err?.message || trLineup(loc, 'lineups.toastDriveConnectErr', loc === 'fa' ? 'اتصال Drive ناموفق بود.' : 'Drive connect failed.'), 'danger');
+        } finally {
+          localState.refreshingStrats = false;
+          if (!disposed) render();
+        }
       } else if (bAct === 'save-personal' || bAct === 'save-as-new') {
         if (!stratBoardCtrl) return;
         const currentDoc = stratBoardCtrl.getDocument();
@@ -1248,6 +1544,7 @@ export async function mount(ctx) {
           if (savedRes?.strat?.id) {
             localState.activeBoardStratId = savedRes.strat.id;
             savedBoardDoc = JSON.parse(JSON.stringify(savedRes.strat));
+            skipBoardCaptureOnce = true;
           }
           toast(
             trLineup(
@@ -1477,6 +1774,18 @@ export async function mount(ctx) {
   };
 
   const onInput = (ev) => {
+    const renameInp = ev.target?.closest?.('[data-board-rename-input]');
+    if (renameInp) {
+      localState.renameStratValue = renameInp.value || '';
+      return;
+    }
+    const stratSearchInp = ev.target?.closest?.('[data-board-strat-search]');
+    if (stratSearchInp) {
+      localState.stratSearch = stratSearchInp.value || '';
+      localState.confirmDeleteStratId = '';
+      render();
+      return;
+    }
     const inp = ev.target?.closest?.('[data-lineups-search]');
     if (!inp) return;
     localState.query = inp.value || '';
@@ -1484,7 +1793,71 @@ export async function mount(ctx) {
     render();
   };
 
+  const onChange = (ev) => {
+    const mapSel = ev.target?.closest?.('[data-board-strat-map-filter]');
+    if (!mapSel) return;
+    localState.stratMapFilter = String(mapSel.value || 'all').toLowerCase();
+    localState.confirmDeleteStratId = '';
+    render();
+  };
+
+  const onSubmit = async (ev) => {
+    const form = ev.target?.closest?.('[data-board-rename-form]');
+    if (!form) return;
+    ev.preventDefault();
+    const sid = form.getAttribute('data-board-rename-form') || '';
+    const loc = getLocale();
+    const trimmed = String(localState.renameStratValue || '').replace(/[<>]/g, '').trim().slice(0, 100);
+    if (!trimmed) {
+      toast(
+        trLineup(
+          loc,
+          'lineups.toastStratTitleEmpty',
+          loc === 'fa' ? 'عنوان استراتژی نمی‌تواند خالی باشد.' : 'Strategy title cannot be empty.'
+        ),
+        'warn'
+      );
+      return;
+    }
+    localState.savingStrat = true;
+    render();
+    try {
+      const savedRes = await renameDriveStrat(sid, trimmed, { interactiveAuth: true });
+      localState.personalStrats = Array.isArray(savedRes?.strats) ? savedRes.strats : [];
+      if (localState.activeBoardStratId === sid && savedRes?.strat?.title) {
+        const baseDoc = stratBoardCtrl ? stratBoardCtrl.getDocument() : (savedBoardDoc || savedRes.strat);
+        savedBoardDoc = { ...baseDoc, title: savedRes.strat.title };
+        skipBoardCaptureOnce = true;
+      }
+      localState.renamingStratId = '';
+      localState.renameStratValue = '';
+      toast(
+        trLineup(
+          loc,
+          'lineups.toastStratRenamed',
+          loc === 'fa' ? 'نام استراتژی شخصی در Google Drive بروزرسانی شد.' : 'Personal strat renamed in Google Drive.'
+        ),
+        'ok'
+      );
+    } catch (err) {
+      toast(
+        err?.message || trLineup(loc, 'lineups.toastStratRenameErr', loc === 'fa' ? 'تغییر نام ناموفق بود.' : 'Rename failed.'),
+        'danger'
+      );
+    } finally {
+      localState.savingStrat = false;
+      if (!disposed) render();
+    }
+  };
+
   const onKeyDown = (ev) => {
+    if (ev.key === 'Escape' && localState.renamingStratId) {
+      ev.preventDefault();
+      localState.renamingStratId = '';
+      localState.renameStratValue = '';
+      render();
+      return;
+    }
     if (ev.key !== 'Enter' && ev.key !== ' ') return;
     const card = ev.target?.closest?.('.lineup-card[data-select-lineup]');
     if (card) {
@@ -1501,6 +1874,8 @@ export async function mount(ctx) {
 
   container.addEventListener('click', onClick);
   container.addEventListener('input', onInput);
+  container.addEventListener('change', onChange);
+  container.addEventListener('submit', onSubmit);
   container.addEventListener('keydown', onKeyDown);
 
   const unsubStore = subscribe(() => {
@@ -1508,8 +1883,11 @@ export async function mount(ctx) {
     localState.authenticated = isAuthenticated();
     localState.personalItems = Array.isArray(getState().lineups?.items) ? getState().lineups.items : [];
     localState.personalStrats = Array.isArray(getState().strats?.items) ? getState().strats.items : [];
+    localState.activeTodoIds = Array.isArray(getState().todos?.items)
+      ? getState().todos.items.map((it) => String(it?.id || '')).filter(Boolean)
+      : [];
     render();
-  }, ['lineups', 'strats', 'session']);
+  }, ['lineups', 'strats', 'todos', 'session']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;
@@ -1545,6 +1923,8 @@ export async function mount(ctx) {
       }
       container.removeEventListener('click', onClick);
       container.removeEventListener('input', onInput);
+      container.removeEventListener('change', onChange);
+      container.removeEventListener('submit', onSubmit);
       container.removeEventListener('keydown', onKeyDown);
       unsubStore();
       unsubDrive();
