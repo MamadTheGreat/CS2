@@ -19,6 +19,7 @@ import {
   connectPersonalDrive,
   getDriveAccessToken,
   saveDriveGoals,
+  saveMatchInsightsCacheToDrive,
   savePersonalMatch,
   syncPersonalDriveHint,
   uploadDemoJobFilesToPersonalDrive,
@@ -931,8 +932,32 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
       demoArchive: archiveWithReplay,
     });
     if (expectedToken !== activeVm.runToken) return;
-    activeVm.savedMatchId = String(saved?.id || '');
+    activeVm.savedMatchId = String(saved?.match?.id || saved?.id || '');
     setActiveStep(3, 'done');
+
+    // Pre-warm immutable match detail tab caches (recap + mistakes) once inside Google Drive
+    if (activeVm.savedMatchId && archiveWithReplay?.folderId && getDriveAccessToken()) {
+      const savedMatchObj = { ...matchPayload, id: activeVm.savedMatchId, demoArchive: archiveWithReplay };
+      const activeLoc = getLocale();
+      const pid = String(getActivePlayer()?.steamId || matchPayload.steamId || '');
+      const cacheKey = `${activeLoc}:${pid || 'default'}`;
+      const tok = getDriveAccessToken() || '';
+      void Promise.allSettled([
+        post('/api/personal/match-recap', { match: savedMatchObj, personalDriveToken: tok, locale: activeLoc }),
+        post('/api/personal/match-mistakes', { match: savedMatchObj, playerId: pid, personalDriveToken: tok, locale: activeLoc }),
+      ]).then((results) => {
+        const recapRes = results[0]?.status === 'fulfilled' ? results[0].value : null;
+        const mistakesRes = results[1]?.status === 'fulfilled' ? results[1].value : null;
+        const patch = {};
+        if (recapRes?.recap) patch.recapByLocale = { [activeLoc]: recapRes.recap };
+        if (mistakesRes?.status === 'available') {
+          patch.mistakesByLocale = { [cacheKey]: mistakesRes, [activeLoc]: mistakesRes };
+        }
+        if (patch.recapByLocale || patch.mistakesByLocale) {
+          void saveMatchInsightsCacheToDrive(activeVm.savedMatchId, patch).catch(() => {});
+        }
+      });
+    }
 
     setActiveStep(4, 'active');
     activeVm.progressPct = Math.max(activeVm.progressPct, 82);

@@ -1115,6 +1115,17 @@
   border-color: var(--accent-primary, #c8f36b);
 }
 
+.sb-mistakes-back-btn {
+  border-color: rgba(56, 189, 248, 0.46);
+  background-color: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+}
+
+.sb-mistakes-back-btn:hover {
+  background-color: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+}
+
 @media (max-width: 640px) {
   .sb-draft-banner__actions {
     width: 100%;

@@ -160,6 +160,7 @@ function buildClutchCandidates(dr, boundaries, tickRate, roundOutcomeReason) {
       score: clampScore(score),
       evidence_refs: {
         ...(eventId ? { event_id: eventId } : {}),
+        ...(nonEmptyStr(ce.player_id) ? { actor_id: nonEmptyStr(ce.player_id) } : {}),
         situation: sit,
         outcome,
         ...(roundOutcomeReason ? { round_outcome_reason: roundOutcomeReason } : {}),
@@ -221,6 +222,8 @@ function buildSwingCandidates(dr, boundaries, tickRate, roundOutcomeReason, even
       score: clampScore(score),
       evidence_refs: {
         ...(eventId ? { event_id: eventId } : {}),
+        ...(nonEmptyStr(ke.actor_id ?? linkedEv?.actor_id) ? { actor_id: nonEmptyStr(ke.actor_id ?? linkedEv?.actor_id) } : {}),
+        ...(nonEmptyStr(linkedEv?.target_ids?.[0] ?? linkedEv?.victim_id) ? { victim_id: nonEmptyStr(linkedEv?.target_ids?.[0] ?? linkedEv?.victim_id) } : {}),
         win_prob_delta_pct: round1(rawDelta),
         ...(roundOutcomeReason ? { round_outcome_reason: roundOutcomeReason } : {}),
       },
@@ -285,6 +288,13 @@ function buildUtilityCandidates(dr, boundaries, tickRate, roundOutcomeReason) {
         score: clampScore(score),
         evidence_refs: {
           throw_id: throwId,
+          ...(nonEmptyStr(ut.player_id) ? { actor_id: nonEmptyStr(ut.player_id) } : {}),
+          ...(Array.isArray(ut.affected_player_ids) && ut.affected_player_ids.length
+            ? { affected_player_ids: ut.affected_player_ids.map((id) => nonEmptyStr(id)).filter(Boolean).slice(0, 10) }
+            : {}),
+          ...(Array.isArray(ut.affected_team_ids) && ut.affected_team_ids.length
+            ? { affected_team_ids: ut.affected_team_ids.map((id) => nonEmptyStr(id)).filter(Boolean).slice(0, 4) }
+            : {}),
           utility_impact_tier: tier,
           ...(utilScore !== null ? { utility_score: round1(utilScore) } : {}),
           ...(reasonTags.length ? { reason_tags: reasonTags } : {}),
@@ -335,6 +345,10 @@ function buildUtilityCandidates(dr, boundaries, tickRate, roundOutcomeReason) {
         score: clampScore(score),
         evidence_refs: {
           throw_id: throwId,
+          ...(nonEmptyStr(ut.player_id) ? { actor_id: nonEmptyStr(ut.player_id) } : {}),
+          ...(Array.isArray(ut.affected_player_ids) && ut.affected_player_ids.length
+            ? { affected_player_ids: ut.affected_player_ids.map((id) => nonEmptyStr(id)).filter(Boolean).slice(0, 10) }
+            : {}),
           utility_impact_tier: tier,
           ...(utilScore !== null ? { utility_score: round1(utilScore) } : {}),
           ...(reasonTags.length ? { reason_tags: reasonTags } : {}),
@@ -439,6 +453,8 @@ function buildUntradedAndMistakeCandidates(dr, boundaries, tickRate, roundOutcom
       score: clampScore(score),
       evidence_refs: {
         ...(eventId ? { event_id: eventId } : {}),
+        ...(nonEmptyStr(linkedEv?.actor_id) ? { actor_id: nonEmptyStr(linkedEv.actor_id) } : {}),
+        ...(nonEmptyStr(ed.player_id || linkedEv?.target_ids?.[0]) ? { victim_id: nonEmptyStr(ed.player_id || linkedEv?.target_ids?.[0]) } : {}),
         ...(tradeableWindow !== null ? { tradeable_window: tradeableWindow } : {}),
         ...(roundOutcomeReason ? { round_outcome_reason: roundOutcomeReason } : {}),
       },

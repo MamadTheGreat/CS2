@@ -27,6 +27,7 @@ import {
   applyCoachDraftToSuggestedLayer,
   buildClubFiveRolePresetDoc,
   buildClubUtilityTimingSummary,
+  buildStratMistakesReturnUrl,
   buildStratReplayReturnUrl,
   buildStratSceneFromReplayMoment,
   cloneStratV2Snapshot,
@@ -76,6 +77,7 @@ export {
   applyCompareModeToVisibility,
   buildClubFiveRolePresetDoc,
   buildClubUtilityTimingSummary,
+  buildStratMistakesReturnUrl,
   buildStratReplayReturnUrl,
   buildStratSceneFromReplayMoment,
   cloneStratV2Snapshot,
@@ -596,6 +598,9 @@ function convertStratElementsToItems(
       const x2 = clampCoord(x2Raw);
       const y2 = clampCoord(y2Raw);
       if (Math.hypot(x2 - x, y2 - y) < 6) continue;
+      const explicitColor = /^#[0-9a-fA-F]{6}$/.test(String(el.color || '').trim())
+        ? String(el.color).trim()
+        : defaultArrowColor;
       items.push({
         id: `${safeElId}_${layerTag}_arr_${i + 1}`,
         kind: 'arrow',
@@ -603,7 +608,7 @@ function convertStratElementsToItems(
           { x, y },
           { x: x2, y: y2 },
         ],
-        color: defaultArrowColor,
+        color: explicitColor,
         level: 'upper',
       });
       const lbl = cleanCoachDiagramText(el.label || '', 24);
@@ -1653,6 +1658,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
   }
   const sourceMetaLine = sourceParts.join(' · ');
   const replayReturnUrl = buildStratReplayReturnUrl(doc);
+  const mistakesReturnUrl = buildStratMistakesReturnUrl(doc);
   const bannerTitle = doc.isCoachDraft
     ? hasBefore
       ? trBoard(
@@ -1689,6 +1695,19 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         <button type="button" class="sb-compare-btn is-before${compareMode === 'before' ? ' is-active' : ''}" data-sb-compare-mode="before" aria-pressed="${compareMode === 'before' ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.compareBefore', isFa ? 'موقعیت واقعی (Before)' : 'Before (Actual)'))}</button>
         <button type="button" class="sb-compare-btn is-after${compareMode === 'after' ? ' is-active' : ''}" data-sb-compare-mode="after" aria-pressed="${compareMode === 'after' ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.compareAfter', isFa ? 'پیشنهاد مربی (After)' : 'After (Suggested)'))}</button>
       </div>`
+    : '';
+
+  const mistakesBackBtnHtml = mistakesReturnUrl
+    ? `<a
+        href="${esc(mistakesReturnUrl)}"
+        class="sb-replay-back-btn sb-mistakes-back-btn"
+        data-nav-link
+        data-sb-action="back-to-mistakes"
+        data-sb-mistakes-url="${esc(mistakesReturnUrl)}"
+      >
+        <span aria-hidden="true">${isFa ? '↪' : '↩'}</span>
+        <span>${esc(trBoard(locale, 'stratBoard.backToMistakes', isFa ? 'بازگشت به تب اشتباهات راندی' : 'Back to Round Mistakes tab'))}</span>
+      </a>`
     : '';
 
   const replayBackBtnHtml = replayReturnUrl
@@ -1788,8 +1807,8 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           }
         </div>
         ${
-          compareSegHtml || replayBackBtnHtml
-            ? `<div class="sb-draft-banner__actions">${replayBackBtnHtml}${compareSegHtml}</div>`
+          compareSegHtml || replayBackBtnHtml || mistakesBackBtnHtml
+            ? `<div class="sb-draft-banner__actions">${mistakesBackBtnHtml}${replayBackBtnHtml}${compareSegHtml}</div>`
             : ''
         }
         ${hitlBarHtml}
@@ -3003,6 +3022,16 @@ export function mountStratBoard(hostEl, opts = {}) {
       uiState.textPrompt = null;
       uiState.textPromptValue = '';
       render();
+    } else if (act === 'back-to-mistakes') {
+      const backUrl = buildStratMistakesReturnUrl(history.get());
+      if (!backUrl) {
+        ev.preventDefault();
+        return;
+      }
+      if (typeof opts.onBackToMistakes === 'function') {
+        const handled = opts.onBackToMistakes(backUrl, history.get(), ev);
+        if (handled === true) ev.preventDefault();
+      }
     } else if (act === 'back-to-replay') {
       const backUrl = buildStratReplayReturnUrl(history.get());
       if (!backUrl) {

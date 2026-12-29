@@ -23,6 +23,7 @@ import {
   loadMatchesIndex,
   readPersonalDemoFileJson,
   readPersonalReplayBinary,
+  saveMatchInsightsCacheToDrive,
   subscribeDriveState,
   updatePersonalMatch,
   upsertDriveLineup,
@@ -70,6 +71,7 @@ import {
   MISTAKE_SEVERITIES,
   buildLocalFallbackRecap,
   buildMistakeCoachPrompt,
+  buildMistakeStratHandoffDraft,
   buildMistakeTodoEntry,
   computePlayerHsPct,
   computeFrequentTeammatesMatrix,
@@ -131,6 +133,7 @@ export {
 };
 
 const DRIVE_JSON_CACHE = new Map();
+const MATCH_INSIGHTS_CACHE = new Map(); // RAM cache keyed by matchId -> { recapByLocale, mistakesByLocale }
 const BAN_STATUS_CACHE = new Map(); // In-memory only (zero browser storage)
 const BAN_STATUS_CACHE_TTL_MS = 10 * 60_000;
 let radarScriptPromise = null;
@@ -501,6 +504,15 @@ export async function mount(ctx) {
         if (draftDoc) {
           if (draftDoc.isCoachDraft && Array.isArray(draftDoc.items) && draftDoc.items.length) {
             finalDoc = applyCoachDraftToSuggestedLayer(seeded, draftDoc, { scope });
+            if (
+              Array.isArray(draftDoc.beforeItems) &&
+              draftDoc.beforeItems.length &&
+              finalDoc?.layers &&
+              draftDoc.beforeItems.length > (finalDoc.layers.actual?.length || 0)
+            ) {
+              finalDoc.layers.actual = draftDoc.beforeItems;
+              finalDoc.compare_mode = 'overlay';
+            }
           } else {
             if (Array.isArray(draftDoc.items) && draftDoc.items.length && !finalDoc.layers.suggested.length) {
               finalDoc.layers.suggested = draftDoc.items;
@@ -1148,27 +1160,100 @@ export async function mount(ctx) {
     render();
   };
 
+  const loadMatchInsightsCache = async (match) => {
+    const midKey = String(match?.id || '').trim();
+    if (!midKey) return null;
+    if (MATCH_INSIGHTS_CACHE.has(midKey)) {
+      return MATCH_INSIGHTS_CACHE.get(midKey);
+    }
+    const da = match?.demoArchive || {};
+    if (!da.isClubArchive && da.insightsFileId && getDriveAccessToken()) {
+      try {
+        const remote = await loadDriveJsonCached(da.insightsFileId);
+        if (remote && typeof remote === 'object') {
+          MATCH_INSIGHTS_CACHE.set(midKey, remote);
+          return remote;
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  const persistMatchInsightsPatch = (match, patch) => {
+    const midKey = String(match?.id || '').trim();
+    if (!midKey || !patch || typeof patch !== 'object') return;
+    const prev = MATCH_INSIGHTS_CACHE.get(midKey) || {
+      version: 1,
+      matchId: midKey,
+      recapByLocale: {},
+      mistakesByLocale: {},
+    };
+    const nextDoc = {
+      version: 1,
+      matchId: midKey,
+      updatedAt: new Date().toISOString(),
+      recapByLocale: {
+        ...(prev.recapByLocale && typeof prev.recapByLocale === 'object' ? prev.recapByLocale : {}),
+        ...(patch.recapByLocale && typeof patch.recapByLocale === 'object' ? patch.recapByLocale : {}),
+      },
+      mistakesByLocale: {
+        ...(prev.mistakesByLocale && typeof prev.mistakesByLocale === 'object' ? prev.mistakesByLocale : {}),
+        ...(patch.mistakesByLocale && typeof patch.mistakesByLocale === 'object' ? patch.mistakesByLocale : {}),
+      },
+    };
+    MATCH_INSIGHTS_CACHE.set(midKey, nextDoc);
+
+    const da = match?.demoArchive || {};
+    if (!da.isClubArchive && da.folderId && getDriveAccessToken()) {
+      void saveMatchInsightsCacheToDrive(midKey, patch, nextDoc)
+        .then((saved) => {
+          if (saved?.fileId) {
+            DRIVE_JSON_CACHE.set(saved.fileId, saved.doc);
+            if (localState.activeMatch && String(localState.activeMatch.id) === midKey) {
+              localState.activeMatch = {
+                ...localState.activeMatch,
+                demoArchive: {
+                  ...localState.activeMatch.demoArchive,
+                  insightsFileId: saved.fileId,
+                  insightsFileName: saved.fileName,
+                },
+              };
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
   const loadRecap = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
     if (!m || localState.recapLoading) return;
+    const locale = getLocale();
     localState.recapLoading = true;
     render();
     try {
+      const cachedDoc = await loadMatchInsightsCache(m);
+      const cachedRecap = cachedDoc?.recapByLocale?.[locale];
+      if (cachedRecap && typeof cachedRecap === 'object') {
+        if (!disposed) localState.recap = cachedRecap;
+        return;
+      }
       const res = await post('/api/personal/match-recap', {
         match: m,
         primaryDoc: localState.overviewDoc || null,
         secondaryDoc: localState.deepDoc || null,
         reportDoc: localState.reportDoc || null,
         personalDriveToken: getDriveAccessToken() || '',
-        locale: getLocale(),
+        locale,
       });
       if (!disposed && res?.recap) {
         localState.recap = res.recap;
+        persistMatchInsightsPatch(m, { recapByLocale: { [locale]: res.recap } });
       }
     } catch {
       if (!disposed) {
-        localState.recap = buildLocalFallbackRecap(m, getLocale());
+        localState.recap = buildLocalFallbackRecap(m, locale);
       }
     } finally {
       localState.recapLoading = false;
@@ -1182,20 +1267,35 @@ export async function mount(ctx) {
     if (!m || localState.mistakesLoading) return;
     if (!hasDemoArchive(m) && !localState.overviewDoc && !localState.deepDoc) return;
     if (!localState.overviewDoc && !localState.deepDoc && !canLoadMatchDemo(m)) return;
+    const locale = getLocale();
+    const player = getActivePlayer();
+    const pid = String(player?.steamId || m.steamId || '');
+    const cacheKey = `${locale}:${pid || 'default'}`;
     localState.mistakesLoading = true;
     render();
     try {
-      const player = getActivePlayer();
+      const cachedDoc = await loadMatchInsightsCache(m);
+      const cachedMistakes =
+        cachedDoc?.mistakesByLocale?.[cacheKey] ||
+        cachedDoc?.mistakesByLocale?.[locale] ||
+        null;
+      if (cachedMistakes && typeof cachedMistakes === 'object' && cachedMistakes.status === 'available') {
+        if (!disposed) localState.mistakesResult = cachedMistakes;
+        return;
+      }
       const res = await post('/api/personal/match-mistakes', {
         match: m,
         overviewDoc: localState.overviewDoc || null,
         deepDoc: localState.deepDoc || null,
-        playerId: player?.steamId || m.steamId || '',
+        playerId: pid,
         personalDriveToken: getDriveAccessToken() || '',
-        locale: getLocale(),
+        locale,
       });
       if (!disposed && res && typeof res === 'object') {
         localState.mistakesResult = res;
+        if (res.status === 'available') {
+          persistMatchInsightsPatch(m, { mistakesByLocale: { [cacheKey]: res, [locale]: res } });
+        }
       }
     } catch {
       if (!disposed) {
@@ -1595,40 +1695,48 @@ export async function mount(ctx) {
       if (!found) return;
       const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
       const labelTitle = tTitle && !tTitle.startsWith('mistakes.') ? tTitle : String(found.code || '');
-      const cmList = Array.isArray(localState.deepDoc?.critical_moments) ? localState.deepDoc.critical_moments : [];
-      const matchedCm = cmList.find((cm) =>
-        Number(cm.round_number) === Number(found.round_number) &&
-        (found.tick == null || Math.abs(Number(cm.tick || 0) - Number(found.tick || 0)) <= 128)
-      ) || null;
-      const momentSeed = matchedCm
-        ? { ...matchedCm, mistakeCode: found.code || undefined }
-        : {
-            id: found.event_id || found.id || mid,
-            round_number: found.round_number ?? undefined,
-            tick: found.tick ?? undefined,
-            time_sec: found.sec ?? undefined,
-            mistakeCode: found.code || undefined,
-            callout: found.area_callout || found.zone || undefined,
-            focus_player_id: metrics.focusPlayer?.player_id || player?.steamid || undefined,
-            position: found.position || (found.x != null && found.y != null ? { x: found.x, y: found.y, z: found.z } : undefined),
-            radar_position: found.radar_position || (found.radar_x != null && found.radar_y != null ? { radar_x: found.radar_x, radar_y: found.radar_y, level: found.level } : undefined),
-          };
+      const handoff = buildMistakeStratHandoffDraft(
+        found,
+        localState.deepDoc,
+        localState.overviewDoc,
+        metrics.focusPlayer,
+        localState.activeMatch,
+        locale
+      );
+      const draftObj = handoff?.stratDraft || {
+        map: localState.activeMatch.mapName || 'mirage',
+        side: found.side || 'T',
+        title: labelTitle,
+        summary: String(found.detail || ''),
+      };
+      const momentSeed = handoff?.momentSeed || {
+        id: found.event_id || found.id || mid,
+        round_number: found.round_number ?? undefined,
+        tick: found.tick ?? undefined,
+        time_sec: found.sec ?? undefined,
+        mistakeCode: found.code || undefined,
+        callout: found.area_callout || found.zone || undefined,
+        focus_player_id: metrics.focusPlayer?.player_id || player?.steamid || undefined,
+        radar_position: found.radar_position || undefined,
+      };
       openStratBoardFromMatchHandoff(
         {
-          map: localState.activeMatch.mapName || 'mirage',
-          side: found.side || 'T',
-          title: labelTitle,
-          summary: String(found.detail || ''),
+          ...draftObj,
+          title: labelTitle ? (draftObj.title || labelTitle) : draftObj.title,
         },
         momentSeed,
         null,
         localState.activeMatch,
         {
-          sourcePage: 'matches',
+          sourcePage: 'mistakes',
           mistakeCode: found.code || '',
+          roundNumber: found.round_number ?? undefined,
+          tick: found.tick ?? undefined,
+          sec: found.sec ?? undefined,
+          callout: found.area_callout || found.zone || undefined,
           focusPlayerId: metrics.focusPlayer?.player_id || player?.steamid || null,
-          title: labelTitle,
-          notes: found.detail || '',
+          title: draftObj.title || labelTitle,
+          notes: draftObj.notes || found.detail || '',
         }
       );
       return;

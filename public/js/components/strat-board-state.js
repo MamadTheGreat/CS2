@@ -58,6 +58,7 @@ export const STRAT_SOURCE_PAGES_V2 = Object.freeze([
   'replay_2d',
   'coach',
   'matches',
+  'mistakes',
   'dashboard',
   'radar_overview',
 ]);
@@ -1406,6 +1407,47 @@ export function buildStratReplayReturnUrl(docOrSourceContext) {
   }
   if (ctx.focusPlayerId && !ctx.focusPlayerId.includes('..') && REPLAY_RETURN_SAFE_ID_RE.test(ctx.focusPlayerId)) {
     params.set('focus', ctx.focusPlayerId);
+  }
+  return `/matches/${encodeURIComponent(ctx.matchId)}?${params.toString()}`;
+}
+
+/**
+ * Pure helper: Builds the canonical SPA deep-link back from a Strat Board
+ * document opened via the Round Mistakes tab to `/matches/:id?tab=mistakes&round=R&code=C`.
+ * Returns '' unless source_page is 'mistakes' or mistakeCode is present alongside a safe matchId.
+ */
+export function buildStratMistakesReturnUrl(docOrSourceContext) {
+  if (!docOrSourceContext || typeof docOrSourceContext !== 'object' || Array.isArray(docOrSourceContext)) {
+    return '';
+  }
+  const rawCtx =
+    docOrSourceContext.source_context && typeof docOrSourceContext.source_context === 'object'
+      ? docOrSourceContext.source_context
+      : docOrSourceContext.sourceContext && typeof docOrSourceContext.sourceContext === 'object'
+        ? docOrSourceContext.sourceContext
+        : docOrSourceContext;
+  const rawMatchId = typeof rawCtx.matchId === 'string' ? rawCtx.matchId.trim() : '';
+  if (
+    !rawMatchId ||
+    rawMatchId.includes('..') ||
+    /^(?:javascript|data|vbscript):/i.test(rawMatchId) ||
+    !REPLAY_RETURN_SAFE_ID_RE.test(rawMatchId)
+  ) {
+    return '';
+  }
+  const ctx = normalizeSourceContextV2(rawCtx);
+  if (!ctx || !ctx.matchId || ctx.matchId.includes('..') || !REPLAY_RETURN_SAFE_ID_RE.test(ctx.matchId)) {
+    return '';
+  }
+  if (ctx.source_page !== 'mistakes' && !ctx.mistakeCode) {
+    return '';
+  }
+  const params = new URLSearchParams({ tab: 'mistakes' });
+  if (typeof ctx.roundNumber === 'number' && Number.isFinite(ctx.roundNumber) && ctx.roundNumber >= 1 && ctx.roundNumber <= 60) {
+    params.set('round', String(Math.round(ctx.roundNumber)));
+  }
+  if (ctx.mistakeCode && MISTAKE_CODES_SET.has(ctx.mistakeCode)) {
+    params.set('mistake', ctx.mistakeCode);
   }
   return `/matches/${encodeURIComponent(ctx.matchId)}?${params.toString()}`;
 }

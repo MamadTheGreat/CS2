@@ -2798,10 +2798,63 @@ pre {
 .cs2-radar-cm-card__kind {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   font-size: 12px;
   font-weight: var(--fw-bold);
   color: var(--ink-primary);
+}
+
+.cs2-radar-cm-card.is-polarity-positive {
+  border-color: rgba(34, 197, 94, 0.42);
+}
+
+.cs2-radar-cm-card.is-polarity-negative {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.cs2-radar-cm-card__tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cs2-radar-cm-card__tag {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 1px;
+  padding-inline: 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--ink-secondary);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.cs2-radar-cm-card__tag.is-audience-personal {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.cs2-radar-cm-card__tag.is-audience-team {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+  background: rgba(167, 139, 250, 0.14);
+}
+
+.cs2-radar-cm-card__tag.is-polarity-positive {
+  border-color: rgba(34, 197, 94, 0.52);
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.cs2-radar-cm-card__tag.is-polarity-negative {
+  border-color: rgba(239, 68, 68, 0.52);
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
 }
 
 .cs2-radar-cm-card__close {

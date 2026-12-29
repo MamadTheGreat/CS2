@@ -852,6 +852,10 @@
       "properties": {
         "event_id": { "type": "string" },
         "throw_id": { "type": "string" },
+        "actor_id": { "type": "string" },
+        "victim_id": { "type": "string" },
+        "affected_player_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
+        "affected_team_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
         "mistake_code": { "type": "string" },
         "win_prob_delta_pct": { "type": "number" },
         "utility_impact_tier": { "type": "string", "enum": ["direct_impact", "tactical_denial", "neutral_insufficient", "wasted_failed"] },

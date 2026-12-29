@@ -19,6 +19,7 @@ import {
   TODOS_FILE_NAME,
   LINEUPS_FILE_NAME,
   STRATS_FILE_NAME,
+  INSIGHTS_CACHE_FILE_NAME,
   DRIVE_API_BASE,
   PROACTIVE_RENEW_BEFORE_MS,
   tokenMem,
@@ -155,6 +156,8 @@ export function normalizeMatchRecord(raw) {
   const rawReplayAsset = normalizeReplayAssetMeta(src.demoArchive?.replayAsset || src.demoArchive?.replay_asset || null);
   const rawReplayFileId = String(src.demoArchive?.replayFileId || '').trim();
   const rawReplayFileName = String(src.demoArchive?.replayFileName || '').trim();
+  const rawInsightsFileId = String(src.demoArchive?.insightsFileId || '').trim();
+  const rawInsightsFileName = String(src.demoArchive?.insightsFileName || '').trim();
   const da =
     src.demoArchive && typeof src.demoArchive === 'object' && src.demoArchive.folderId
       ? {
@@ -167,6 +170,8 @@ export function normalizeMatchRecord(raw) {
           reportFileId: String(src.demoArchive.reportFileId || ''),
           ...(rawReplayFileId ? { replayFileId: rawReplayFileId } : {}),
           ...(rawReplayFileName ? { replayFileName: rawReplayFileName } : {}),
+          ...(rawInsightsFileId ? { insightsFileId: rawInsightsFileId } : {}),
+          ...(rawInsightsFileName ? { insightsFileName: rawInsightsFileName } : {}),
           contractFormat: String(src.demoArchive.contractFormat || 'cs2-ai-v1'),
           matchTimeIso: String(src.demoArchive.matchTimeIso || ''),
           ...(typeof rawReplayFlag === 'boolean' ? { hasReplayFrames: rawReplayFlag } : {}),
@@ -1383,6 +1388,8 @@ export async function uploadDemoJobFilesToPersonalDrive({ jobId, folderName = ''
         reportFileId: donePayload.reportFileId || '',
         ...(donePayload.replayFileId ? { replayFileId: String(donePayload.replayFileId) } : {}),
         ...(donePayload.replayFileName ? { replayFileName: String(donePayload.replayFileName) } : {}),
+        ...(donePayload.insightsFileId ? { insightsFileId: String(donePayload.insightsFileId) } : {}),
+        ...(donePayload.insightsFileName ? { insightsFileName: String(donePayload.insightsFileName) } : {}),
         contractFormat: donePayload.contractFormat || manifest.contractFormat || 'cs2-ai-v1',
         ...(typeof donePayload.hasReplayFrames === 'boolean' ? { hasReplayFrames: donePayload.hasReplayFrames } : {}),
         ...(donePayload.replayFrameCount != null && Number.isFinite(Number(donePayload.replayFrameCount)) && Number(donePayload.replayFrameCount) >= 0
@@ -1745,6 +1752,107 @@ export async function readPersonalDemoFileJson(fileId) {
   await resolveDriveToken({ interactive: false });
   const rawText = await driveFetch(`/files/${encodeURIComponent(fileId)}?alt=media`, { responseType: 'text' });
   return JSON.parse(rawText);
+}
+
+/**
+ * Persists immutable match detail tab results (recap, mistakes) once inside the
+ * match's personal Google Drive folder (`CS2 Data/<match>/match-insights-cache.json`)
+ * so future tab visits never re-run server computation.
+ */
+export async function saveMatchInsightsCacheToDrive(matchId, partialPatch = {}, existingDoc = null) {
+  const cleanMatchId = String(matchId || '').trim();
+  if (!cleanMatchId) return null;
+  requireActivePlayerSession();
+  await resolveDriveToken({ interactive: false });
+
+  const loaded = await loadMatchesIndex({ createIfMissing: false });
+  const currentIndex = loaded.index || createEmptyIndexObj();
+  const idx = currentIndex.matches.findIndex((m) => String(m.id) === cleanMatchId);
+  if (idx < 0) return null;
+  const match = currentIndex.matches[idx];
+  const folderId = String(match?.demoArchive?.folderId || '').trim();
+  if (!folderId) return null;
+
+  let baseDoc = existingDoc && typeof existingDoc === 'object' ? { ...existingDoc } : null;
+  let targetFileId = String(match.demoArchive.insightsFileId || '').trim();
+  if (!baseDoc && targetFileId) {
+    try {
+      const remote = await readPersonalDemoFileJson(targetFileId);
+      if (remote && typeof remote === 'object') baseDoc = remote;
+    } catch (err) {
+      if (Number(err?.httpStatus) === 404) {
+        targetFileId = '';
+      } else {
+        throw err;
+      }
+    }
+  }
+  if (!targetFileId) {
+    // Check if an existing cache file already lives in this folder before creating a duplicate
+    const params = new URLSearchParams({
+      q: `'${driveQueryEscape(folderId)}' in parents and name = '${driveQueryEscape(INSIGHTS_CACHE_FILE_NAME)}' and trashed = false`,
+      spaces: 'drive',
+      pageSize: '5',
+      fields: 'files(id,name,modifiedTime)',
+      orderBy: 'modifiedTime desc',
+    });
+    const foundRes = await driveFetch(`/files?${params}`).catch(() => null);
+    const firstFile = Array.isArray(foundRes?.files) ? foundRes.files[0] : null;
+    if (firstFile?.id) {
+      targetFileId = String(firstFile.id);
+      if (!baseDoc) {
+        try {
+          const remote = await readPersonalDemoFileJson(targetFileId);
+          if (remote && typeof remote === 'object') baseDoc = remote;
+        } catch {}
+      }
+    }
+  }
+
+  const prev = baseDoc && typeof baseDoc === 'object' ? baseDoc : {};
+  const merged = {
+    version: 1,
+    matchId: cleanMatchId,
+    updatedAt: new Date().toISOString(),
+    recapByLocale: {
+      ...(prev.recapByLocale && typeof prev.recapByLocale === 'object' ? prev.recapByLocale : {}),
+      ...(partialPatch?.recapByLocale && typeof partialPatch.recapByLocale === 'object' ? partialPatch.recapByLocale : {}),
+    },
+    mistakesByLocale: {
+      ...(prev.mistakesByLocale && typeof prev.mistakesByLocale === 'object' ? prev.mistakesByLocale : {}),
+      ...(partialPatch?.mistakesByLocale && typeof partialPatch.mistakesByLocale === 'object' ? partialPatch.mistakesByLocale : {}),
+    },
+  };
+
+  const metadata = targetFileId
+    ? { name: INSIGHTS_CACHE_FILE_NAME, mimeType: 'application/json' }
+    : { name: INSIGHTS_CACHE_FILE_NAME, mimeType: 'application/json', parents: [folderId] };
+
+  const uploaded = await driveSmartUpload({
+    fileId: targetFileId || '',
+    metadata,
+    blobOrText: JSON.stringify(merged),
+    contentType: 'application/json',
+  });
+  const savedFileId = String(uploaded?.id || targetFileId || '').trim();
+  if (!savedFileId) return null;
+
+  if (match.demoArchive.insightsFileId !== savedFileId || !match.demoArchive.insightsFileName) {
+    const nextMatch = normalizeMatchRecord({
+      ...match,
+      demoArchive: {
+        ...match.demoArchive,
+        insightsFileId: savedFileId,
+        insightsFileName: INSIGHTS_CACHE_FILE_NAME,
+      },
+      updatedAt: new Date().toISOString(),
+    });
+    const nextMatches = currentIndex.matches.slice();
+    nextMatches[idx] = nextMatch;
+    await saveMatchesIndex({ ...currentIndex, matches: nextMatches }).catch(() => {});
+  }
+
+  return { fileId: savedFileId, fileName: INSIGHTS_CACHE_FILE_NAME, doc: merged };
 }
 
 export async function migrateLegacyDriveData({ token: legacyToken, email: legacyEmail } = {}) {

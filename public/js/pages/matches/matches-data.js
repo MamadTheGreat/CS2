@@ -1956,4 +1956,350 @@ export function getCachedFrequentTeammatesForChat() {
   return RAM_TEAMMATES_CHAT_SNAPSHOT;
 }
 
+function clampBoardCoord(val, fallback = 512) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(36, Math.min(988, Math.round(n * 10) / 10));
+}
 
+function normIdLower(raw) {
+  return String(raw || '').trim().replace(/^steam:/i, '').toLowerCase();
+}
+
+function pickNearestSnapshotRow(rows, targetTick, maxDeltaTicks = 320) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  if (!Number.isFinite(Number(targetTick))) return rows[0] || null;
+  const tgt = Number(targetTick);
+  let best = null;
+  let bestDiff = Infinity;
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i];
+    const rt = Number(r?.[0]);
+    if (!Number.isFinite(rt)) continue;
+    const d = Math.abs(rt - tgt);
+    if (d <= maxDeltaTicks && d < bestDiff) {
+      bestDiff = d;
+      best = r;
+    }
+  }
+  return best;
+}
+
+/**
+ * Pure helper: constructs BOTH Before (`actual`) and After (`suggested`) Strat Board
+ * elements when opening a mistake card from the Round Mistakes tab so the board is
+ * never empty — even without an active 2D replay frame.
+ *
+ * Distinct colors:
+ *   - Before (`actual`): dashed rose `#fb7185` (actual route / fatal spot)
+ *   - After (`suggested`): solid cyan `#22d3ee` (coach corrective move / throw, zero blocking arrow text box)
+ */
+export function buildMistakeStratHandoffDraft(
+  mistake,
+  deepDoc = null,
+  overviewDoc = null,
+  focusPlayer = null,
+  matchObj = null,
+  locale = 'fa'
+) {
+  if (!mistake || typeof mistake !== 'object') return null;
+  const isFa = locale === 'fa';
+  const code = String(mistake.code || '').trim().toUpperCase();
+  const roundNum = mistake.round_number != null && Number.isFinite(Number(mistake.round_number))
+    ? Math.round(Number(mistake.round_number))
+    : null;
+  const rawTick = mistake.tick != null && Number.isFinite(Number(mistake.tick))
+    ? Math.round(Number(mistake.tick))
+    : null;
+  const callout = String(mistake.area_callout || mistake.zone || '').trim().slice(0, 60);
+  const mapRaw = String(matchObj?.mapName || deepDoc?.match?.map || overviewDoc?.map || 'de_mirage').trim();
+  const mapSlug = mapRaw.toLowerCase().replace(/^de_/, '').replace(/[^a-z0-9_]/g, '') || 'mirage';
+  const focusPid = String(
+    mistake.player_id ||
+    focusPlayer?.player_id ||
+    overviewDoc?.focus_player_id ||
+    deepDoc?.focus_player_id ||
+    ''
+  ).trim();
+  const focusKey = normIdLower(focusPid);
+
+  const deepRounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+  const rawRound = roundNum != null
+    ? deepRounds.find((r) => Number(r?.round_number) === roundNum) || null
+    : null;
+  const pIndex = Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [];
+  const metaByKey = new Map();
+  for (const p of pIndex) {
+    if (!p || typeof p !== 'object') continue;
+    const pk = normIdLower(p.player_id || p.steamid || '');
+    if (pk) metaByKey.set(pk, p);
+  }
+
+  // Locate linked round event (e.g., kill / blind / plant) for exact actor & attacker radar points
+  const roundEvents = Array.isArray(rawRound?.events) ? rawRound.events : [];
+  const evIdSet = new Set(Array.isArray(mistake.event_ids) ? mistake.event_ids.map(String) : []);
+  const linkedEv =
+    roundEvents.find((ev) => ev && ev.event_id && evIdSet.has(String(ev.event_id))) ||
+    (rawTick != null
+      ? roundEvents.find((ev) => {
+          if (!ev || !Number.isFinite(Number(ev.tick))) return false;
+          if (Math.abs(Number(ev.tick) - rawTick) > 64) return false;
+          const vic = normIdLower(ev.target_ids?.[0] || ev.victim_id || '');
+          const act = normIdLower(ev.actor_id || '');
+          return (focusKey && (vic === focusKey || act === focusKey)) || ev.type === 'kill';
+        }) || null
+      : null);
+
+  const extractPos = (obj) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const rx = obj.radar_x ?? obj.x;
+    const ry = obj.radar_y ?? obj.y;
+    if (rx == null || ry == null || !Number.isFinite(Number(rx)) || !Number.isFinite(Number(ry))) return null;
+    // Detect world coordinates (outside [0..1024]) vs radar pixel coordinates
+    if (Number(rx) < -20 || Number(rx) > 1044 || Number(ry) < -20 || Number(ry) > 1044) return null;
+    const lvlRaw = String(obj.level || obj.layer || '').toLowerCase();
+    const level = lvlRaw === 'lower' ? 'lower' : 'upper';
+    return { x: clampBoardCoord(rx), y: clampBoardCoord(ry), level };
+  };
+
+  // Sample pre-moment player positions from snapshots_by_player (step 8 ticks earlier to capture victim alive)
+  const sampleTick = rawTick != null ? Math.max(0, rawTick - 8) : null;
+  const snaps = Array.isArray(rawRound?.snapshots_by_player) ? rawRound.snapshots_by_player : [];
+  const sampledPlayers = [];
+  for (const ps of snaps) {
+    if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+    const row = pickNearestSnapshotRow(ps.rows, sampleTick);
+    if (!row) continue;
+    const px = Number(row[1]);
+    const py = Number(row[2]);
+    if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+    const hp = row[4] !== undefined ? Number(row[4]) : 100;
+    const pid = String(ps.player_id || '').trim();
+    const pKey = normIdLower(pid);
+    const isFocus = Boolean(focusKey && pKey === focusKey);
+    if (hp <= 0 && !isFocus) continue;
+    const pMeta = metaByKey.get(pKey) || null;
+    const rawSide = String(ps.side || pMeta?.side || '').toUpperCase();
+    const side = rawSide === 'CT' ? 'CT' : rawSide === 'T' ? 'T' : null;
+    if (!side) continue;
+    const lvl = String(row[3] || ps.level || '').toLowerCase() === 'lower' || Number(row[3]) === 1 ? 'lower' : 'upper';
+    sampledPlayers.push({
+      playerId: pid,
+      pKey,
+      isFocus,
+      side,
+      x: clampBoardCoord(px),
+      y: clampBoardCoord(py),
+      level: lvl,
+      yaw: Number.isFinite(Number(row[5])) ? Number(row[5]) : null,
+      displayName: String(ps.display_name || pMeta?.display_name || pMeta?.name || '').slice(0, 24),
+      alive: hp > 0 || isFocus,
+    });
+  }
+
+  const mistPos = extractPos(mistake.radar_position)
+    || extractPos(linkedEv?.victim_radar_position)
+    || extractPos(linkedEv?.radar_position)
+    || null;
+  const attackerPos = extractPos(linkedEv?.attacker_radar_position)
+    || extractPos(linkedEv?.origin_radar_position)
+    || null;
+  const focusSnap = sampledPlayers.find((p) => p.isFocus) || null;
+  const sideRaw = String(mistake.side || focusSnap?.side || 'T').toUpperCase();
+  const focusSide = sideRaw === 'CT' ? 'CT' : 'T';
+  const oppSide = focusSide === 'CT' ? 'T' : 'CT';
+
+  const anchorX = clampBoardCoord(focusSnap?.x ?? mistPos?.x, 512);
+  const anchorY = clampBoardCoord(focusSnap?.y ?? mistPos?.y, 512);
+  const level = focusSnap?.level || mistPos?.level || 'upper';
+
+  const beforeElements = [];
+  const afterElements = [];
+  const replayPlayers = [];
+  const sideCounts = { CT: 0, T: 0 };
+
+  if (sampledPlayers.length > 0) {
+    // Sort focus player first, then teammates, then enemies
+    const ordered = sampledPlayers.slice().sort((a, b) => {
+      if (a.isFocus !== b.isFocus) return a.isFocus ? -1 : 1;
+      const aTeam = a.side === focusSide ? 1 : 0;
+      const bTeam = b.side === focusSide ? 1 : 0;
+      if (aTeam !== bTeam) return bTeam - aTeam;
+      return Math.hypot(a.x - anchorX, a.y - anchorY) - Math.hypot(b.x - anchorX, b.y - anchorY);
+    }).slice(0, 10);
+
+    for (const p of ordered) {
+      sideCounts[p.side] = Math.min(5, sideCounts[p.side] + 1);
+      const tokenLabel = `${p.side}${sideCounts[p.side]}`;
+      beforeElements.push({ type: 'player', x: p.x, y: p.y, label: tokenLabel });
+      replayPlayers.push({
+        playerId: p.playerId,
+        displayName: p.displayName,
+        side: p.side,
+        alive: true,
+        radarPos: { radar_x: p.x, radar_y: p.y, level: p.level },
+        ...(p.yaw != null ? { yaw: p.yaw } : {}),
+      });
+    }
+  } else {
+    beforeElements.push({ type: 'player', x: anchorX, y: anchorY, label: `${focusSide}1` });
+    replayPlayers.push({
+      playerId: focusPid || 'focus',
+      displayName: String(focusPlayer?.display_name || focusPlayer?.name || '').slice(0, 24),
+      side: focusSide,
+      alive: true,
+      radarPos: { radar_x: anchorX, radar_y: anchorY, level },
+    });
+    if (attackerPos && Math.hypot(attackerPos.x - anchorX, attackerPos.y - anchorY) >= 16) {
+      beforeElements.push({ type: 'player', x: attackerPos.x, y: attackerPos.y, label: `${oppSide}1` });
+      replayPlayers.push({
+        playerId: String(linkedEv?.actor_id || 'attacker'),
+        displayName: '',
+        side: oppSide,
+        alive: true,
+        radarPos: { radar_x: attackerPos.x, radar_y: attackerPos.y, level: attackerPos.level },
+      });
+    }
+  }
+
+  // Nearest living teammate to steer trade/support correction
+  const teammates = sampledPlayers.filter((p) => !p.isFocus && p.side === focusSide);
+  let nearestTm = null;
+  let nearestTmDist = Infinity;
+  for (const tm of teammates) {
+    const d = Math.hypot(tm.x - anchorX, tm.y - anchorY);
+    if (d > 12 && d < nearestTmDist) {
+      nearestTmDist = d;
+      nearestTm = tm;
+    }
+  }
+
+  // Direction away from attacker (fallback: toward center/safe angle)
+  let safeDx = anchorX > 512 ? -1 : 1;
+  let safeDy = anchorY > 512 ? -0.6 : 0.6;
+  if (attackerPos && Math.hypot(anchorX - attackerPos.x, anchorY - attackerPos.y) >= 16) {
+    const len = Math.hypot(anchorX - attackerPos.x, anchorY - attackerPos.y);
+    safeDx = (anchorX - attackerPos.x) / len;
+    safeDy = (anchorY - attackerPos.y) / len;
+  } else if (nearestTm && nearestTmDist >= 16) {
+    safeDx = (nearestTm.x - anchorX) / nearestTmDist;
+    safeDy = (nearestTm.y - anchorY) / nearestTmDist;
+  }
+
+  const moveX = clampBoardCoord(anchorX + safeDx * 92);
+  const moveY = clampBoardCoord(anchorY + safeDy * 92);
+  const smokeX = clampBoardCoord(
+    attackerPos
+      ? (anchorX + attackerPos.x) * 0.5
+      : anchorX - safeDx * 56
+  );
+  const smokeY = clampBoardCoord(
+    attackerPos
+      ? (anchorY + attackerPos.y) * 0.5
+      : anchorY - safeDy * 56
+  );
+
+  // Before Layer: show fatal/actual exposure line in rose (#fb7185) + text marker on exact death spot
+  if (attackerPos && Math.hypot(attackerPos.x - anchorX, attackerPos.y - anchorY) >= 16) {
+    beforeElements.push({
+      type: 'arrow',
+      x: attackerPos.x,
+      y: attackerPos.y,
+      x2: anchorX,
+      y2: anchorY,
+      color: '#fb7185',
+    });
+  } else {
+    beforeElements.push({
+      type: 'arrow',
+      x: clampBoardCoord(anchorX - safeDx * 70),
+      y: clampBoardCoord(anchorY - safeDy * 70),
+      x2: anchorX,
+      y2: anchorY,
+      color: '#fb7185',
+    });
+  }
+
+  // Copy focus player token into After layer at corrected position + add corrective utility/path
+  const focusTokenOut = `${focusSide}1`;
+  afterElements.push({ type: 'player', x: moveX, y: moveY, label: focusTokenOut });
+  afterElements.push({
+    type: 'arrow',
+    x: anchorX,
+    y: anchorY,
+    x2: moveX,
+    y2: moveY,
+    color: '#22d3ee',
+  });
+
+  if (code === 'FATAL_TEAM_FLASH') {
+    const flashX = clampBoardCoord(anchorX - safeDx * 64 + safeDy * 48);
+    const flashY = clampBoardCoord(anchorY - safeDy * 64 - safeDx * 48);
+    afterElements.push({ type: 'flash', x: flashX, y: flashY, label: isFa ? 'پاپ‌فلش ایمن' : 'Safe Flash' });
+  } else if (code === 'WASTED_UTILITY_CLUSTER') {
+    afterElements.push({ type: 'smoke', x: smokeX, y: smokeY, label: isFa ? 'هدف پیشنهادی' : 'Target Smoke' });
+  } else if (code === 'CAUGHT_WITH_UTILITY') {
+    afterElements.push({ type: 'smoke', x: smokeX, y: smokeY, label: isFa ? 'کاور' : 'Cover' });
+  } else {
+    // UNTRADED_EARLY_DEATH, EXPOSED_BOMB_PLANT, REPEATED_ZONE_DEATH, LATE_RETAKE_NO_TIME, TEAM_DAMAGE_EXCESS
+    afterElements.push({ type: 'smoke', x: smokeX, y: smokeY, label: isFa ? 'اسموک کاور' : 'Cover Smoke' });
+    if (nearestTm) {
+      afterElements.push({
+        type: 'arrow',
+        x: nearestTm.x,
+        y: nearestTm.y,
+        x2: moveX,
+        y2: moveY,
+        color: '#34d399',
+      });
+    }
+  }
+
+  const fbCopy = getMistakeCopyFallback(code, locale);
+  const titleBase = fbCopy?.title || code.replace(/_/g, ' ');
+  const rTag = roundNum != null ? `R${roundNum}` : '';
+  const title = [rTag, callout, titleBase].filter(Boolean).join(' · ').slice(0, 96);
+  const notes = [mistake.detail || '', fbCopy?.suggestion || ''].filter(Boolean).join('\n').slice(0, 580);
+
+  return {
+    stratDraft: {
+      map: `de_${mapSlug}`,
+      mapSlug,
+      slug: mapSlug,
+      side: focusSide,
+      title,
+      notes,
+      summary: notes,
+      elements: afterElements,
+      beforeElements,
+      isCoachDraft: true,
+      compareMode: 'overlay',
+      sourceContext: {
+        source_page: 'mistakes',
+        matchId: matchObj?.isClubMatch ? (matchObj.clubMatchId || matchObj.id || '') : (matchObj?.id || ''),
+        roundNumber: roundNum ?? undefined,
+        tick: rawTick ?? undefined,
+        sec: mistake.sec != null && Number.isFinite(Number(mistake.sec)) ? Math.round(Number(mistake.sec) * 10) / 10 : undefined,
+        mistakeCode: code || undefined,
+        callout: callout || undefined,
+        focusPlayerId: focusPid || undefined,
+        teamSide: focusSide,
+      },
+    },
+    momentSeed: {
+      id: mistake.event_id || mistake.id || `mk_${roundNum ?? 0}_${code}`,
+      roundNumber: roundNum ?? undefined,
+      round_number: roundNum ?? undefined,
+      tick: rawTick ?? undefined,
+      time_sec: mistake.sec ?? undefined,
+      mistakeCode: code || undefined,
+      callout: callout || undefined,
+      teamSide: focusSide,
+      level,
+      focusPlayerId: focusPid || undefined,
+      focus_player_id: focusPid || undefined,
+      players: replayPlayers,
+      radar_position: { radar_x: anchorX, radar_y: anchorY, level },
+    },
+  };
+}

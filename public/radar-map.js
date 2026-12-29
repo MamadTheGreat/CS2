@@ -3588,6 +3588,274 @@
     return isFa ? meta.fa : meta.en;
   }
 
+  function resolveFocusIdentityForCriticalMoment(deepDocOrList, overviewDoc, roundNumber, explicitFocusId = null) {
+    const deep = deepDocOrList && typeof deepDocOrList === 'object' && !Array.isArray(deepDocOrList) ? deepDocOrList : null;
+    const ov = overviewDoc && typeof overviewDoc === 'object' && !Array.isArray(overviewDoc) ? overviewDoc : null;
+    const rawFocus = String(explicitFocusId || ov?.focus_player_id || deep?.focus_player_id || '').trim();
+    if (!rawFocus) {
+      return { hasFocus: false, focusPlayerId: '', focusTeamId: '', focusSide: null };
+    }
+    const pIndex = Array.isArray(deep?.player_index) ? deep.player_index : [];
+    const ovPlayers = Array.isArray(ov?.players) ? ov.players : [];
+    const canonical = resolveCanonicalReplayFocusPlayer(rawFocus, {
+      playerIndex: pIndex,
+      players: ovPlayers,
+      overviewDoc: ov,
+    });
+    const resolvedId = String(canonical?.resolvedPlayerId || rawFocus).trim();
+    const pMeta =
+      pIndex.find((p) => p && (isReplayPlayerMatch(p, resolvedId, p.player_id) || isReplayPlayerMatch(p, rawFocus, p.player_id))) ||
+      ovPlayers.find((p) => p && (isReplayPlayerMatch(p, resolvedId, p.player_id) || isReplayPlayerMatch(p, rawFocus, p.player_id))) ||
+      null;
+    const focusTeamId = String(pMeta?.team_id || canonical?.teamId || '').trim();
+    const rounds = Array.isArray(deep?.rounds) ? deep.rounds : [];
+    const rawRound = roundNumber != null ? rounds.find((r) => Number(r?.round_number) === Number(roundNumber)) || null : null;
+    const ovRounds = Array.isArray(ov?.rounds) ? ov.rounds : [];
+    const ovRound = roundNumber != null ? ovRounds.find((r) => Number(r?.round_number) === Number(roundNumber)) || null : null;
+    let focusSide = null;
+    if (rawRound || ovRound) {
+      const sideInfo = resolveRoundWinnerAndPlayerSide(rawRound || {}, ovRound, resolvedId, focusTeamId);
+      if (sideInfo?.playerSide === 'CT' || sideInfo?.playerSide === 'T') {
+        focusSide = sideInfo.playerSide;
+      }
+    }
+    if (!focusSide && rawRound && Array.isArray(rawRound.snapshots_by_player)) {
+      const snap = rawRound.snapshots_by_player.find((ps) => ps && (isReplayPlayerMatch(ps, resolvedId, ps.player_id) || isReplayPlayerMatch(ps, rawFocus, ps.player_id)));
+      if (snap?.side === 'CT' || snap?.side === 'T') focusSide = snap.side;
+    }
+    return {
+      hasFocus: true,
+      focusPlayerId: resolvedId,
+      rawFocusPlayerId: rawFocus,
+      focusTeamId,
+      focusSide,
+      pIndex,
+      rawRound,
+    };
+  }
+
+  function playerIdMatchesFocus(candidateId, focusInfo) {
+    const cid = String(candidateId || '').trim();
+    if (!cid || !focusInfo?.hasFocus) return false;
+    return isReplayPlayerMatch({ player_id: cid }, focusInfo.focusPlayerId, cid)
+      || (focusInfo.rawFocusPlayerId && isReplayPlayerMatch({ player_id: cid }, focusInfo.rawFocusPlayerId, cid));
+  }
+
+  function teamOrSideMatchesFocus(candidateTeamId, candidateSide, focusInfo) {
+    if (!focusInfo?.hasFocus) return false;
+    const tid = String(candidateTeamId || '').trim();
+    if (tid && focusInfo.focusTeamId && tid === focusInfo.focusTeamId) return true;
+    const s = String(candidateSide || '').trim().toUpperCase();
+    if ((s === 'CT' || s === 'T') && focusInfo.focusSide && s === focusInfo.focusSide) return true;
+    return false;
+  }
+
+  function inferUtilityImpactOnFocus(cm, focusInfo) {
+    const rawRound = focusInfo?.rawRound || null;
+    if (!rawRound || !focusInfo?.hasFocus) return { hitSelf: false, hitTeam: false, known: false };
+    const ev = (cm?.evidence_refs && typeof cm.evidence_refs === 'object')
+      ? cm.evidence_refs
+      : (cm?.evidenceRefs && typeof cm.evidenceRefs === 'object' ? cm.evidenceRefs : {});
+    const throwId = String(ev.throw_id || '').trim();
+    const throws = Array.isArray(rawRound.utility_throws) ? rawRound.utility_throws : [];
+    const matchedThrow = throwId
+      ? throws.find((ut) => ut && String(ut.throw_id || '') === throwId) || null
+      : null;
+
+    if (matchedThrow) {
+      const affectedIds = [
+        ...(Array.isArray(matchedThrow.affected_player_ids) ? matchedThrow.affected_player_ids : []),
+        ...(Array.isArray(matchedThrow.blinded_player_ids) ? matchedThrow.blinded_player_ids : []),
+        ...(Array.isArray(matchedThrow.damaged_player_ids) ? matchedThrow.damaged_player_ids : []),
+        ...(Array.isArray(matchedThrow.evidence?.affected_player_ids) ? matchedThrow.evidence.affected_player_ids : []),
+      ].filter(Boolean);
+      if (affectedIds.length > 0) {
+        const hitSelf = affectedIds.some((id) => playerIdMatchesFocus(id, focusInfo));
+        return { hitSelf, hitTeam: true, known: true };
+      }
+
+      const endPos = matchedThrow.end_radar_position || matchedThrow.detonate_radar_position || null;
+      const ex = Number(endPos?.radar_x ?? endPos?.x);
+      const ey = Number(endPos?.radar_y ?? endPos?.y);
+      const detTick = toFinite(matchedThrow.detonate_tick ?? cm.tick);
+      const snaps = Array.isArray(rawRound.snapshots_by_player) ? rawRound.snapshots_by_player : [];
+      if (Number.isFinite(ex) && Number.isFinite(ey) && detTick != null && snaps.length > 0) {
+        const radiusPx = 105;
+        let hitSelf = false;
+        let hitTeam = false;
+        for (const ps of snaps) {
+          if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+          const isFocusP = playerIdMatchesFocus(ps.player_id, focusInfo);
+          const isSameTeam = isFocusP || teamOrSideMatchesFocus(ps.team_id, ps.side, focusInfo);
+          if (!isSameTeam) continue;
+          // Sample nearest snapshot within +-256 ticks (~4s at 64Hz)
+          let bestRow = null;
+          let bestDist = Infinity;
+          for (const row of ps.rows) {
+            const rt = Number(row?.[0]);
+            if (!Number.isFinite(rt)) continue;
+            const dTick = Math.abs(rt - detTick);
+            if (dTick <= 256 && dTick < bestDist) {
+              bestDist = dTick;
+              bestRow = row;
+            }
+          }
+          if (!bestRow) continue;
+          const px = Number(bestRow[1]);
+          const py = Number(bestRow[2]);
+          const hp = bestRow[4] !== undefined ? Number(bestRow[4]) : 100;
+          if (!Number.isFinite(px) || !Number.isFinite(py) || hp <= 0) continue;
+          if (Math.hypot(px - ex, py - ey) <= radiusPx) {
+            if (isFocusP) hitSelf = true;
+            else hitTeam = true;
+          }
+        }
+        if (hitSelf || hitTeam) {
+          return { hitSelf, hitTeam: true, known: true };
+        }
+        const evObj = matchedThrow.evidence || {};
+        const hadTeamImpactEvidence =
+          Number(evObj.damage_dealt || 0) > 0 ||
+          Number(evObj.enemy_blind_duration_sec || 0) > 0 ||
+          Boolean(evObj.enemy_halted || evObj.enemy_retreated || evObj.enemy_rerouted) ||
+          Number(evObj.delay_sec || 0) >= 3;
+        return { hitSelf: false, hitTeam: false, known: true, hadUnmappedImpact: hadTeamImpactEvidence };
+      }
+    }
+
+    const evAffected = Array.isArray(ev.affected_player_ids) ? ev.affected_player_ids : [];
+    if (evAffected.length > 0) {
+      return {
+        hitSelf: evAffected.some((id) => playerIdMatchesFocus(id, focusInfo)),
+        hitTeam: true,
+        known: true,
+      };
+    }
+
+    return { hitSelf: false, hitTeam: false, known: false };
+  }
+
+  function classifyCriticalMomentAudienceAndPolarity(cm, focusInfo) {
+    const kind = String(cm?.kind || 'mistake').trim().toLowerCase();
+    const ev = (cm?.evidence_refs && typeof cm.evidence_refs === 'object')
+      ? cm.evidence_refs
+      : (cm?.evidenceRefs && typeof cm.evidenceRefs === 'object' ? cm.evidenceRefs : {});
+    const sp = (cm?.summary_params && typeof cm.summary_params === 'object')
+      ? cm.summary_params
+      : (cm?.summaryParams && typeof cm.summaryParams === 'object' ? cm.summaryParams : {});
+    const actorId = cm?.player_id || cm?.playerId || ev.actor_id || '';
+    const victimId = ev.victim_id || '';
+    const teamId = cm?.team_id || cm?.teamId || '';
+    const side = cm?.side === 'CT' || cm?.side === 'T' ? cm.side : null;
+
+    if (!focusInfo?.hasFocus) {
+      // No focus player specified (e.g., club overview or legacy test): keep moment visible with honest polarity.
+      let polarity = 'negative';
+      if (kind === 'tactical_denial') polarity = 'positive';
+      else if (kind === 'clutch') polarity = (sp.outcome || ev.outcome) === 'lost' ? 'negative' : 'positive';
+      else if (kind === 'swing') polarity = Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0) >= 0 ? 'positive' : 'negative';
+      return { audience: 'team', polarity, actorRole: 'unknown', keepForPersonal: true };
+    }
+
+    const actorIsSelf = playerIdMatchesFocus(actorId, focusInfo);
+    const victimIsSelf = playerIdMatchesFocus(victimId, focusInfo);
+    const actorIsTeam = actorIsSelf || teamOrSideMatchesFocus(teamId, side, focusInfo);
+    const actorRole = actorIsSelf ? 'self' : (actorIsTeam ? 'teammate' : 'enemy');
+
+    let audience = 'enemy';
+    let keepForPersonal = false;
+    let polarity = 'negative';
+
+    if (kind === 'tactical_denial') {
+      if (actorIsSelf) {
+        audience = 'personal';
+        polarity = 'positive';
+        keepForPersonal = true;
+      } else if (actorIsTeam) {
+        audience = 'team';
+        polarity = 'positive';
+        keepForPersonal = true;
+      } else {
+        // Enemy tactical denial: ONLY keep if it actually impacted focus player or focus team.
+        const impact = inferUtilityImpactOnFocus(cm, focusInfo);
+        if (impact.hitSelf) {
+          audience = 'personal';
+          polarity = 'negative';
+          keepForPersonal = true;
+        } else if (impact.hitTeam) {
+          audience = 'team';
+          polarity = 'negative';
+          keepForPersonal = true;
+        } else {
+          // Neither impacted me nor my team -> hide in personal workspace
+          audience = 'enemy';
+          polarity = 'negative';
+          keepForPersonal = false;
+        }
+      }
+    } else if (kind === 'utility_fail') {
+      const impact = inferUtilityImpactOnFocus(cm, focusInfo);
+      if (actorIsSelf || impact.hitSelf) {
+        audience = 'personal';
+        polarity = actorIsTeam ? 'negative' : 'positive';
+        keepForPersonal = true;
+      } else if (actorIsTeam) {
+        audience = 'team';
+        polarity = 'negative';
+        keepForPersonal = true;
+      } else {
+        audience = 'enemy';
+        polarity = 'positive';
+        keepForPersonal = false;
+      }
+    } else if (kind === 'untraded_death' || kind === 'mistake') {
+      if (actorIsSelf || victimIsSelf) {
+        audience = 'personal';
+        polarity = kind === 'mistake' ? 'negative' : (victimIsSelf || actorIsSelf ? 'negative' : 'positive');
+        keepForPersonal = true;
+      } else if (actorIsTeam) {
+        audience = 'team';
+        polarity = 'negative';
+        keepForPersonal = true;
+      } else {
+        // Enemy mistake/untraded death is generally not personal coaching priority
+        audience = 'enemy';
+        polarity = 'positive';
+        keepForPersonal = false;
+      }
+    } else if (kind === 'clutch') {
+      const won = (sp.outcome || ev.outcome) === 'won';
+      if (actorIsSelf) {
+        audience = 'personal';
+        polarity = won ? 'positive' : 'negative';
+        keepForPersonal = true;
+      } else if (actorIsTeam) {
+        audience = 'team';
+        polarity = won ? 'positive' : 'negative';
+        keepForPersonal = true;
+      } else {
+        audience = 'team';
+        polarity = won ? 'negative' : 'positive';
+        keepForPersonal = true;
+      }
+    } else if (kind === 'swing') {
+      const delta = Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0);
+      const actorFavor = delta >= 0;
+      const myTeamFavor = actorIsTeam ? actorFavor : !actorFavor;
+      if (actorIsSelf || victimIsSelf) {
+        audience = 'personal';
+        polarity = myTeamFavor ? 'positive' : 'negative';
+        keepForPersonal = true;
+      } else {
+        audience = 'team';
+        polarity = myTeamFavor ? 'positive' : 'negative';
+        keepForPersonal = true;
+      }
+    }
+
+    return { audience, polarity, actorRole, keepForPersonal };
+  }
+
   function extractReplayCriticalMomentsForRound(deepDocOrList, roundNumber, startTick, endTick, options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     const overviewDoc = opts.overviewDoc || null;
@@ -3612,6 +3880,13 @@
       ? Number(opts.durationSec)
       : (span > 0 && tickRate > 0 ? span / tickRate : 0);
     const i18nRef = globalRef?.CS2I18n;
+    const focusInfo = resolveFocusIdentityForCriticalMoment(
+      deepDocOrList,
+      overviewDoc,
+      targetRn,
+      opts.focusPlayerId || null
+    );
+    const filterPersonal = opts.filterByFocus !== false && focusInfo.hasFocus;
 
     const moments = [];
     for (let i = 0; i < resolved.items.length; i += 1) {
@@ -3635,6 +3910,9 @@
       }
       if (ratio === null || !Number.isFinite(ratio)) continue;
 
+      const rel = classifyCriticalMomentAudienceAndPolarity(cm, focusInfo);
+      if (filterPersonal && !rel.keepForPersonal) continue;
+
       const rawKind = String(cm.kind || 'mistake').trim().toLowerCase();
       const meta = REPLAY_CRITICAL_KIND_META[rawKind] || REPLAY_CRITICAL_KIND_META.mistake;
       const sevRaw = String(cm.severity || 'medium').trim().toLowerCase();
@@ -3655,11 +3933,17 @@
         kind: meta.kind,
         bucket: meta.bucket,
         cssClass: meta.cssClass,
-        color: meta.color,
+        color: meta.kind === 'tactical_denial'
+          ? (rel.polarity === 'positive' ? '#22c55e' : '#ef4444')
+          : meta.color,
         severity,
         callout,
         playerId: cm.player_id ? String(cm.player_id) : null,
+        teamId: cm.team_id ? String(cm.team_id) : null,
         side: cm.side === 'CT' || cm.side === 'T' ? cm.side : null,
+        audience: rel.audience,
+        polarity: rel.polarity,
+        actorRole: rel.actorRole,
         summaryKey: cm.summary_key ? String(cm.summary_key) : null,
         summaryParams: cm.summary_params && typeof cm.summary_params === 'object' ? cm.summary_params : {},
         confidence: cm.confidence === 'high' || cm.confidence === 'low' ? cm.confidence : 'medium',
@@ -3772,7 +4056,49 @@
       : (moment.summary_params && typeof moment.summary_params === 'object' && !Array.isArray(moment.summary_params) ? moment.summary_params : {});
 
     const kindLabel = moment.kindLabel || tr(meta.i18nKey, null, isFa ? meta.fa : meta.en);
-    const summary = String(moment.label || formatCriticalMomentSummary(moment, isFa) || kindLabel).trim();
+    const audience = moment.audience === 'personal' || moment.audience === 'team' ? moment.audience : null;
+    const actorRole = moment.actorRole || null;
+    const polarity = moment.polarity === 'positive' || moment.polarity === 'negative'
+      ? moment.polarity
+      : (meta.kind === 'tactical_denial' ? 'positive' : (meta.kind === 'clutch' ? ((sp.outcome || ev.outcome) === 'lost' ? 'negative' : 'positive') : (meta.kind === 'swing' ? (Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0) >= 0 ? 'positive' : 'negative') : 'negative')));
+    const audienceLabel = audience === 'personal'
+      ? tr('radarReplay.pauseCardAudiencePersonal', null, isFa ? 'شخصی' : 'Personal')
+      : audience === 'team'
+        ? tr('radarReplay.pauseCardAudienceTeam', null, isFa ? 'تیمی' : 'Team')
+        : '';
+    const outcomeLabel = polarity === 'positive'
+      ? (audience === 'personal'
+          ? tr('radarReplay.pauseCardOutcomeGoodSelf', null, isFa ? 'به نفع شما' : 'Good for you')
+          : tr('radarReplay.pauseCardOutcomeGoodTeam', null, isFa ? 'به نفع تیم' : 'Good for team'))
+      : (audience === 'personal'
+          ? tr('radarReplay.pauseCardOutcomeBadSelf', null, isFa ? 'به ضرر شما' : 'Against you')
+          : tr('radarReplay.pauseCardOutcomeBadTeam', null, isFa ? 'به ضرر تیم' : 'Against team'));
+
+    let summary = String(moment.label || formatCriticalMomentSummary(moment, isFa) || kindLabel).trim();
+    if (meta.kind === 'tactical_denial') {
+      const utilWord = formatUtilitySubtypeLabel(normalizeUtilitySubtype(sp.utility_type || ev.utility_type), isFa);
+      const delayNum = toFinite(sp.delay_sec ?? ev.delay_sec);
+      const delayText = delayNum != null && delayNum > 0
+        ? (isFa ? ` (${formatPauseCardNumber(Math.round(delayNum * 10) / 10, true)} ثانیه تأخیر)` : ` (${Math.round(delayNum * 10) / 10}s delay)`)
+        : '';
+      if (actorRole === 'self') {
+        summary = isFa
+          ? `پرتاب ${utilWord} شما مسیر پیشروی حریف را بست${delayText}`
+          : `Your ${utilWord} halted the enemy push${delayText}`;
+      } else if (actorRole === 'teammate') {
+        summary = isFa
+          ? `پرتاب ${utilWord} هم‌تیمی شما پیشروی حریف را مهار کرد${delayText}`
+          : `Teammate ${utilWord} stopped the enemy push${delayText}`;
+      } else if (actorRole === 'enemy') {
+        summary = audience === 'personal'
+          ? (isFa
+              ? `پرتاب ${utilWord} حریف مسیر حرکت شما را متوقف کرد${delayText}`
+              : `Enemy ${utilWord} blocked or delayed your movement${delayText}`)
+          : (isFa
+              ? `پرتاب ${utilWord} حریف پیشروی تیم شما را متوقف کرد${delayText}`
+              : `Enemy ${utilWord} stalled your team's push${delayText}`);
+      }
+    }
 
     const confRaw = String(moment.confidence || ev.confidence || 'medium').trim().toLowerCase();
     const conf = confRaw === 'high' || confRaw === 'low' ? confRaw : 'medium';
@@ -3822,7 +4148,19 @@
     } else if (meta.kind === 'utility_fail') {
       cause = tr('radarReplay.pauseCardCauseUtilityFail', { detail: detailStr }, isFa ? 'یوتیلیتی بدون اثر مطلوب طبق Model C ({detail}).' : 'Low-impact utility classified by Model C ({detail}).');
     } else if (meta.kind === 'tactical_denial') {
-      cause = tr('radarReplay.pauseCardCauseDenial', { detail: detailStr }, isFa ? 'مهار فضا یا توقف زمان‌بندی حریف ({detail}).' : 'Choke denial or enemy push delayed ({detail}).');
+      if (actorRole === 'enemy') {
+        cause = audience === 'personal'
+          ? (isFa
+              ? `حریف با این پرتاب، موقعیت یا زمان‌بندی شما را محدود کرد (${detailStr}). می‌توانید مسیر جایگزین را روی تخته تاکتیک بررسی کنید.`
+              : `Enemy utility limited your route or timing (${detailStr}). Check an alternative route on the Strat Board.`)
+          : (isFa
+              ? `حریف با این پرتاب، زمان‌بندی پیشروی تیم شما را به تأخیر انداخت (${detailStr}).`
+              : `Enemy utility delayed your team's execute (${detailStr}).`);
+      } else {
+        cause = isFa
+          ? `حرکت مثبت: این پرتاب مسیر حریف را بست و به تیم شما برتری زمانی داد (${detailStr}).`
+          : `Positive play: this utility denied enemy space and bought your team time (${detailStr}).`;
+      }
     } else if (meta.kind === 'untraded_death') {
       cause = tr('radarReplay.pauseCardCauseUntraded', { detail: detailStr }, isFa ? 'مرگ بدون امکان ترید هم‌تیمی در پنجرهٔ راند ({detail}).' : 'Untraded death outside teammate support window ({detail}).');
     } else if (meta.kind === 'clutch') {
@@ -3863,6 +4201,11 @@
       id: String(moment.id || `cm_r${roundNumber ?? 0}_${tick ?? 0}`),
       kind: meta.kind,
       kindLabel,
+      audience,
+      audienceLabel,
+      polarity,
+      outcomeLabel,
+      actorRole,
       cssClass: moment.cssClass || meta.cssClass,
       color: moment.color || meta.color,
       severity: moment.severity === 'high' || moment.severity === 'low' ? moment.severity : 'medium',
@@ -3878,7 +4221,9 @@
       title,
       summary,
       cause,
-      causeLabel: tr('radarReplay.pauseCardCauseLabel', null, isFa ? 'علت تاکتیکی (فاز ۳):' : 'Tactical cause (Phase 3):'),
+      causeLabel: polarity === 'positive'
+        ? tr('radarReplay.pauseCardPositiveLabel', null, isFa ? 'چرا به نفع بود؟' : 'Why this helped:')
+        : tr('radarReplay.pauseCardCauseLabel', null, isFa ? 'علت تاکتیکی:' : 'Tactical cause:'),
       metaItems,
     };
   }
@@ -4222,7 +4567,7 @@
           y: anchorY,
           x2: origUtilX,
           y2: origUtilY,
-          label: isFa ? 'مسیر واقعی' : 'Actual Line',
+          color: '#fb7185',
         });
       }
       elements.push({
@@ -4237,7 +4582,7 @@
         y: anchorY,
         x2: Math.hypot(utilTargetX - anchorX, utilTargetY - anchorY) >= 24 ? utilTargetX : fixX2,
         y2: Math.hypot(utilTargetX - anchorX, utilTargetY - anchorY) >= 24 ? utilTargetY : fixY2,
-        label: isFa ? 'پرتاب اصلاحی' : 'Adjusted Line',
+        color: '#22d3ee',
       });
     } else {
       const exposedEndX = clampBoardPt(anchorX - Math.round(shiftX * 0.55));
@@ -4249,7 +4594,7 @@
           y: anchorY,
           x2: exposedEndX,
           y2: exposedEndY,
-          label: isFa ? 'مسیر واقعی' : 'Actual Peak',
+          color: '#fb7185',
         });
       }
       elements.push({
@@ -4258,7 +4603,7 @@
         y: anchorY,
         x2: fixX2,
         y2: fixY2,
-        label: isFa ? 'جابه‌جایی اصلاحی' : 'Reposition / Trade',
+        color: '#22d3ee',
       });
       if (model.callout) {
         elements.push({
@@ -4314,19 +4659,31 @@
     const closeLbl = tr('radarReplay.pauseCardClose', isFa ? 'بستن کارت لحظه' : 'Dismiss moment card');
     const resumeLbl = tr('radarReplay.pauseCardResume', isFa ? 'ادامه پخش' : 'Resume Playback');
     const coachLbl = tr('radarReplay.pauseCardCoach', isFa ? 'تحلیل عمیق مربی' : 'Deep Coach Analysis');
-    const stratLbl = tr('radarReplay.pauseCardStratBoard', isFa ? 'نمایش اصلاح روی تخته تاکتیک' : 'Show Fix on Strat Board');
+    const isPositive = model.polarity === 'positive';
+    const stratLbl = isPositive
+      ? tr('radarReplay.pauseCardStratBoardReview', isFa ? 'بررسی روی تخته تاکتیک' : 'Review on Strat Board')
+      : tr('radarReplay.pauseCardStratBoard', isFa ? 'نمایش اصلاح روی تخته تاکتیک' : 'Show Fix on Strat Board');
 
     const hasCoach = opts.hasCoach !== false;
     const hasStratBoard = opts.hasStratBoard !== false;
     const metaHtml = model.metaItems
       .map((item) => `<span>${escHtml(item)}</span>`)
       .join('<span class="cs2-radar-cm-card__sep" aria-hidden="true">·</span>');
+    const tagsHtml = [
+      model.audienceLabel
+        ? `<span class="cs2-radar-cm-card__tag is-audience-${escHtml(model.audience || 'team')}">${escHtml(model.audienceLabel)}</span>`
+        : '',
+      model.outcomeLabel
+        ? `<span class="cs2-radar-cm-card__tag is-polarity-${escHtml(model.polarity || 'negative')}">${escHtml(model.outcomeLabel)}</span>`
+        : '',
+    ].filter(Boolean).join('');
 
-    return `<aside class="cs2-radar-cm-card ${escHtml(model.cssClass)}" data-fs-cm-card="${escHtml(model.id)}" data-cm-kind="${escHtml(model.kind)}" role="region" aria-label="${escHtml(cardAria)}" dir="${isFa ? 'rtl' : 'ltr'}">
+    return `<aside class="cs2-radar-cm-card ${escHtml(model.cssClass)} is-polarity-${escHtml(model.polarity || 'negative')}" data-fs-cm-card="${escHtml(model.id)}" data-cm-kind="${escHtml(model.kind)}" data-cm-audience="${escHtml(model.audience || 'team')}" data-cm-polarity="${escHtml(model.polarity || 'negative')}" role="region" aria-label="${escHtml(cardAria)}" dir="${isFa ? 'rtl' : 'ltr'}">
       <div class="cs2-radar-cm-card__head">
         <div class="cs2-radar-cm-card__kind">
           <i class="cs2-radar-replay-cm-swatch ${escHtml(model.cssClass)}" aria-hidden="true"></i>
           <strong>${escHtml(model.kindLabel)}</strong>
+          ${tagsHtml ? `<span class="cs2-radar-cm-card__tags">${tagsHtml}</span>` : ''}
         </div>
         <button type="button" class="cs2-radar-cm-card__close" data-fs-replay-action="dismiss-pause-card" title="${escHtml(closeLbl)}" aria-label="${escHtml(closeLbl)}">✕</button>
       </div>
@@ -5383,6 +5740,7 @@
           roundNumber: callbacks.initialRoundNumber != null ? callbacks.initialRoundNumber : null,
           tickRate: callbacks.tickRate || deepDoc?.coordinate_system?.tick_rate || DEFAULT_REPLAY_TICK_RATE,
           overviewDoc,
+          focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
           autoPauseCritical: autoPauseCriticalEnabled,
           onFrame: (frame) => syncReplayFrameDom(frame),
         });
@@ -5550,6 +5908,7 @@
               overviewDoc,
               tickRate: st.tickRate,
               durationSec: st.durationSec,
+              focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
               isFa,
             })
           : { hasCriticalMomentsData: false, isLegacyFallback: true, totalMatchMoments: 0, moments: [] };
@@ -7570,6 +7929,7 @@
         {
           overviewDoc: opts.overviewDoc || null,
           tickRate,
+          focusPlayerId: opts.focusPlayerId || null,
           isFa: opts.locale === 'fa',
         }
       );
