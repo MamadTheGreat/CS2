@@ -446,18 +446,29 @@ export function validateCoachActionOwnershipAndScope(
       });
       if (!check.ok) return check;
     }
-    if (
-      isSoloIsolation &&
-      toolName === 'open_radar_replay' &&
-      args.focusPlayerId &&
-      containsClubNameLeak(args.focusPlayerId, { dynamicClubTerms, includeClubCopy: true })
-    ) {
-      return rejectOwnership(
-        'CLUB_LEAK_BLOCKED',
-        'Club roster reference is not permitted in solo_pro workspace',
-        toolName,
-        { field: 'focusPlayerId' }
-      );
+    if (isSoloIsolation && toolName === 'open_radar_replay') {
+      if (
+        args.focusPlayerId &&
+        containsClubNameLeak(args.focusPlayerId, { dynamicClubTerms, includeClubCopy: true })
+      ) {
+        return rejectOwnership(
+          'CLUB_LEAK_BLOCKED',
+          'Club roster reference is not permitted in solo_pro workspace',
+          toolName,
+          { field: 'focusPlayerId' }
+        );
+      }
+      if (
+        args.criticalMomentId &&
+        containsClubNameLeak(args.criticalMomentId, { dynamicClubTerms, includeClubCopy: true })
+      ) {
+        return rejectOwnership(
+          'CLUB_LEAK_BLOCKED',
+          'Club identifier is not permitted in solo_pro workspace',
+          toolName,
+          { field: 'criticalMomentId' }
+        );
+      }
     }
     const matchedEntry = matchCatalog instanceof Map ? matchCatalog.get(String(args.matchId)) : null;
     return {
@@ -507,11 +518,28 @@ export function validateCoachActionOwnershipAndScope(
   }
 
   if (toolName === 'draw_strat_diagram') {
+    if (args.sourceContext?.matchId && matchCatalog instanceof Map) {
+      const srcCheck = verifySingleOwnedMatchRound(
+        args.sourceContext.matchId,
+        args.sourceContext.roundNumber ?? null,
+        toolName,
+        {
+          matchCatalog,
+          forbiddenClubMatchIds,
+          spacePolicy: policy,
+        }
+      );
+      if (!srcCheck.ok) return srcCheck;
+    }
+
     if (isSoloIsolation) {
       const fieldsToCheck = [
         ['title', args.title],
         ['notes', args.notes],
+        ['sourceContext.callout', args.sourceContext?.callout],
+        ['sourceContext.criticalMomentId', args.sourceContext?.criticalMomentId],
         ...(Array.isArray(args.elements) ? args.elements.map((el, idx) => [`elements[${idx}].label`, el?.label]) : []),
+        ...(Array.isArray(args.beforeElements) ? args.beforeElements.map((el, idx) => [`beforeElements[${idx}].label`, el?.label]) : []),
       ];
       for (const [field, val] of fieldsToCheck) {
         if (val && containsClubNameLeak(val, { dynamicClubTerms, includeClubCopy: true })) {

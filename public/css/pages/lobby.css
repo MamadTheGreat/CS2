@@ -1820,6 +1820,110 @@
   flex-wrap: wrap;
 }
 
+.lobby-page .sb-draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3, 12px);
+  width: 100%;
+  max-width: 680px;
+  margin-inline: auto;
+  padding-block: var(--space-3, 12px);
+  padding-inline: var(--space-4, 16px);
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid rgba(243, 206, 116, 0.34);
+  background-color: #11161B;
+}
+
+.lobby-page .sb-draft-banner__info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.lobby-page .sb-draft-banner__title {
+  font-size: var(--fs-xs, 0.82rem);
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.45;
+}
+
+.lobby-page .sb-draft-banner__meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.lobby-page .sb-draft-banner__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-page .sb-replay-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(243, 206, 116, 0.45);
+  background-color: rgba(243, 206, 116, 0.1);
+  color: #F3CE74;
+  font-size: var(--fs-xs, 0.82rem);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lobby-page .sb-replay-back-btn:hover {
+  background-color: rgba(243, 206, 116, 0.18);
+  border-color: #F3CE74;
+}
+
+.lobby-page .sb-compare-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+}
+
+.lobby-page .sb-compare-seg {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  background-color: #0B0E11;
+}
+
+.lobby-page .sb-compare-btn {
+  min-height: 36px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs, 0.82rem);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lobby-page .sb-compare-btn.is-active {
+  background: rgba(243, 206, 116, 0.2);
+  border-color: rgba(243, 206, 116, 0.42);
+  color: #F3CE74;
+}
+
 .lobby-page .sb-meta-fields,
 .lobby-page .sb-history-actions,
 .lobby-page .sb-tools-list,

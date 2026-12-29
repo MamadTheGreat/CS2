@@ -42,7 +42,11 @@ import {
 } from '../core/ui.js';
 import { openChatWithPrompt, setChatRadarFocus } from '../components/chat-widget.js';
 import { buildCoachSceneContext, mergeCoachSceneContexts } from '../core/coach-scene-context.js';
-import { convertCoachStratDiagramToBoardDoc, setPendingStratBoardDraft } from '../components/strat-board.js';
+import {
+  buildStratSceneFromReplayMoment,
+  convertCoachStratDiagramToBoardDoc,
+  setPendingStratBoardDraft,
+} from '../components/strat-board.js';
 import { addPracticeTodos } from '../components/todo-card.js';
 import { mountAutoSyncBar } from '../components/auto-sync-bar.js';
 import { exportMatchShareCardJpeg } from '../components/share-card-export.js';
@@ -260,6 +264,14 @@ export async function mount(ctx) {
     ctx?.query?.sec !== undefined && ctx?.query?.sec !== null && ctx?.query?.sec !== ''
       ? Number(ctx.query.sec)
       : null;
+  const rawQueryTick =
+    ctx?.query?.tick !== undefined && ctx?.query?.tick !== null && ctx?.query?.tick !== ''
+      ? Number(ctx.query.tick)
+      : null;
+  const rawQueryCm = String(ctx?.query?.cm || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_.:@-]/g, '')
+    .slice(0, 128);
   const rawQueryMistake = String(ctx?.query?.mistake || '')
     .trim()
     .toUpperCase()
@@ -279,6 +291,8 @@ export async function mount(ctx) {
     rawQueryRound <= 60
       ? {
           round: rawQueryRound,
+          tick: Number.isInteger(rawQueryTick) && rawQueryTick >= 0 && rawQueryTick <= 2000000 ? rawQueryTick : null,
+          criticalMomentId: rawQueryCm || null,
           sec: Number.isFinite(rawQuerySec) && rawQuerySec >= 0 ? Math.min(180, Math.round(rawQuerySec * 10) / 10) : null,
           focusPlayerId: rawQueryFocus,
           consumed: false,
@@ -394,6 +408,141 @@ export async function mount(ctx) {
     localState.activeMatch = resolveMatchRecordById(matchId);
   };
 
+  const openStratBoardFromMatchHandoff = (
+    stratDraft,
+    activeCmOrEvent = null,
+    replayFrame = null,
+    matchObj = null,
+    extraOpts = {}
+  ) => {
+    const m = matchObj || localState.activeMatch;
+    if (!m && !stratDraft && !activeCmOrEvent) return;
+    const isClubTarget = Boolean(m?.isClubMatch && !isPublicUserSession() && isLobbyMemberSession());
+    const scope = isClubTarget ? 'club' : 'solo';
+    const matchRefId = String(m?.isClubMatch ? (m.clubMatchId || m.id || '') : (m?.id || '')).trim();
+    const rawDraft = stratDraft && typeof stratDraft === 'object' ? stratDraft : null;
+    const draftDoc =
+      rawDraft &&
+      (Array.isArray(rawDraft.elements) ||
+        Array.isArray(rawDraft.beforeElements) ||
+        Array.isArray(rawDraft.actualElements))
+        ? convertCoachStratDiagramToBoardDoc(rawDraft, {
+            idPrefix: 'replay_cm',
+            sideFallback: rawDraft.side || 'T',
+          })
+        : null;
+    const cmOrEv = activeCmOrEvent && typeof activeCmOrEvent === 'object' ? activeCmOrEvent : null;
+    const srcCtx =
+      rawDraft?.sourceContext && typeof rawDraft.sourceContext === 'object'
+        ? rawDraft.sourceContext
+        : {};
+    const focusPlayerId =
+      extraOpts.focusPlayerId ??
+      cmOrEv?.focusPlayerId ??
+      cmOrEv?.focus_player_id ??
+      srcCtx.focusPlayerId ??
+      localState.overviewDoc?.focus_player_id ??
+      null;
+    const sourcePage =
+      extraOpts.sourcePage ||
+      srcCtx.source_page ||
+      (replayFrame ? 'replay_2d' : 'matches');
+    const resolvedMap =
+      m?.mapName ||
+      rawDraft?.map ||
+      draftDoc?.map ||
+      localState.deepDoc?.match?.map ||
+      'de_mirage';
+    const seedInput = replayFrame?.players?.length ? replayFrame : cmOrEv;
+    let finalDoc = null;
+    if (seedInput) {
+      const seeded = buildStratSceneFromReplayMoment(
+        localState.deepDoc,
+        seedInput,
+        focusPlayerId,
+        {
+          map: resolvedMap,
+          matchId: matchRefId || srcCtx.matchId || undefined,
+          roundNumber:
+            extraOpts.roundNumber ??
+            cmOrEv?.roundNumber ??
+            cmOrEv?.round_number ??
+            srcCtx.roundNumber,
+          tick: extraOpts.tick ?? cmOrEv?.tick ?? srcCtx.tick,
+          sec:
+            extraOpts.sec ??
+            cmOrEv?.elapsedSec ??
+            cmOrEv?.time_sec ??
+            cmOrEv?.sec ??
+            srcCtx.sec,
+          mistakeCode:
+            extraOpts.mistakeCode ||
+            cmOrEv?.mistakeCode ||
+            cmOrEv?.mistake_code ||
+            srcCtx.mistakeCode ||
+            '',
+          criticalMomentId:
+            extraOpts.criticalMomentId ||
+            cmOrEv?.id ||
+            cmOrEv?.criticalMomentId ||
+            srcCtx.criticalMomentId ||
+            '',
+          callout: extraOpts.callout || cmOrEv?.callout || srcCtx.callout || '',
+          side: extraOpts.side || rawDraft?.side || cmOrEv?.teamSide || srcCtx.teamSide || undefined,
+          scope,
+          sourcePage,
+          title: extraOpts.title || rawDraft?.title || draftDoc?.title || '',
+          notes: extraOpts.notes || rawDraft?.summary || draftDoc?.notes || '',
+        }
+      );
+      if (seeded) {
+        finalDoc = seeded;
+        if (draftDoc) {
+          if (Array.isArray(draftDoc.items) && draftDoc.items.length && !finalDoc.layers.suggested.length) {
+            finalDoc.layers.suggested = draftDoc.items;
+          }
+          if (
+            Array.isArray(draftDoc.beforeItems) &&
+            draftDoc.beforeItems.length &&
+            !finalDoc.layers.actual.length
+          ) {
+            finalDoc.layers.actual = draftDoc.beforeItems;
+          }
+        }
+      }
+    }
+    if (!finalDoc && draftDoc) {
+      finalDoc = {
+        ...draftDoc,
+        scope,
+        sourceContext: {
+          source_page: sourcePage,
+          ...(matchRefId ? { matchId: matchRefId } : {}),
+          ...(extraOpts.mistakeCode ? { mistakeCode: extraOpts.mistakeCode } : {}),
+          ...(srcCtx.roundNumber != null ? { roundNumber: srcCtx.roundNumber } : {}),
+          ...(srcCtx.tick != null ? { tick: srcCtx.tick } : {}),
+          ...(srcCtx.callout ? { callout: srcCtx.callout } : {}),
+          ...(focusPlayerId ? { focusPlayerId: String(focusPlayerId) } : {}),
+        },
+      };
+    }
+    if (!finalDoc) return;
+    setPendingStratBoardDraft(finalDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+    const rawSlug = String(finalDoc.slug || rawDraft?.slug || resolvedMap || 'mirage')
+      .toLowerCase()
+      .replace(/^de_/, '');
+    const mapSlug = rawSlug.replace(/[^a-z0-9_]/g, '') || 'mirage';
+    const nextUrl = isClubTarget
+      ? '/lobby/strats'
+      : `/lineups?tab=board&map=${encodeURIComponent(mapSlug)}`;
+    const activeRouter = ctx?.router || window.CS2Router;
+    if (activeRouter && typeof activeRouter.navigate === 'function') {
+      void activeRouter.navigate(nextUrl);
+    } else if (typeof window !== 'undefined' && window.location?.assign) {
+      window.location.assign(nextUrl);
+    }
+  };
+
   const renderRadarIntoHost = async () => {
     if (disposed || localState.activeTab !== 'radar' || !localState.activeMatch) return;
     const host = container.querySelector('#match-radar-host');
@@ -507,24 +656,8 @@ export async function mount(ctx) {
             },
           });
         },
-        onOpenStratBoard: (stratDraft) => {
-          if (!stratDraft || typeof stratDraft !== 'object') return;
-          const boardDoc = convertCoachStratDiagramToBoardDoc(stratDraft, {
-            idPrefix: 'replay_cm',
-            sideFallback: stratDraft.side || 'T',
-          });
-          if (stratDraft.sourceContext && typeof stratDraft.sourceContext === 'object') {
-            boardDoc.sourceContext = { ...stratDraft.sourceContext };
-          }
-          const isClubTarget = Boolean(m.isClubMatch && !isPublicUserSession() && isLobbyMemberSession());
-          setPendingStratBoardDraft(boardDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
-          const nextUrl = isClubTarget ? '/lobby/strats' : `/lineups?tab=board&map=${encodeURIComponent(boardDoc.slug || 'mirage')}`;
-          const activeRouter = ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null);
-          if (activeRouter && typeof activeRouter.navigate === 'function') {
-            void activeRouter.navigate(nextUrl);
-          } else if (typeof window !== 'undefined' && window.location) {
-            window.location.assign(nextUrl);
-          }
+        onOpenStratBoard: (stratDraft, activeCmOrEvent = null, replayFrame = null) => {
+          openStratBoardFromMatchHandoff(stratDraft, activeCmOrEvent, replayFrame, m);
         },
       });
     } catch (err) {
@@ -1130,6 +1263,8 @@ export async function mount(ctx) {
         if (localState.overviewDoc || localState.deepDoc) {
           pendingDeepLinkReplay.consumed = true;
           void openMatchRoundReplay(pendingDeepLinkReplay.round, {
+            tick: pendingDeepLinkReplay.tick,
+            criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
             startSec: pendingDeepLinkReplay.sec,
             focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
           });
@@ -1140,6 +1275,17 @@ export async function mount(ctx) {
               ? 'این مسابقه فاقد فایل دمو برای پخش رادار ۲بعدی است.'
               : 'This match has no demo archive for 2D radar replay.',
             'warn'
+          );
+        } else if (!canLoadMatchDemo(localState.activeMatch)) {
+          toast(
+            i18nT(
+              'radarReplay.deepLinkConnectDrive',
+              {},
+              getLocale() === 'fa'
+                ? 'برای پرش دقیق به این صحنه در بازپخش ۲بعدی، ابتدا Google Drive را متصل کنید.'
+                : 'Connect Google Drive to open this 2D replay moment.'
+            ),
+            'info'
           );
         }
       }
@@ -1417,6 +1563,72 @@ export async function mount(ctx) {
       return;
     }
 
+    const mistakeStratBtn = target.closest('[data-mistake-strat]');
+    if (mistakeStratBtn && localState.activeMatch) {
+      const mid = String(mistakeStratBtn.getAttribute('data-mistake-strat') || '');
+      const locale = getLocale();
+      const player = getActivePlayer();
+      const metrics = extractMatchDetailMetrics(localState.activeMatch, localState.overviewDoc, player);
+      const mState = extractMatchMistakesState(
+        localState.mistakesResult,
+        metrics.focusPlayer,
+        localState.overviewDoc,
+        localState.deepDoc
+      );
+      const found =
+        mState.mistakes.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
+        (() => {
+          const cardEl = mistakeStratBtn.closest('[data-mistake-card]');
+          const cCode = cardEl?.getAttribute('data-mistake-code') || '';
+          const cRound = cardEl?.getAttribute('data-mistake-round') || '';
+          return cCode
+            ? mState.mistakes.find(
+                (x) => String(x.code || '') === cCode && String(x.round_number ?? '') === cRound
+              ) || null
+            : null;
+        })();
+      if (!found) return;
+      const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
+      const labelTitle = tTitle && !tTitle.startsWith('mistakes.') ? tTitle : String(found.code || '');
+      const cmList = Array.isArray(localState.deepDoc?.critical_moments) ? localState.deepDoc.critical_moments : [];
+      const matchedCm = cmList.find((cm) =>
+        Number(cm.round_number) === Number(found.round_number) &&
+        (found.tick == null || Math.abs(Number(cm.tick || 0) - Number(found.tick || 0)) <= 128)
+      ) || null;
+      const momentSeed = matchedCm
+        ? { ...matchedCm, mistakeCode: found.code || undefined }
+        : {
+            id: found.event_id || found.id || mid,
+            round_number: found.round_number ?? undefined,
+            tick: found.tick ?? undefined,
+            time_sec: found.sec ?? undefined,
+            mistakeCode: found.code || undefined,
+            callout: found.area_callout || found.zone || undefined,
+            focus_player_id: metrics.focusPlayer?.player_id || player?.steamid || undefined,
+            position: found.position || (found.x != null && found.y != null ? { x: found.x, y: found.y, z: found.z } : undefined),
+            radar_position: found.radar_position || (found.radar_x != null && found.radar_y != null ? { radar_x: found.radar_x, radar_y: found.radar_y, level: found.level } : undefined),
+          };
+      openStratBoardFromMatchHandoff(
+        {
+          map: localState.activeMatch.mapName || 'mirage',
+          side: found.side || 'T',
+          title: labelTitle,
+          summary: String(found.detail || ''),
+        },
+        momentSeed,
+        null,
+        localState.activeMatch,
+        {
+          sourcePage: 'matches',
+          mistakeCode: found.code || '',
+          focusPlayerId: metrics.focusPlayer?.player_id || player?.steamid || null,
+          title: labelTitle,
+          notes: found.detail || '',
+        }
+      );
+      return;
+    }
+
     const sevBtn = target.closest('button[data-mistake-severity], .match-mistake-filter[data-mistake-severity]');
     if (sevBtn && !sevBtn.hasAttribute('data-mistake-card')) {
       const nextSev = String(sevBtn.getAttribute('data-mistake-severity') || 'all');
@@ -1512,6 +1724,8 @@ export async function mount(ctx) {
             if (pendingDeepLinkReplay && !pendingDeepLinkReplay.consumed && (localState.overviewDoc || localState.deepDoc)) {
               pendingDeepLinkReplay.consumed = true;
               void openMatchRoundReplay(pendingDeepLinkReplay.round, {
+                tick: pendingDeepLinkReplay.tick,
+                criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
                 startSec: pendingDeepLinkReplay.sec,
                 focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
               });
@@ -1904,6 +2118,8 @@ export async function mount(ctx) {
       roundObj = null,
       swingRec = null,
       leadInSec = 4,
+      tick = null,
+      criticalMomentId = null,
       startSec = null,
       focusPlayerId: explicitFocusId = null,
       triggerEl = null,
@@ -2015,7 +2231,21 @@ export async function mount(ctx) {
           'warning'
         );
       }
+      const hasExplicitTick =
+        tick !== null &&
+        tick !== undefined &&
+        tick !== '' &&
+        Number.isFinite(Number(tick)) &&
+        Number(tick) >= 0;
+      const clampedTick = hasExplicitTick
+        ? Math.min(2000000, Math.round(Number(tick)))
+        : null;
+      const cleanCriticalMomentId =
+        criticalMomentId && /^[A-Za-z0-9_.:@-]{1,128}$/.test(String(criticalMomentId).trim())
+          ? String(criticalMomentId).trim()
+          : null;
       const hasExplicitStartSec =
+        !hasExplicitTick &&
         startSec !== null &&
         startSec !== undefined &&
         startSec !== '' &&
@@ -2040,9 +2270,20 @@ export async function mount(ctx) {
         focusPlayerId,
         initialMode: 'replay',
         initialRoundNumber: jump.roundNumber ?? roundNum,
-        ...(hasExplicitStartSec
-          ? { initialTick: null, initialSeconds: clampedStartSec }
-          : { initialTick: jump.hasReplayFrames ? jump.targetTick : null }),
+        ...(hasExplicitTick
+          ? {
+              initialTick: clampedTick,
+              ...(cleanCriticalMomentId ? { initialCriticalMomentId: cleanCriticalMomentId } : {}),
+            }
+          : cleanCriticalMomentId
+            ? {
+                initialTick: null,
+                initialCriticalMomentId: cleanCriticalMomentId,
+                ...(clampedStartSec !== null ? { initialSeconds: clampedStartSec } : {}),
+              }
+            : hasExplicitStartSec
+              ? { initialTick: null, initialSeconds: clampedStartSec }
+              : { initialTick: jump.hasReplayFrames ? jump.targetTick : null }),
         tickRate: jump.tickRate,
         savedLineupKeys: savedKeys,
         onSaveLineup: async (draft) => {
@@ -2093,24 +2334,8 @@ export async function mount(ctx) {
             },
           });
         },
-        onOpenStratBoard: (stratDraft) => {
-          if (!stratDraft || typeof stratDraft !== 'object') return;
-          const boardDoc = convertCoachStratDiagramToBoardDoc(stratDraft, {
-            idPrefix: 'replay_cm',
-            sideFallback: stratDraft.side || 'T',
-          });
-          if (stratDraft.sourceContext && typeof stratDraft.sourceContext === 'object') {
-            boardDoc.sourceContext = { ...stratDraft.sourceContext };
-          }
-          const isClubTarget = Boolean(match.isClubMatch && !isPublicUserSession() && isLobbyMemberSession());
-          setPendingStratBoardDraft(boardDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
-          const nextUrl = isClubTarget ? '/lobby/strats' : `/lineups?tab=board&map=${encodeURIComponent(boardDoc.slug || 'mirage')}`;
-          const activeRouter = ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null);
-          if (activeRouter && typeof activeRouter.navigate === 'function') {
-            void activeRouter.navigate(nextUrl);
-          } else if (typeof window !== 'undefined' && window.location) {
-            window.location.assign(nextUrl);
-          }
+        onOpenStratBoard: (stratDraft, activeCmOrEvent = null, replayFrame = null) => {
+          openStratBoardFromMatchHandoff(stratDraft, activeCmOrEvent, replayFrame, match);
         },
       });
     } catch (err) {
@@ -2505,6 +2730,9 @@ export async function mount(ctx) {
   return {
     unmount: () => {
       disposed = true;
+      if (typeof window !== 'undefined') {
+        window.CS2RadarMap?.closeRadarFullscreen?.();
+      }
       if (activeHitboxBinding) {
         activeHitboxBinding.destroy();
         activeHitboxBinding = null;

@@ -11277,8 +11277,15 @@ console.log('\n[62] Action 4.2.2: Tactical Strat Board tools, Undo/Redo, PNG/JSO
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const sbStateSrc62 = fs
+    .readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board-state.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
+
   const sbStripped62 = sbSrc62
     .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
     .replace(/\bexport\s+/g, '');
 
   const sbCtx62 = {
@@ -11301,7 +11308,7 @@ console.log('\n[62] Action 4.2.2: Tactical Strat Board tools, Undo/Redo, PNG/JSO
     getLocale: () => 'en',
     toast: () => {},
   };
-  vm.runInNewContext(mapsMetaSrc62 + '\n' + sbStripped62, sbCtx62, { filename: 'public/js/components/strat-board.js' });
+  vm.runInNewContext(mapsMetaSrc62 + '\n' + sbStateSrc62 + '\n' + sbStripped62, sbCtx62, { filename: 'public/js/components/strat-board.js' });
 
   // 1) History controller Undo / Redo / Clear & item normalization
   const hist62 = sbCtx62.createStratHistoryController({ slug: 'mirage', side: 'T', title: 'A Execute' });
@@ -11855,8 +11862,14 @@ console.log('\n[64] Action 4.3.2: Phase 4 Closing Gate — Club vs Personal isol
   };
   vm.runInNewContext(`${mapsMetaSrc64}\n${lineupsStripped64}`, lineupsCtx64, { filename: 'public/js/pages/lineups.js' });
 
+  const sbStateSrc64 = fs
+    .readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board-state.js'), 'utf8')
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
+    .replace(/\bexport\s+/g, '');
   const sbStripped64 = stratBoardSrc64
     .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '')
+    .replace(/^export\s+\{[\s\S]*?\};\s*$/gm, '')
     .replace(/\bexport\s+/g, '');
   const sbCtx64 = {
     console, Math, Date, Set, Map, Array, Object, String, Number, Boolean, Promise, Error,
@@ -11866,7 +11879,7 @@ console.log('\n[64] Action 4.3.2: Phase 4 Closing Gate — Club vs Personal isol
     t: (k, v, f) => CS2I18n64.t(k, v, f),
     toast: () => {},
   };
-  vm.runInNewContext(`${mapsMetaSrc64}\n${sbStripped64}`, sbCtx64, { filename: 'public/js/components/strat-board.js' });
+  vm.runInNewContext(`${mapsMetaSrc64}\n${sbStateSrc64}\n${sbStripped64}`, sbCtx64, { filename: 'public/js/components/strat-board.js' });
 
   const samplePersonalLp64 = [{
     id: 'lp_gate_64',
@@ -28914,6 +28927,216 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
     'Regression [163]: Action 4.4.1 — demo-extractor/tests/coach_action_card_contract_test.mjs (canonical aliases, 13-cat/med parity, goal bounds, missing/no-demo route blocking, solo_pro isolation & SW v160)',
     detail163,
     'Action 4.4.1 coach_action_card_contract_test.mjs PASSED'
+  );
+}
+
+// Regression [164]: Action 4.4.2 — End-to-end replay jump from /coach & floating chat-widget to exact round/tick/player
+{
+  let ok164 = false;
+  let detail164 = '';
+  try {
+    const { runCoachReplayJumpTests } = await import('./coach_replay_jump_test.mjs');
+    const summary164 = await runCoachReplayJumpTests({ quiet: true });
+    ok164 = Boolean(summary164 && summary164.failed === 0 && summary164.passed >= 7);
+    detail164 = `passed=${summary164?.passed ?? 0}, failed=${summary164?.failed ?? -1}`;
+  } catch (err) {
+    ok164 = false;
+    detail164 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok164,
+    'Regression [164]: Action 4.4.2 — demo-extractor/tests/coach_replay_jump_test.mjs (/coach + widget jump -> round/tick/cm/focusPlayer, steam: prefix & dead/alive highlight, SW v161)',
+    detail164,
+    'Action 4.4.2 coach_replay_jump_test.mjs PASSED'
+  );
+}
+
+// Regression [165]: Action 4.4.3 — Coach Before/After tactical preview transfer to Strat Board
+{
+  let ok165 = false;
+  let detail165 = '';
+  try {
+    const { runCoachStratBeforeAfterTests } = await import('./coach_strat_before_after_test.mjs');
+    const summary165 = await runCoachStratBeforeAfterTests({ quiet: true });
+    ok165 = Boolean(summary165 && summary165.failed === 0 && summary165.passed >= 7);
+    detail165 = `passed=${summary165?.passed ?? 0}, failed=${summary165?.failed ?? -1}`;
+  } catch (err) {
+    ok165 = false;
+    detail165 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok165,
+    'Regression [165]: Action 4.4.3 — demo-extractor/tests/coach_strat_before_after_test.mjs (Before/After schema, solo_pro guard, SVG/PNG overlay, live preview toggle & RAM handoff, SW v162)',
+    detail165,
+    'Action 4.4.3 coach_strat_before_after_test.mjs PASSED'
+  );
+}
+
+// Regression [166]: Action 5.1.1 — strat.schema.v2 definition & v1 backward compatibility
+{
+  let ok166 = false;
+  let detail166 = '';
+  try {
+    const { runStratSchemaV2Tests } = await import('./strat_schema_v2_test.mjs');
+    const summary166 = runStratSchemaV2Tests({ quiet: true });
+    ok166 = Boolean(summary166 && summary166.failed === 0 && summary166.passed >= 5);
+    detail166 = `passed=${summary166?.passed ?? 0}, failed=${summary166?.failed ?? -1}`;
+  } catch (err) {
+    ok166 = false;
+    detail166 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok166,
+    'Regression [166]: Action 5.1.1 — demo-extractor/tests/strat_schema_v2_test.mjs (strat.schema.v2 5-layer contract, solo/club isolation, v1 compat & 24 negative checks)',
+    detail166,
+    'Action 5.1.1 strat_schema_v2_test.mjs PASSED'
+  );
+}
+
+// Regression [167]: Action 5.1.2 — Synchronized [0..1024] bounds & element caps across server & client
+{
+  let ok167 = false;
+  let detail167 = '';
+  try {
+    const { runStratBoundsParityTests } = await import('./strat_bounds_parity_test.mjs');
+    const summary167 = runStratBoundsParityTests({ quiet: true });
+    ok167 = Boolean(summary167 && summary167.failed === 0 && summary167.passed >= 5);
+    detail167 = `passed=${summary167?.passed ?? 0}, failed=${summary167?.failed ?? -1}`;
+  } catch (err) {
+    ok167 = false;
+    detail167 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok167,
+    'Regression [167]: Action 5.1.2 — demo-extractor/tests/strat_bounds_parity_test.mjs (bounds/cap parity across schema/registry/club/client, strict import rejection & SW v163)',
+    detail167,
+    'Action 5.1.2 strat_bounds_parity_test.mjs PASSED'
+  );
+}
+
+// Regression [168]: Action 5.1.3 — UI-independent Strat Board v2 state, v1->v2 converter, 5-layer toggles & Undo/Redo
+{
+  let ok168 = false;
+  let detail168 = '';
+  try {
+    const { runStratV2StateTests } = await import('./strat_v2_state_test.mjs');
+    const summary168 = runStratV2StateTests({ quiet: true });
+    ok168 = Boolean(summary168 && summary168.failed === 0 && summary168.passed >= 6);
+    detail168 = `passed=${summary168?.passed ?? 0}, failed=${summary168?.failed ?? -1}`;
+  } catch (err) {
+    ok168 = false;
+    detail168 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok168,
+    'Regression [168]: Action 5.1.3 — demo-extractor/tests/strat_v2_state_test.mjs (v1->v2 converter, 5-layer visibility toggles, Undo/Redo isolation & SW v164)',
+    detail168,
+    'Action 5.1.3 strat_v2_state_test.mjs PASSED'
+  );
+}
+
+// Regression [169]: Action 5.2.1 — Canvas Before/After/Overlay compare mode, B hotkey, layer sync & PNG export
+{
+  let ok169 = false;
+  let detail169 = '';
+  try {
+    const { runStratCompareModeTests } = await import('./strat_compare_mode_test.mjs');
+    const summary169 = runStratCompareModeTests({ quiet: true });
+    ok169 = Boolean(summary169 && summary169.failed === 0 && summary169.passed >= 4);
+    detail169 = `passed=${summary169?.passed ?? 0}, failed=${summary169?.failed ?? -1}`;
+  } catch (err) {
+    ok169 = false;
+    detail169 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok169,
+    'Regression [169]: Action 5.2.1 — demo-extractor/tests/strat_compare_mode_test.mjs (Before/After/Overlay canvas badge, B hotkey, toggle sync, auto-overlay draw & SW v165)',
+    detail169,
+    'Action 5.2.1 strat_compare_mode_test.mjs PASSED'
+  );
+}
+
+// Regression [170]: Action 5.2.2 — Sightline Cone (FOV / Hold Angle) tool, inspector sliders & Canvas 2D PNG render
+{
+  let ok170 = false;
+  let detail170 = '';
+  try {
+    const { runStratSightlineToolTests } = await import('./strat_sightline_tool_test.mjs');
+    const summary170 = runStratSightlineToolTests({ quiet: true });
+    ok170 = Boolean(summary170 && summary170.failed === 0 && summary170.passed >= 4);
+    detail170 = `passed=${summary170?.passed ?? 0}, failed=${summary170?.failed ?? -1}`;
+  } catch (err) {
+    ok170 = false;
+    detail170 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok170,
+    'Regression [170]: Action 5.2.2 — demo-extractor/tests/strat_sightline_tool_test.mjs (FOV cone placement, angle/fov/length/opacity controls, Undo/Redo, Canvas 2D PNG & SW v166)',
+    detail170,
+    'Action 5.2.2 strat_sightline_tool_test.mjs PASSED'
+  );
+}
+
+// Regression [171]: Action 5.2.3 — Utility Throw Vector (Origin -> Landing + blast radius) & Timing Phase badges (0s/+3s/+6s)
+{
+  let ok171 = false;
+  let detail171 = '';
+  try {
+    const { runStratUtilityTimingTests } = await import('./strat_utility_timing_test.mjs');
+    const summary171 = runStratUtilityTimingTests({ quiet: true });
+    ok171 = Boolean(summary171 && summary171.failed === 0 && summary171.passed >= 4);
+    detail171 = `passed=${summary171?.passed ?? 0}, failed=${summary171?.failed ?? -1}`;
+  } catch (err) {
+    ok171 = false;
+    detail171 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok171,
+    'Regression [171]: Action 5.2.3 — demo-extractor/tests/strat_utility_timing_test.mjs (utility_vector draw/edit, 0s/+3s/+6s badges, Canvas 2D PNG, XSS escaping & SW v167)',
+    detail171,
+    'Action 5.2.3 strat_utility_timing_test.mjs PASSED'
+  );
+}
+
+// Regression [172]: Action 5.3.1 — Pure buildStratSceneFromReplayMoment auto-seeder (Nuke multi-level, Anubis, schema v2, solo/club isolation)
+{
+  let ok172 = false;
+  let detail172 = '';
+  try {
+    const { runStratReplayAutoseedTests } = await import('./strat_replay_autoseed_test.mjs');
+    const summary172 = runStratReplayAutoseedTests({ quiet: true });
+    ok172 = Boolean(summary172 && summary172.failed === 0 && summary172.passed >= 6);
+    detail172 = `passed=${summary172?.passed ?? 0}, failed=${summary172?.failed ?? -1}`;
+  } catch (err) {
+    ok172 = false;
+    detail172 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok172,
+    'Regression [172]: Action 5.3.1 — demo-extractor/tests/strat_replay_autoseed_test.mjs (9-map radar parity, Nuke multi-level/Anubis auto-seed, v2 schema & SW v168)',
+    detail172,
+    'Action 5.3.1 strat_replay_autoseed_test.mjs PASSED'
+  );
+}
+
+// Regression [173]: Action 5.3.2 — Open on Strat Board handoff across replay critical moments, radar event panel & mistake cards
+{
+  let ok173 = false;
+  let detail173 = '';
+  try {
+    const { runStratOpenHandoffTests } = await import('./strat_open_handoff_test.mjs');
+    const summary173 = runStratOpenHandoffTests({ quiet: true });
+    ok173 = Boolean(summary173 && summary173.passed >= 5 && summary173.passed === summary173.total);
+    detail173 = `passed=${summary173?.passed ?? 0}, total=${summary173?.total ?? 0}`;
+  } catch (err) {
+    ok173 = false;
+    detail173 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok173,
+    'Regression [173]: Action 5.3.2 — demo-extractor/tests/strat_open_handoff_test.mjs (3 UI handoff surfaces, radar event draft, club isolation & SW v169)',
+    detail173,
+    'Action 5.3.2 strat_open_handoff_test.mjs PASSED'
   );
 }
 

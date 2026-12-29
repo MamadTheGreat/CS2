@@ -775,6 +775,25 @@ export function mountChatWidget(initialCtx = {}) {
       return;
     }
 
+    const stratViewBtn = target.closest('[data-coach-strat-view]');
+    if (stratViewBtn) {
+      const actId = String(stratViewBtn.getAttribute('data-coach-strat-act') || '').trim();
+      const viewMode = String(stratViewBtn.getAttribute('data-coach-strat-view') || '').trim().toLowerCase();
+      const rawMsgIdx = stratViewBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      if (actId && ['overlay', 'before', 'after'].includes(viewMode)) {
+        const found = findProposalActionById(getState().chat?.messages || [], actId, {
+          msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+          publicUser: isPublicUserSession(),
+          lobbyMember: isLobbyMemberSession(),
+        });
+        if (found) {
+          patchChatProposalActionState(found.msgIdx, found.action.id, { compareMode: viewMode });
+        }
+      }
+      return;
+    }
+
     const propBoardBtn = target.closest('[data-coach-proposal-open-board]');
     if (propBoardBtn) {
       const actId = String(propBoardBtn.getAttribute('data-coach-proposal-open-board') || '').trim();
@@ -793,6 +812,7 @@ export function mountChatWidget(initialCtx = {}) {
           publicUser,
           lobbyMember,
           closeChatPanel: true,
+          compareMode: found.uiState?.compareMode || '',
         });
       }
       return;

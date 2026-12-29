@@ -692,18 +692,22 @@ export function buildCoachActionTargetUrl(action) {
     const matchId = safeId(args.matchId);
     const roundNum = optNum(args.roundNumber, 1, 60);
     const startSec = optNum(args.startSec ?? 0, 0, 180);
+    const tickVal =
+      args.tick !== undefined && args.tick !== null && args.tick !== ''
+        ? optNum(args.tick, 0, 2000000)
+        : null;
+    const hasTick = tickVal !== null && Number.isInteger(tickVal);
     if (!matchId || roundNum === null || startSec === null) return '';
     const params = new URLSearchParams({
       tab: 'radar',
       replay: '1',
       round: String(Math.round(roundNum)),
-      sec: String(Math.round(startSec)),
     });
-    if (args.tick !== undefined && args.tick !== null && args.tick !== '') {
-      const tickVal = optNum(args.tick, 0, 2000000);
-      if (tickVal !== null && Number.isInteger(tickVal)) {
-        params.set('tick', String(Math.round(tickVal)));
-      }
+    if (!hasTick || startSec > 0) {
+      params.set('sec', String(Math.round(startSec)));
+    }
+    if (hasTick) {
+      params.set('tick', String(Math.round(tickVal)));
     }
     if (args.criticalMomentId) {
       const cmId = safeId(args.criticalMomentId);
@@ -1025,18 +1029,44 @@ export function renderCoachNavActionCardsHtml(
           { round: isFa ? fmtDigits(act.args.roundNumber) : String(act.args.roundNumber) },
           isFa ? `راند ${fmtDigits(act.args.roundNumber)}` : `Round ${act.args.roundNumber}`
         );
-        const timeStr = formatActionTimeSec(act.args.startSec, locale);
-        const secLbl = trChat(
-          locale,
-          'chat.actionSecLabel',
-          { time: timeStr },
-          isFa ? `زمان ${timeStr}` : `At ${timeStr}`
-        );
-        const focusLbl = act.args.focusPlayerId
-          ? `${trChat(locale, 'chat.actionFocusPlayer', null, isFa ? 'تمرکز روی بازیکن' : 'Focus player')}: ${cleanUntrustedText(act.args.focusPlayerId, 32)}`
+        const hasTick = act.args.tick !== undefined && act.args.tick !== null && Number.isInteger(Number(act.args.tick));
+        const showSec = !hasTick || Number(act.args.startSec || 0) > 0;
+        const timeStr = showSec ? formatActionTimeSec(act.args.startSec, locale) : '';
+        const secLbl = timeStr
+          ? trChat(
+              locale,
+              'chat.actionSecLabel',
+              { time: timeStr },
+              isFa ? `زمان ${timeStr}` : `At ${timeStr}`
+            )
+          : '';
+        const tickNumStr = hasTick
+          ? (isFa ? fmtDigits(Math.round(Number(act.args.tick))) : String(Math.round(Number(act.args.tick))))
+          : '';
+        const tickLbl = tickNumStr
+          ? trChat(
+              locale,
+              'chat.actionTickLabel',
+              { tick: tickNumStr },
+              isFa ? `تیک ${tickNumStr}` : `Tick ${tickNumStr}`
+            )
+          : '';
+        let focusDisplay = '';
+        if (act.args.focusPlayerId) {
+          const rawFocus = String(act.args.focusPlayerId).trim();
+          const strippedFocus = rawFocus.replace(/^steam:/i, '');
+          const matchSteam = String(m?.steamId || '').replace(/^steam:/i, '');
+          if (matchSteam && matchSteam === strippedFocus && m?.steamPlayerName) {
+            focusDisplay = cleanUntrustedText(m.steamPlayerName, 32);
+          } else {
+            focusDisplay = cleanUntrustedText(strippedFocus || rawFocus, 32);
+          }
+        }
+        const focusLbl = focusDisplay
+          ? `${trChat(locale, 'chat.actionFocusPlayer', null, isFa ? 'تمرکز روی بازیکن' : 'Focus player')}: ${focusDisplay}`
           : '';
         const btnLbl = trChat(locale, 'chat.actionReplayBtn', null, isFa ? 'باز کردن رادار ۲بعدی' : 'Open 2D Radar');
-        const metaParts = [matchLabel, roundLbl, secLbl, focusLbl].filter(Boolean);
+        const metaParts = [matchLabel, roundLbl, secLbl, tickLbl, focusLbl].filter(Boolean);
         const isDisabled = !validation.ok;
         const noticeHtml = isDisabled && validation.reason
           ? `<p class="coach-action-card__notice" role="status">${esc(validation.reason)}</p>`
@@ -1427,12 +1457,14 @@ export function normalizeCoachProposalAction(
       const srcRound = optNum(rawArgs.sourceContext.roundNumber, 1, 60);
       const srcTick = optNum(rawArgs.sourceContext.tick, 0, 2000000);
       const srcCallout = cleanUntrustedText(rawArgs.sourceContext.callout || '', 60);
-      if (srcMatchId || srcRound !== null || srcTick !== null || srcCallout) {
+      const srcCritId = rawArgs.sourceContext.criticalMomentId ? safeId(rawArgs.sourceContext.criticalMomentId) : '';
+      if (srcMatchId || srcRound !== null || srcTick !== null || srcCallout || srcCritId) {
         sourceContext = {
           ...(srcMatchId ? { matchId: srcMatchId } : {}),
           ...(srcRound !== null ? { roundNumber: Math.round(srcRound) } : {}),
           ...(srcTick !== null ? { tick: Math.round(srcTick) } : {}),
           ...(srcCallout ? { callout: srcCallout } : {}),
+          ...(srcCritId ? { criticalMomentId: srcCritId } : {}),
         };
       }
     }
@@ -1644,18 +1676,58 @@ export function renderCoachProposalCardsHtml(
       const actionType = act.actionType || resolveCanonicalCoachActionType(act.toolName);
 
       if (act.toolName === 'draw_strat_diagram') {
+        const hasBefore = Array.isArray(act.args.beforeElements) && act.args.beforeElements.length > 0;
+        const reqCompareMode = String(rawUi.compareMode || '').trim().toLowerCase();
+        const activeCompareMode = hasBefore
+          ? (['overlay', 'before', 'after'].includes(reqCompareMode) ? reqCompareMode : 'overlay')
+          : 'after';
         const boardDoc = convertCoachStratDiagramToBoardDoc(act.args, {
           idPrefix: act.id.slice(0, 12),
           docId: `strat_${act.id}`,
+          compareMode: activeCompareMode,
+          isCoachDraft: true,
         });
         const clipId = `cs2SbPrev_${String(act.id).replace(/[^a-zA-Z0-9_-]/g, '')}_${idx}`;
-        const svgPreview = renderStratBoardSvgMarkup(boardDoc, { clipId, preview: true });
+        const svgPreview = renderStratBoardSvgMarkup(boardDoc, {
+          clipId,
+          preview: true,
+          compareMode: activeCompareMode,
+        });
         const mapLabel = formatMapLabel(act.args.mapSlug);
         const sideCls = act.args.side === 'CT' ? 'is-ct' : 'is-t';
         const itemCount = boardDoc.items.length;
+        const beforeCount = Array.isArray(boardDoc.beforeItems) ? boardDoc.beforeItems.length : 0;
         const isClubTarget = !publicUser && lobbyMember && act.storageTarget === 'club_lobby';
 
-        const cardTitle = trChat(locale, 'chat.propStratTitle', null, isFa ? 'پیش‌نمایش زندهٔ تخته تاکتیک' : 'Live Strat Board Preview');
+        const srcParts = [];
+        if (boardDoc.sourceContext?.roundNumber != null) {
+          srcParts.push(
+            trChat(
+              locale,
+              'chat.actionRoundLabel',
+              { round: isFa ? fmtDigits(boardDoc.sourceContext.roundNumber) : String(boardDoc.sourceContext.roundNumber) },
+              isFa ? `راند ${fmtDigits(boardDoc.sourceContext.roundNumber)}` : `Round ${boardDoc.sourceContext.roundNumber}`
+            )
+          );
+        }
+        if (boardDoc.sourceContext?.tick != null) {
+          srcParts.push(
+            trChat(
+              locale,
+              'chat.actionTickLabel',
+              { tick: isFa ? fmtDigits(boardDoc.sourceContext.tick) : String(boardDoc.sourceContext.tick) },
+              isFa ? `تیک ${fmtDigits(boardDoc.sourceContext.tick)}` : `Tick ${boardDoc.sourceContext.tick}`
+            )
+          );
+        }
+        if (boardDoc.sourceContext?.callout) {
+          srcParts.push(boardDoc.sourceContext.callout);
+        }
+        const sourceMetaText = srcParts.join(' · ');
+
+        const cardTitle = hasBefore
+          ? trChat(locale, 'chat.propStratCompareTitle', null, isFa ? 'پیش‌نمایش اصلاح تاکتیک (قبل / بعد)' : 'Live Before / After Strat Preview')
+          : trChat(locale, 'chat.propStratTitle', null, isFa ? 'پیش‌نمایش زندهٔ تخته تاکتیک' : 'Live Strat Board Preview');
         const statusBadge = isSaved
           ? trChat(locale, 'chat.propSavedBadge', null, isFa ? 'ذخیره شد' : 'Saved')
           : isDismissed
@@ -1671,15 +1743,43 @@ export function renderCoachProposalCardsHtml(
             ? trChat(locale, 'chat.propSavingBtn', null, isFa ? 'در حال ذخیره...' : 'Saving...')
             : trChat(locale, 'chat.propStratSaveBtn', null, isFa ? 'ذخیره در استراتژی‌ها' : 'Save to Strategies');
         const openBoardLbl = trChat(locale, 'chat.propStratOpenBoardBtn', null, isFa ? 'باز کردن روی تخته و ویرایش' : 'Open on Strat Board');
-        const countLbl = trChat(
-          locale,
-          'chat.propStratElementsCount',
-          { count: isFa ? fmtDigits(itemCount) : String(itemCount) },
-          isFa ? `${fmtDigits(itemCount)} المان` : `${itemCount} elements`
-        );
+        const countLbl = hasBefore
+          ? trChat(
+              locale,
+              'chat.propStratBeforeAfterCount',
+              {
+                before: isFa ? fmtDigits(beforeCount) : String(beforeCount),
+                after: isFa ? fmtDigits(itemCount) : String(itemCount),
+              },
+              isFa ? `قبل: ${fmtDigits(beforeCount)} · بعد: ${fmtDigits(itemCount)}` : `Before: ${beforeCount} · After: ${itemCount}`
+            )
+          : trChat(
+              locale,
+              'chat.propStratElementsCount',
+              { count: isFa ? fmtDigits(itemCount) : String(itemCount) },
+              isFa ? `${fmtDigits(itemCount)} المان` : `${itemCount} elements`
+            );
+
+        const compareControlsHtml = hasBefore
+          ? `
+            <div class="coach-strat-compare" role="group" aria-label="${esc(trChat(locale, 'stratBoard.compareAria', null, isFa ? 'حالت نمایش قبل و بعد' : 'Before and After compare view'))}">
+              <button type="button" class="coach-strat-compare__btn${activeCompareMode === 'overlay' ? ' is-active' : ''}" data-coach-strat-view="overlay" data-coach-strat-act="${safeActId}"${msgIdxAttr} aria-pressed="${activeCompareMode === 'overlay' ? 'true' : 'false'}">${esc(trChat(locale, 'stratBoard.compareOverlay', null, isFa ? 'مقایسه هم‌زمان' : 'Overlay'))}</button>
+              <button type="button" class="coach-strat-compare__btn is-before${activeCompareMode === 'before' ? ' is-active' : ''}" data-coach-strat-view="before" data-coach-strat-act="${safeActId}"${msgIdxAttr} aria-pressed="${activeCompareMode === 'before' ? 'true' : 'false'}">${esc(trChat(locale, 'chat.propStratViewBefore', null, isFa ? 'قبل (واقعی)' : 'Before'))}</button>
+              <button type="button" class="coach-strat-compare__btn is-after${activeCompareMode === 'after' ? ' is-active' : ''}" data-coach-strat-view="after" data-coach-strat-act="${safeActId}"${msgIdxAttr} aria-pressed="${activeCompareMode === 'after' ? 'true' : 'false'}">${esc(trChat(locale, 'chat.propStratViewAfter', null, isFa ? 'بعد (اصلاحی)' : 'After'))}</button>
+            </div>`
+          : '';
+
+        const compareLegendHtml = hasBefore
+          ? `
+            <p class="coach-strat-legend num">
+              <span class="sb-legend-item is-before"><i aria-hidden="true"></i>${esc(trChat(locale, 'chat.propStratLegendBefore', null, isFa ? 'خط‌چین صورتی: وضعیت واقعی دمو' : 'Dashed rose: Actual demo setup'))}</span>
+              <span aria-hidden="true">·</span>
+              <span class="sb-legend-item is-after"><i aria-hidden="true"></i>${esc(trChat(locale, 'chat.propStratLegendAfter', null, isFa ? 'خط پر: پیشنهاد اصلاحی مربی' : 'Solid line: Coach suggestion'))}</span>
+            </p>`
+          : '';
 
         return `
-          <article class="coach-action-card coach-action-card--proposal coach-action-card--strat${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="draw_strat_diagram" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
+          <article class="coach-action-card coach-action-card--proposal coach-action-card--strat${hasBefore ? ' has-before-after' : ''}${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="draw_strat_diagram" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
             <div class="coach-action-card__head">
               <div class="coach-proposal-top">
                 <strong class="coach-action-card__title">${esc(cardTitle)}</strong>
@@ -1692,11 +1792,14 @@ export function renderCoachProposalCardsHtml(
                 <span>${esc(act.args.title)}</span>
                 <span aria-hidden="true">·</span>
                 <span>${esc(countLbl)}</span>
+                ${sourceMetaText ? `<span aria-hidden="true">·</span><span class="dir-ltr">${esc(sourceMetaText)}</span>` : ''}
               </p>
             </div>
-            <div class="coach-strat-preview" data-coach-strat-preview="${safeActId}">
+            ${compareControlsHtml}
+            <div class="coach-strat-preview" data-coach-strat-preview="${safeActId}" data-coach-strat-mode="${esc(activeCompareMode)}">
               ${svgPreview}
             </div>
+            ${compareLegendHtml}
             ${act.args.notes ? `<p class="coach-proposal-notes">${esc(act.args.notes)}</p>` : ''}
             <p class="coach-proposal-target">${esc(saveTargetNote)}</p>
             ${errMsg ? `<p class="coach-proposal-err" role="alert">${esc(errMsg)}</p>` : ''}
@@ -1896,7 +1999,7 @@ export function patchChatProposalActionState(msgIdx, actionId, patch = {}) {
 
 export function openCoachStratDiagramOnBoard(
   action,
-  { router = null, publicUser = isPublicUserSession(), lobbyMember = isLobbyMemberSession(), closeChatPanel = false, locale = getLocale() } = {}
+  { router = null, publicUser = isPublicUserSession(), lobbyMember = isLobbyMemberSession(), closeChatPanel = false, compareMode = '', locale = getLocale() } = {}
 ) {
   const isPub = Boolean(publicUser);
   const isClubMem = !isPub && Boolean(lobbyMember);
@@ -1914,9 +2017,12 @@ export function openCoachStratDiagramOnBoard(
     return false;
   }
   const norm = validation.normalized;
+  const reqMode = String(compareMode || action?.__uiState?.compareMode || '').trim().toLowerCase();
   const boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
     idPrefix: norm.id.slice(0, 12),
     docId: `strat_${norm.id}`,
+    compareMode: reqMode,
+    isCoachDraft: true,
   });
   const isClub = !isPub && isClubMem && norm.storageTarget === 'club_lobby';
   setPendingStratBoardDraft(boardDoc, { target: isClub ? 'club_lobby' : 'personal' });

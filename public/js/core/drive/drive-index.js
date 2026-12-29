@@ -949,11 +949,34 @@ export async function deleteDriveLineup(lineupId, opts = {}) {
 }
 
 const VALID_STRAT_TOKENS = new Set(['T1', 'T2', 'T3', 'T4', 'T5', 'CT1', 'CT2', 'CT3', 'CT4', 'CT5']);
+const STRAT_CANVAS_MIN = 0;
+const STRAT_CANVAS_MAX = 1024;
+const STRAT_MAX_BYTES = 150 * 1024;
+const FORBIDDEN_DRIVE_STRAT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasForbiddenStratPrototypeKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((it) => hasForbiddenStratPrototypeKey(it, seen));
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_DRIVE_STRAT_KEYS.has(key)) return true;
+    if (hasForbiddenStratPrototypeKey(value[key], seen)) return true;
+  }
+  return false;
+}
+
+function measureUtf8Bytes(text) {
+  if (typeof TextEncoder === 'function') return new TextEncoder().encode(text).length;
+  return String(text || '').length;
+}
 
 function clampStratCoord(val, fallback = 512) {
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
-  return Math.max(8, Math.min(1016, Math.round(n * 10) / 10));
+  return Math.max(Math.max(8, STRAT_CANVAS_MIN), Math.min(Math.min(1016, STRAT_CANVAS_MAX), Math.round(n * 10) / 10));
 }
 
 function sanitizePersonalStratItem(raw, idx = 0) {
@@ -1045,6 +1068,26 @@ export async function saveDriveStrats(stratsList, { interactiveAuth = false } = 
   requireActivePlayerSession();
   if (!getDriveAccessToken()) {
     await resolveDriveToken({ interactive: Boolean(interactiveAuth) });
+  }
+  for (const rawStrat of Array.isArray(stratsList) ? stratsList : []) {
+    if (hasForbiddenStratPrototypeKey(rawStrat)) {
+      const err = new Error(
+        getLocale() === 'fa'
+          ? 'دادهٔ استراتژی شامل کلید غیرمجاز است.'
+          : 'Strategy payload contains forbidden keys.'
+      );
+      err.code = 'INVALID_STRAT_PAYLOAD';
+      throw err;
+    }
+    if (measureUtf8Bytes(JSON.stringify(rawStrat || {})) > STRAT_MAX_BYTES) {
+      const err = new Error(
+        getLocale() === 'fa'
+          ? 'حجم یکی از استراتژی‌ها از حد مجاز (۱۵۰ کیلوبایت) بیشتر است.'
+          : 'A strategy payload exceeds the 150 KB size limit.'
+      );
+      err.code = 'STRAT_PAYLOAD_TOO_LARGE';
+      throw err;
+    }
   }
   const items = normalizePersonalStratsList(stratsList);
   const payload = {

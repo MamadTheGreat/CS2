@@ -371,7 +371,7 @@ export function runReplayCriticalPauseCardTests({ quiet = false } = {}) {
       && radarSrc.includes('dismissedPauseMomentId')
       && matchesSrc.includes('convertCoachStratDiagramToBoardDoc')
       && matchesSrc.includes('setPendingStratBoardDraft')
-      && (matchesSrc.match(/onOpenStratBoard:\s*\(stratDraft\)/g) || []).length >= 2
+      && (matchesSrc.match(/onOpenStratBoard:\s*\(stratDraft\b/g) || []).length >= 2
       && matchesSrc.includes('isClubMatch && !isPublicUserSession() && isLobbyMemberSession()')
       && matchesSrc.includes('/lobby/strats')
       && matchesSrc.includes('/lineups?tab=board&map='),

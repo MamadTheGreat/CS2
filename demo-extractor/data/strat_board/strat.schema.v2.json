@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://matchmind-cs2.local/schemas/strat-board-2.0.0.json",
+  "title": "MatchMind CS2 Tactical Strat Board Schema (v2 + backward-compatible v1)",
+  "description": "Versioned tactical strategy document schema supporting solo (CS2 Data/strats.json) and 5v5 club (/api/lobby/strats) scopes, optional replay source_context, separated layers (actual, suggested, utility, sightlines, timing), and full backward compatibility with v1 documents.",
+  "oneOf": [
+    { "$ref": "#/$defs/stratDocumentV2" },
+    { "$ref": "#/$defs/stratDocumentV1Board" },
+    { "$ref": "#/$defs/stratDocumentV1Personal" },
+    { "$ref": "#/$defs/stratDocumentV1Club" }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$"
+    },
+    "itemId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "isoDate": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "mapSlug": {
+      "type": "string",
+      "enum": [
+        "mirage",
+        "inferno",
+        "dust2",
+        "nuke",
+        "ancient",
+        "anubis",
+        "overpass",
+        "train",
+        "vertigo"
+      ]
+    },
+    "mapKey": {
+      "type": "string",
+      "enum": [
+        "de_mirage",
+        "de_inferno",
+        "de_dust2",
+        "de_nuke",
+        "de_ancient",
+        "de_anubis",
+        "de_overpass",
+        "de_train",
+        "de_vertigo"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["solo", "club"]
+    },
+    "side": {
+      "type": "string",
+      "enum": ["T", "CT"]
+    },
+    "level": {
+      "type": "string",
+      "enum": ["upper", "lower"]
+    },
+    "compareMode": {
+      "type": "string",
+      "enum": ["overlay", "before", "after"]
+    },
+    "timingPhase": {
+      "type": "string",
+      "enum": ["phase_1", "phase_2", "phase_3"]
+    },
+    "clubRole": {
+      "type": "string",
+      "enum": ["entry", "support", "awp", "igl", "lurk"]
+    },
+    "tokenLabel": {
+      "type": "string",
+      "enum": ["T1", "T2", "T3", "T4", "T5", "CT1", "CT2", "CT3", "CT4", "CT5"]
+    },
+    "mistakeCode": {
+      "type": "string",
+      "enum": [
+        "CAUGHT_WITH_UTILITY",
+        "FATAL_TEAM_FLASH",
+        "UNTRADED_EARLY_DEATH",
+        "WASTED_UTILITY_CLUSTER",
+        "TEAM_DAMAGE_EXCESS",
+        "EXPOSED_BOMB_PLANT",
+        "LATE_RETAKE_NO_TIME",
+        "REPEATED_ZONE_DEATH"
+      ]
+    },
+    "sourcePage": {
+      "type": "string",
+      "enum": ["replay_2d", "coach", "matches", "dashboard", "radar_overview"]
+    },
+    "radarPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 }
+      }
+    },
+    "sourceContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source_page": { "$ref": "#/$defs/sourcePage" },
+        "matchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_.:@-]{1,128}$"
+        },
+        "roundNumber": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "tick": { "type": "integer", "minimum": 0, "maximum": 2000000 },
+        "sec": { "type": "number", "minimum": 0, "maximum": 180 },
+        "mistakeCode": { "$ref": "#/$defs/mistakeCode" },
+        "criticalMomentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9_.:-]{1,96}$"
+        },
+        "focusPlayerId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callout": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "teamSide": { "$ref": "#/$defs/side" }
+      }
+    },
+    "arrowItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "points", "color", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "arrow" },
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 180,
+          "items": { "$ref": "#/$defs/radarPoint" }
+        },
+        "color": { "$ref": "#/$defs/hexColor" },
+        "level": { "$ref": "#/$defs/level" },
+        "phase": { "$ref": "#/$defs/timingPhase" },
+        "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
+        "role": { "$ref": "#/$defs/clubRole" },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "utilityStampItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "x", "y", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "enum": ["smoke", "flash", "molotov", "he"] },
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "$ref": "#/$defs/level" },
+        "radius": { "type": "number", "minimum": 6, "maximum": 120 },
+        "phase": { "$ref": "#/$defs/timingPhase" },
+        "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "tokenItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label", "side", "x", "y", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "token" },
+        "label": { "$ref": "#/$defs/tokenLabel" },
+        "side": { "$ref": "#/$defs/side" },
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "$ref": "#/$defs/level" },
+        "role": { "$ref": "#/$defs/clubRole" },
+        "yaw_deg": { "type": "number", "minimum": -360, "maximum": 360 },
+        "player_label": { "type": "string", "maxLength": 24 },
+        "is_bomb_carrier": { "type": "boolean" }
+      }
+    },
+    "textItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text", "color", "x", "y", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "text" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "color": { "$ref": "#/$defs/hexColor" },
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "$ref": "#/$defs/level" }
+      }
+    },
+    "bombItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "x", "y", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "bomb" },
+        "x": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1024 },
+        "level": { "$ref": "#/$defs/level" },
+        "state": { "type": "string", "enum": ["dropped", "planted", "carried"] }
+      }
+    },
+    "v1Element": {
+      "oneOf": [
+        { "$ref": "#/$defs/arrowItem" },
+        { "$ref": "#/$defs/utilityStampItem" },
+        { "$ref": "#/$defs/tokenItem" },
+        { "$ref": "#/$defs/textItem" }
+      ]
+    },
+    "baseElement": {
+      "oneOf": [
+        { "$ref": "#/$defs/arrowItem" },
+        { "$ref": "#/$defs/utilityStampItem" },
+        { "$ref": "#/$defs/tokenItem" },
+        { "$ref": "#/$defs/textItem" },
+        { "$ref": "#/$defs/bombItem" }
+      ]
+    },
+    "utilityVectorItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "grenade", "origin", "landing", "radius", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "utility_vector" },
+        "grenade": { "type": "string", "enum": ["smoke", "flash", "molotov", "he", "decoy"] },
+        "origin": { "$ref": "#/$defs/radarPoint" },
+        "landing": { "$ref": "#/$defs/radarPoint" },
+        "radius": { "type": "number", "minimum": 6, "maximum": 120 },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "$ref": "#/$defs/side" },
+        "phase": { "$ref": "#/$defs/timingPhase" },
+        "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
+        "throw_style": { "type": "string", "enum": ["stand", "jumpthrow", "runthrow", "crouch", "popflash"] },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "sightlineConeItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "position", "angle_deg", "fov_deg", "length_px", "opacity", "level"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "sightline_cone" },
+        "position": { "$ref": "#/$defs/radarPoint" },
+        "angle_deg": { "type": "number", "minimum": -360, "maximum": 360 },
+        "fov_deg": { "type": "number", "minimum": 5, "maximum": 140 },
+        "length_px": { "type": "number", "minimum": 20, "maximum": 420 },
+        "opacity": { "type": "number", "minimum": 0.05, "maximum": 0.9 },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "$ref": "#/$defs/side" },
+        "color": { "$ref": "#/$defs/hexColor" },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "timingMarkerItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "phase", "offset_sec", "position", "level", "label"],
+      "properties": {
+        "id": { "$ref": "#/$defs/itemId" },
+        "kind": { "type": "string", "const": "timing_marker" },
+        "phase": { "$ref": "#/$defs/timingPhase" },
+        "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
+        "position": { "$ref": "#/$defs/radarPoint" },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "$ref": "#/$defs/side" },
+        "target_item_id": { "$ref": "#/$defs/itemId" },
+        "role": { "$ref": "#/$defs/clubRole" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "layersV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actual", "suggested", "utility", "sightlines", "timing"],
+      "properties": {
+        "actual": {
+          "type": "array",
+          "maxItems": 120,
+          "items": { "$ref": "#/$defs/baseElement" }
+        },
+        "suggested": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/baseElement" }
+        },
+        "utility": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/utilityVectorItem" }
+        },
+        "sightlines": {
+          "type": "array",
+          "maxItems": 48,
+          "items": { "$ref": "#/$defs/sightlineConeItem" }
+        },
+        "timing": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/timingMarkerItem" }
+        }
+      }
+    },
+    "layerVisibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actual", "suggested", "utility", "sightlines", "timing"],
+      "properties": {
+        "actual": { "type": "boolean" },
+        "suggested": { "type": "boolean" },
+        "utility": { "type": "boolean" },
+        "sightlines": { "type": "boolean" },
+        "timing": { "type": "boolean" }
+      }
+    },
+    "clubAuthor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "playerId": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 60 }
+      }
+    },
+    "stratDocumentV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "scope",
+        "title",
+        "slug",
+        "map",
+        "level",
+        "side",
+        "layers",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "2.0.0" },
+        "id": { "$ref": "#/$defs/id" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "title": { "type": "string", "maxLength": 100 },
+        "slug": { "$ref": "#/$defs/mapSlug" },
+        "map": { "$ref": "#/$defs/mapKey" },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "$ref": "#/$defs/side" },
+        "source_context": {
+          "oneOf": [
+            { "$ref": "#/$defs/sourceContext" },
+            { "type": "null" }
+          ]
+        },
+        "compare_mode": { "$ref": "#/$defs/compareMode" },
+        "is_coach_draft": { "type": "boolean" },
+        "layers": { "$ref": "#/$defs/layersV2" },
+        "layer_visibility": { "$ref": "#/$defs/layerVisibility" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "author": { "$ref": "#/$defs/clubAuthor" },
+        "linked_todo_id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "minLength": 1, "maxLength": 32 }
+        },
+        "createdAt": { "$ref": "#/$defs/isoDate" },
+        "updatedAt": { "$ref": "#/$defs/isoDate" }
+      }
+    },
+    "stratDocumentV1Board": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "id", "title", "slug", "map", "level", "side", "items", "notes", "updatedAt"],
+      "properties": {
+        "schemaVersion": { "type": "integer", "const": 1 },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "maxLength": 100 },
+        "slug": { "$ref": "#/$defs/mapSlug" },
+        "map": { "$ref": "#/$defs/mapKey" },
+        "level": { "$ref": "#/$defs/level" },
+        "side": { "$ref": "#/$defs/side" },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/v1Element" }
+        },
+        "beforeItems": {
+          "type": "array",
+          "maxItems": 120,
+          "items": { "$ref": "#/$defs/v1Element" }
+        },
+        "compareMode": { "$ref": "#/$defs/compareMode" },
+        "sourceContext": { "$ref": "#/$defs/sourceContext" },
+        "isCoachDraft": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "$ref": "#/$defs/isoDate" }
+      }
+    },
+    "stratDocumentV1Personal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "source", "slug", "map", "side", "level", "title", "items", "notes", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "version": { "type": "integer", "const": 1 },
+        "source": { "type": "string", "const": "personal" },
+        "slug": { "$ref": "#/$defs/mapSlug" },
+        "map": { "$ref": "#/$defs/mapKey" },
+        "side": { "$ref": "#/$defs/side" },
+        "level": { "$ref": "#/$defs/level" },
+        "title": { "type": "string", "maxLength": 100 },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/v1Element" }
+        },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "$ref": "#/$defs/isoDate" },
+        "updatedAt": { "$ref": "#/$defs/isoDate" }
+      }
+    },
+    "stratDocumentV1Club": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "source",
+        "slug",
+        "map",
+        "side",
+        "level",
+        "title",
+        "items",
+        "notes",
+        "authorPlayerId",
+        "authorName",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "version": { "type": "integer", "const": 1 },
+        "source": { "type": "string", "const": "club" },
+        "slug": { "$ref": "#/$defs/mapSlug" },
+        "map": { "$ref": "#/$defs/mapKey" },
+        "side": { "$ref": "#/$defs/side" },
+        "level": { "$ref": "#/$defs/level" },
+        "title": { "type": "string", "maxLength": 100 },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/v1Element" }
+        },
+        "notes": { "type": "string", "maxLength": 600 },
+        "authorPlayerId": { "type": "string", "maxLength": 80 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "$ref": "#/$defs/isoDate" },
+        "updatedAt": { "$ref": "#/$defs/isoDate" }
+      }
+    }
+  }
+}

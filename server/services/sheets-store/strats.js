@@ -5,9 +5,71 @@ import { createError } from '../../middleware/security-headers.js';
 import { tServer } from '../../locales/registry.js';
 import { clean, safeJson, uid } from './constants.js';
 
+export const CLUB_STRAT_CANVAS_MIN = 0;
+export const CLUB_STRAT_CANVAS_MAX = 1024;
 export const CLUB_STRAT_MAX_BYTES = 150 * 1024;
 export const CLUB_STRAT_MAX_ITEMS = 200;
+export const CLUB_STRAT_MAX_ARROW_POINTS = 180;
 export const CLUB_STRAT_MAX_RECORDS = 200;
+
+const FORBIDDEN_STRAT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasForbiddenStratKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => hasForbiddenStratKey(item, seen));
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_STRAT_KEYS.has(key)) return true;
+    if (hasForbiddenStratKey(value[key], seen)) return true;
+  }
+  return false;
+}
+
+function isValidCanvasCoord(val) {
+  return typeof val === 'number' && Number.isFinite(val) && val >= CLUB_STRAT_CANVAS_MIN && val <= CLUB_STRAT_CANVAS_MAX;
+}
+
+function assertValidClubStratInput(input, locale) {
+  if (hasForbiddenStratKey(input)) {
+    throw createError(tServer(locale, 'stratInvalidPayload'), 400);
+  }
+  const rawItems = input.items;
+  if (rawItems !== undefined && !Array.isArray(rawItems)) {
+    throw createError(tServer(locale, 'stratInvalidPayload'), 400);
+  }
+  if (Array.isArray(rawItems)) {
+    if (rawItems.length > CLUB_STRAT_MAX_ITEMS) {
+      throw createError(tServer(locale, 'stratTooManyItems'), 400);
+    }
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const it = rawItems[i];
+      if (!it || typeof it !== 'object' || Array.isArray(it)) {
+        throw createError(tServer(locale, 'stratInvalidPayload'), 400);
+      }
+      const kind = String(it.kind || it.type || '').trim().toLowerCase();
+      if (kind === 'arrow') {
+        const pts = Array.isArray(it.points) ? it.points : [];
+        if (pts.length > CLUB_STRAT_MAX_ARROW_POINTS) {
+          throw createError(tServer(locale, 'stratTooManyItems'), 400);
+        }
+        for (const pt of pts) {
+          const px = Array.isArray(pt) ? pt[0] : pt?.x;
+          const py = Array.isArray(pt) ? pt[1] : pt?.y;
+          if (!isValidCanvasCoord(px) || !isValidCanvasCoord(py)) {
+            throw createError(tServer(locale, 'stratInvalidBounds'), 400);
+          }
+        }
+      } else if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he' || kind === 'token' || kind === 'text') {
+        if (!isValidCanvasCoord(it.x) || !isValidCanvasCoord(it.y)) {
+          throw createError(tServer(locale, 'stratInvalidBounds'), 400);
+        }
+      }
+    }
+  }
+}
 
 export const CLUB_STRAT_VALID_MAPS = new Set([
   'mirage',
@@ -96,6 +158,7 @@ export function normalizeClubStratPayload(input, authorMeta = {}, { existingReco
   if (rawBytes > CLUB_STRAT_MAX_BYTES) {
     throw createError(tServer(locale, 'stratPayloadTooLarge'), 400);
   }
+  assertValidClubStratInput(input, locale);
 
   const now = new Date().toISOString();
   const rawId = clean(input.id, 80).replace(/[^a-zA-Z0-9_-]/g, '');

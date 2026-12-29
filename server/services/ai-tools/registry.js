@@ -18,9 +18,30 @@ export const MIN_ROUND_NUMBER = 1;
 export const MAX_ROUND_NUMBER = 60;
 export const MIN_START_SEC = 0;
 export const MAX_START_SEC = 180;
+export const MIN_TICK = 0;
+export const MAX_TICK = 2000000;
 export const MAX_STRAT_ELEMENTS = 18;
 export const MAX_PRACTICE_TODO_ITEMS = 5;
 export const MAX_COMPARE_FOCUS_METRICS = 8;
+
+export const STRAT_DOCUMENT_LIMITS = Object.freeze({
+  canvasMin: STRAT_CANVAS_MIN,
+  canvasMax: STRAT_CANVAS_MAX,
+  maxBytes: 150 * 1024,
+  maxTotalElements: 320,
+  maxActualItems: 120,
+  maxSuggestedItems: 200,
+  maxUtilityVectors: 64,
+  maxSightlines: 48,
+  maxTimingMarkers: 64,
+  maxArrowPoints: 180,
+  maxAiElements: MAX_STRAT_ELEMENTS,
+  maxTags: 10,
+  maxTitleLen: 100,
+  maxNotesLen: 600,
+  maxTextLen: 48,
+  maxLabelLen: 40,
+});
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SAFE_MATCH_ID_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
@@ -252,7 +273,14 @@ function validateMapSlug(raw, { required = true, field = 'mapSlug' } = {}) {
   return { ok: true, value: slug };
 }
 
-const OPEN_RADAR_KEYS = new Set(['matchId', 'roundNumber', 'startSec', 'focusPlayerId']);
+const OPEN_RADAR_KEYS = new Set([
+  'matchId',
+  'roundNumber',
+  'startSec',
+  'tick',
+  'criticalMomentId',
+  'focusPlayerId',
+]);
 function validateOpenRadarReplayArgs(rawArgs) {
   const objCheck = inspectStrictPlainObject(rawArgs, OPEN_RADAR_KEYS, 'open_radar_replay.arguments');
   if (!objCheck.ok) return objCheck;
@@ -268,16 +296,50 @@ function validateOpenRadarReplayArgs(rawArgs) {
   });
   if (!roundRes.ok) return roundRes;
 
-  const secRes = parseFiniteStrictNumber(rawArgs.startSec, {
-    min: MIN_START_SEC,
-    max: MAX_START_SEC,
-    integer: false,
-    field: 'startSec',
-  });
-  if (!secRes.ok) return secRes;
+  let tickVal = null;
+  if (rawArgs.tick !== undefined && rawArgs.tick !== null && rawArgs.tick !== '') {
+    const tickRes = parseFiniteStrictNumber(rawArgs.tick, {
+      min: MIN_TICK,
+      max: MAX_TICK,
+      integer: true,
+      field: 'tick',
+    });
+    if (!tickRes.ok) return tickRes;
+    tickVal = tickRes.value;
+  }
+
+  const hasStartSec = rawArgs.startSec !== undefined && rawArgs.startSec !== null && rawArgs.startSec !== '';
+  let startSecVal = 0;
+  if (hasStartSec || tickVal === null) {
+    const secRes = parseFiniteStrictNumber(rawArgs.startSec, {
+      min: MIN_START_SEC,
+      max: MAX_START_SEC,
+      integer: false,
+      field: 'startSec',
+    });
+    if (!secRes.ok) return secRes;
+    startSecVal = Math.round(secRes.value * 10) / 10;
+  }
+
+  let criticalMomentId = null;
+  if (rawArgs.criticalMomentId !== undefined && rawArgs.criticalMomentId !== null && rawArgs.criticalMomentId !== '') {
+    const cmRes = sanitizeUntrustedText(rawArgs.criticalMomentId, {
+      minLen: 1,
+      maxLen: 128,
+      field: 'criticalMomentId',
+      required: false,
+    });
+    if (!cmRes.ok) return cmRes;
+    if (cmRes.value && !SAFE_MATCH_ID_RE.test(cmRes.value)) {
+      return failValidation('INVALID_CRITICAL_MOMENT_ID', '"criticalMomentId" contains unsupported characters', {
+        field: 'criticalMomentId',
+      });
+    }
+    criticalMomentId = cmRes.value || null;
+  }
 
   let focusPlayerId = null;
-  if (rawArgs.focusPlayerId !== undefined && rawArgs.focusPlayerId !== null) {
+  if (rawArgs.focusPlayerId !== undefined && rawArgs.focusPlayerId !== null && rawArgs.focusPlayerId !== '') {
     const fpRes = sanitizeUntrustedText(rawArgs.focusPlayerId, {
       minLen: 1,
       maxLen: 80,
@@ -293,7 +355,9 @@ function validateOpenRadarReplayArgs(rawArgs) {
     value: {
       matchId: matchIdRes.value,
       roundNumber: roundRes.value,
-      startSec: Math.round(secRes.value * 10) / 10,
+      startSec: startSecVal,
+      ...(tickVal !== null ? { tick: tickVal } : {}),
+      ...(criticalMomentId ? { criticalMomentId } : {}),
       ...(focusPlayerId ? { focusPlayerId } : {}),
     },
   };
@@ -336,8 +400,166 @@ function validateHighlightMistakeEvidenceArgs(rawArgs) {
   };
 }
 
-const DRAW_STRAT_KEYS = new Set(['mapSlug', 'side', 'title', 'notes', 'elements']);
+const DRAW_STRAT_KEYS = new Set(['mapSlug', 'side', 'title', 'notes', 'elements', 'beforeElements', 'sourceContext']);
 const DRAW_STRAT_ELEMENT_KEYS = new Set(['type', 'x', 'y', 'x2', 'y2', 'label']);
+const DRAW_STRAT_SOURCE_CONTEXT_KEYS = new Set(['matchId', 'roundNumber', 'tick', 'callout', 'criticalMomentId']);
+
+function validateStratElementList(rawList, fieldName, { min = 1, max = MAX_STRAT_ELEMENTS } = {}) {
+  if (!Array.isArray(rawList)) {
+    return failValidation('INVALID_ELEMENTS', `"${fieldName}" must be an array`, { field: fieldName });
+  }
+  if (rawList.length < min || rawList.length > max) {
+    return failValidation(
+      'INVALID_ELEMENTS_COUNT',
+      `"${fieldName}" must contain ${min} to ${max} items`,
+      { field: fieldName, count: rawList.length, max }
+    );
+  }
+
+  const cleanElements = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const el = rawList[i];
+    const elCheck = inspectStrictPlainObject(el, DRAW_STRAT_ELEMENT_KEYS, `${fieldName}[${i}]`);
+    if (!elCheck.ok) return elCheck;
+
+    if (typeof el.type !== 'string') {
+      return failValidation('INVALID_ELEMENT_TYPE', `${fieldName}[${i}].type must be a string`, { field: fieldName, index: i });
+    }
+    const type = el.type.trim().toLowerCase();
+    if (!ALLOWED_STRAT_ELEMENT_TYPES_SET.has(type)) {
+      return failValidation('INVALID_ELEMENT_TYPE', `${fieldName}[${i}].type "${type}" is not allowed`, {
+        field: fieldName,
+        index: i,
+        type,
+      });
+    }
+
+    const xRes = parseFiniteStrictNumber(el.x, {
+      min: STRAT_CANVAS_MIN,
+      max: STRAT_CANVAS_MAX,
+      integer: false,
+      field: `${fieldName}[${i}].x`,
+    });
+    if (!xRes.ok) return failValidation('INVALID_COORDINATE', xRes.reason, xRes.details);
+
+    const yRes = parseFiniteStrictNumber(el.y, {
+      min: STRAT_CANVAS_MIN,
+      max: STRAT_CANVAS_MAX,
+      integer: false,
+      field: `${fieldName}[${i}].y`,
+    });
+    if (!yRes.ok) return failValidation('INVALID_COORDINATE', yRes.reason, yRes.details);
+
+    let x2Val;
+    let y2Val;
+    const requiresEndpoint = type === 'arrow';
+    if (el.x2 !== undefined && el.x2 !== null) {
+      const x2Res = parseFiniteStrictNumber(el.x2, {
+        min: STRAT_CANVAS_MIN,
+        max: STRAT_CANVAS_MAX,
+        integer: false,
+        field: `${fieldName}[${i}].x2`,
+      });
+      if (!x2Res.ok) return failValidation('INVALID_COORDINATE', x2Res.reason, x2Res.details);
+      x2Val = Math.round(x2Res.value * 10) / 10;
+    } else if (requiresEndpoint) {
+      return failValidation('MISSING_COORDINATE', `${fieldName}[${i}].x2 is required for arrow`, { field: fieldName, index: i, fieldKey: 'x2' });
+    }
+
+    if (el.y2 !== undefined && el.y2 !== null) {
+      const y2Res = parseFiniteStrictNumber(el.y2, {
+        min: STRAT_CANVAS_MIN,
+        max: STRAT_CANVAS_MAX,
+        integer: false,
+        field: `${fieldName}[${i}].y2`,
+      });
+      if (!y2Res.ok) return failValidation('INVALID_COORDINATE', y2Res.reason, y2Res.details);
+      y2Val = Math.round(y2Res.value * 10) / 10;
+    } else if (requiresEndpoint) {
+      return failValidation('MISSING_COORDINATE', `${fieldName}[${i}].y2 is required for arrow`, { field: fieldName, index: i, fieldKey: 'y2' });
+    }
+
+    const labelRes = sanitizeUntrustedText(el.label, {
+      minLen: 0,
+      maxLen: 40,
+      field: `${fieldName}[${i}].label`,
+      required: false,
+    });
+    if (!labelRes.ok) return labelRes;
+
+    cleanElements.push({
+      type,
+      x: Math.round(xRes.value * 10) / 10,
+      y: Math.round(yRes.value * 10) / 10,
+      ...(x2Val !== undefined ? { x2: x2Val } : {}),
+      ...(y2Val !== undefined ? { y2: y2Val } : {}),
+      ...(labelRes.value ? { label: labelRes.value } : {}),
+    });
+  }
+
+  return { ok: true, value: cleanElements };
+}
+
+function validateDrawStratSourceContext(rawCtx) {
+  if (rawCtx === undefined || rawCtx === null) return { ok: true, value: undefined };
+  const objCheck = inspectStrictPlainObject(rawCtx, DRAW_STRAT_SOURCE_CONTEXT_KEYS, 'draw_strat_diagram.arguments.sourceContext');
+  if (!objCheck.ok) return objCheck;
+
+  const out = {};
+  if (rawCtx.matchId !== undefined && rawCtx.matchId !== null && rawCtx.matchId !== '') {
+    const matchRes = validateMatchId(rawCtx.matchId, 'sourceContext.matchId');
+    if (!matchRes.ok) return matchRes;
+    if (matchRes.value) out.matchId = matchRes.value;
+  }
+  if (rawCtx.roundNumber !== undefined && rawCtx.roundNumber !== null) {
+    const rRes = parseFiniteStrictNumber(rawCtx.roundNumber, {
+      min: MIN_ROUND_NUMBER,
+      max: MAX_ROUND_NUMBER,
+      integer: true,
+      field: 'sourceContext.roundNumber',
+    });
+    if (!rRes.ok) return failValidation('INVALID_ROUND_NUMBER', rRes.reason, rRes.details);
+    out.roundNumber = rRes.value;
+  }
+  if (rawCtx.tick !== undefined && rawCtx.tick !== null) {
+    const tRes = parseFiniteStrictNumber(rawCtx.tick, {
+      min: MIN_TICK,
+      max: MAX_TICK,
+      integer: true,
+      field: 'sourceContext.tick',
+    });
+    if (!tRes.ok) return failValidation('INVALID_TICK', tRes.reason, tRes.details);
+    out.tick = tRes.value;
+  }
+  if (rawCtx.callout !== undefined && rawCtx.callout !== null) {
+    const cRes = sanitizeUntrustedText(rawCtx.callout, {
+      minLen: 0,
+      maxLen: 60,
+      field: 'sourceContext.callout',
+      required: false,
+    });
+    if (!cRes.ok) return cRes;
+    if (cRes.value) out.callout = cRes.value;
+  }
+  if (rawCtx.criticalMomentId !== undefined && rawCtx.criticalMomentId !== null && rawCtx.criticalMomentId !== '') {
+    const cmRes = sanitizeUntrustedText(rawCtx.criticalMomentId, {
+      minLen: 1,
+      maxLen: 96,
+      field: 'sourceContext.criticalMomentId',
+      required: false,
+    });
+    if (!cmRes.ok) return cmRes;
+    if (!/^[A-Za-z0-9_.:-]{1,96}$/.test(cmRes.value)) {
+      return failValidation('INVALID_CRITICAL_MOMENT_ID', '"sourceContext.criticalMomentId" contains invalid characters', {
+        field: 'sourceContext.criticalMomentId',
+      });
+    }
+    out.criticalMomentId = cmRes.value;
+  }
+
+  return { ok: true, value: Object.keys(out).length ? out : undefined };
+}
+
 function validateDrawStratDiagramArgs(rawArgs) {
   const objCheck = inspectStrictPlainObject(rawArgs, DRAW_STRAT_KEYS, 'draw_strat_diagram.arguments');
   if (!objCheck.ok) return objCheck;
@@ -372,96 +594,24 @@ function validateDrawStratDiagramArgs(rawArgs) {
   });
   if (!notesRes.ok) return notesRes;
 
-  if (!Array.isArray(rawArgs.elements)) {
-    return failValidation('INVALID_ELEMENTS', '"elements" must be an array', { field: 'elements' });
+  const afterRes = validateStratElementList(rawArgs.elements, 'elements', {
+    min: 1,
+    max: MAX_STRAT_ELEMENTS,
+  });
+  if (!afterRes.ok) return afterRes;
+
+  let cleanBeforeElements;
+  if (rawArgs.beforeElements !== undefined && rawArgs.beforeElements !== null) {
+    const beforeRes = validateStratElementList(rawArgs.beforeElements, 'beforeElements', {
+      min: 0,
+      max: MAX_STRAT_ELEMENTS,
+    });
+    if (!beforeRes.ok) return beforeRes;
+    if (beforeRes.value.length > 0) cleanBeforeElements = beforeRes.value;
   }
-  if (rawArgs.elements.length < 1 || rawArgs.elements.length > MAX_STRAT_ELEMENTS) {
-    return failValidation(
-      'INVALID_ELEMENTS_COUNT',
-      `"elements" must contain 1 to ${MAX_STRAT_ELEMENTS} items`,
-      { field: 'elements', count: rawArgs.elements.length, max: MAX_STRAT_ELEMENTS }
-    );
-  }
 
-  const cleanElements = [];
-  for (let i = 0; i < rawArgs.elements.length; i++) {
-    const el = rawArgs.elements[i];
-    const elCheck = inspectStrictPlainObject(el, DRAW_STRAT_ELEMENT_KEYS, `elements[${i}]`);
-    if (!elCheck.ok) return elCheck;
-
-    if (typeof el.type !== 'string') {
-      return failValidation('INVALID_ELEMENT_TYPE', `elements[${i}].type must be a string`, { index: i });
-    }
-    const type = el.type.trim().toLowerCase();
-    if (!ALLOWED_STRAT_ELEMENT_TYPES_SET.has(type)) {
-      return failValidation('INVALID_ELEMENT_TYPE', `elements[${i}].type "${type}" is not allowed`, {
-        index: i,
-        type,
-      });
-    }
-
-    const xRes = parseFiniteStrictNumber(el.x, {
-      min: STRAT_CANVAS_MIN,
-      max: STRAT_CANVAS_MAX,
-      integer: false,
-      field: `elements[${i}].x`,
-    });
-    if (!xRes.ok) return failValidation('INVALID_COORDINATE', xRes.reason, xRes.details);
-
-    const yRes = parseFiniteStrictNumber(el.y, {
-      min: STRAT_CANVAS_MIN,
-      max: STRAT_CANVAS_MAX,
-      integer: false,
-      field: `elements[${i}].y`,
-    });
-    if (!yRes.ok) return failValidation('INVALID_COORDINATE', yRes.reason, yRes.details);
-
-    let x2Val;
-    let y2Val;
-    const requiresEndpoint = type === 'arrow';
-    if (el.x2 !== undefined && el.x2 !== null) {
-      const x2Res = parseFiniteStrictNumber(el.x2, {
-        min: STRAT_CANVAS_MIN,
-        max: STRAT_CANVAS_MAX,
-        integer: false,
-        field: `elements[${i}].x2`,
-      });
-      if (!x2Res.ok) return failValidation('INVALID_COORDINATE', x2Res.reason, x2Res.details);
-      x2Val = Math.round(x2Res.value * 10) / 10;
-    } else if (requiresEndpoint) {
-      return failValidation('MISSING_COORDINATE', `elements[${i}].x2 is required for arrow`, { index: i, field: 'x2' });
-    }
-
-    if (el.y2 !== undefined && el.y2 !== null) {
-      const y2Res = parseFiniteStrictNumber(el.y2, {
-        min: STRAT_CANVAS_MIN,
-        max: STRAT_CANVAS_MAX,
-        integer: false,
-        field: `elements[${i}].y2`,
-      });
-      if (!y2Res.ok) return failValidation('INVALID_COORDINATE', y2Res.reason, y2Res.details);
-      y2Val = Math.round(y2Res.value * 10) / 10;
-    } else if (requiresEndpoint) {
-      return failValidation('MISSING_COORDINATE', `elements[${i}].y2 is required for arrow`, { index: i, field: 'y2' });
-    }
-
-    const labelRes = sanitizeUntrustedText(el.label, {
-      minLen: 0,
-      maxLen: 40,
-      field: `elements[${i}].label`,
-      required: false,
-    });
-    if (!labelRes.ok) return labelRes;
-
-    cleanElements.push({
-      type,
-      x: Math.round(xRes.value * 10) / 10,
-      y: Math.round(yRes.value * 10) / 10,
-      ...(x2Val !== undefined ? { x2: x2Val } : {}),
-      ...(y2Val !== undefined ? { y2: y2Val } : {}),
-      ...(labelRes.value ? { label: labelRes.value } : {}),
-    });
-  }
+  const srcRes = validateDrawStratSourceContext(rawArgs.sourceContext);
+  if (!srcRes.ok) return srcRes;
 
   return {
     ok: true,
@@ -470,7 +620,9 @@ function validateDrawStratDiagramArgs(rawArgs) {
       side,
       title: titleRes.value,
       ...(notesRes.value ? { notes: notesRes.value } : {}),
-      elements: cleanElements,
+      elements: afterRes.value,
+      ...(cleanBeforeElements ? { beforeElements: cleanBeforeElements } : {}),
+      ...(srcRes.value ? { sourceContext: srcRes.value } : {}),
     },
   };
 }
@@ -682,6 +834,16 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
         matchId: { type: 'string', description: 'Verified match identifier from user archive' },
         roundNumber: { type: 'integer', minimum: MIN_ROUND_NUMBER, maximum: MAX_ROUND_NUMBER },
         startSec: { type: 'number', minimum: MIN_START_SEC, maximum: MAX_START_SEC },
+        tick: {
+          type: 'integer',
+          minimum: MIN_TICK,
+          maximum: MAX_TICK,
+          description: 'Optional exact demo tick to seek to inside the target round',
+        },
+        criticalMomentId: {
+          type: 'string',
+          description: 'Optional critical moment identifier from tactical context to focus',
+        },
         focusPlayerId: { type: 'string', description: 'Optional SteamID64 or player id to highlight' },
       }),
       required: Object.freeze(['matchId', 'roundNumber', 'startSec']),
@@ -717,7 +879,7 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
     mutating: true,
     previewImmediately: true,
     description:
-      'Render a tactical diagram preview on the 1024x1024 CS2 Strat Board. Saving requires explicit user click.',
+      'Render a tactical Before/After diagram preview on the 1024x1024 CS2 Strat Board (elements = suggested After plan, optional beforeElements = actual Before snapshot, optional sourceContext). Saving requires explicit user click.',
     parameters: Object.freeze({
       type: 'object',
       additionalProperties: false,
@@ -744,6 +906,35 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
             required: Object.freeze(['type', 'x', 'y']),
           },
         },
+        beforeElements: {
+          type: 'array',
+          minItems: 0,
+          maxItems: MAX_STRAT_ELEMENTS,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: Object.freeze({
+              type: { type: 'string', enum: COACH_ALLOWED_STRAT_ELEMENT_TYPES },
+              x: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              y: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              x2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              y2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              label: { type: 'string', maxLength: 40 },
+            }),
+            required: Object.freeze(['type', 'x', 'y']),
+          },
+        },
+        sourceContext: Object.freeze({
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.freeze({
+            matchId: { type: 'string', minLength: 1, maxLength: 128 },
+            roundNumber: { type: 'integer', minimum: MIN_ROUND_NUMBER, maximum: MAX_ROUND_NUMBER },
+            tick: { type: 'integer', minimum: MIN_TICK, maximum: MAX_TICK },
+            callout: { type: 'string', maxLength: 60 },
+            criticalMomentId: { type: 'string', minLength: 1, maxLength: 96 },
+          }),
+        }),
       }),
       required: Object.freeze(['mapSlug', 'side', 'title', 'elements']),
     }),

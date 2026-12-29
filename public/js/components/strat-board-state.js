@@ -1,0 +1,1411 @@
+/* MatchMind CS2 — UI-Independent Strat Board v2 State & v1->v2 Converter
+ * Zero DOM dependencies (v6.0 Phase 5 · Action 5.1.3).
+ *
+ * Provides:
+ *   - Canonical v2 schema constants matching /demo-extractor/data/strat_board/strat.schema.v2.json
+ *   - Pure v1 -> v2 converter across all 3 legacy shapes (board, personal Drive, club Sheets)
+ *   - Deep-cloned immutable snapshots for Undo/Redo across all 5 layers
+ *     (actual, suggested, utility, sightlines, timing)
+ *   - Headless layer visibility toggles isolated from Undo/Redo history
+ */
+import { normalizeMapSlug } from '../core/maps-meta.js';
+
+export const STRAT_SCHEMA_V2_VERSION = '2.0.0';
+export const STRAT_CANVAS_MIN = 0;
+export const STRAT_CANVAS_MAX = 1024;
+export const STRAT_MAX_HISTORY = 50;
+
+export const STRAT_LAYER_KEYS = Object.freeze([
+  'actual',
+  'suggested',
+  'utility',
+  'sightlines',
+  'timing',
+]);
+
+export const DEFAULT_LAYER_VISIBILITY = Object.freeze({
+  actual: true,
+  suggested: true,
+  utility: true,
+  sightlines: true,
+  timing: true,
+});
+
+export const STRAT_COMPARE_MODES_V2 = Object.freeze(['overlay', 'before', 'after']);
+export const STRAT_TIMING_PHASES = Object.freeze(['phase_1', 'phase_2', 'phase_3']);
+export const STRAT_PHASE_DEFAULT_OFFSETS_SEC = Object.freeze({
+  phase_1: 0,
+  phase_2: 3,
+  phase_3: 6,
+});
+export const STRAT_CLUB_ROLES = Object.freeze(['entry', 'support', 'awp', 'igl', 'lurk']);
+export const STRAT_TOKEN_ROSTER_V2 = Object.freeze([
+  'T1', 'T2', 'T3', 'T4', 'T5',
+  'CT1', 'CT2', 'CT3', 'CT4', 'CT5',
+]);
+export const STRAT_MULTI_LEVEL_SLUGS = Object.freeze(['nuke', 'vertigo', 'train']);
+export const STRAT_MISTAKE_CODES_V2 = Object.freeze([
+  'CAUGHT_WITH_UTILITY',
+  'FATAL_TEAM_FLASH',
+  'UNTRADED_EARLY_DEATH',
+  'WASTED_UTILITY_CLUSTER',
+  'TEAM_DAMAGE_EXCESS',
+  'EXPOSED_BOMB_PLANT',
+  'LATE_RETAKE_NO_TIME',
+  'REPEATED_ZONE_DEATH',
+]);
+export const STRAT_SOURCE_PAGES_V2 = Object.freeze([
+  'replay_2d',
+  'coach',
+  'matches',
+  'dashboard',
+  'radar_overview',
+]);
+
+export const STRAT_LIMITS = Object.freeze({
+  canvasMin: STRAT_CANVAS_MIN,
+  canvasMax: STRAT_CANVAS_MAX,
+  maxBytes: 150 * 1024,
+  maxTotalElements: 320,
+  maxActualItems: 120,
+  maxSuggestedItems: 200,
+  maxUtilityVectors: 64,
+  maxSightlines: 48,
+  maxTimingMarkers: 64,
+  maxArrowPoints: 180,
+  maxAiElements: 18,
+  maxTags: 10,
+  maxTitleLen: 100,
+  maxNotesLen: 600,
+  maxTextLen: 48,
+  maxLabelLen: 40,
+});
+
+const FORBIDDEN_STRAT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MULTI_LEVEL_SET = new Set(STRAT_MULTI_LEVEL_SLUGS);
+const MISTAKE_CODES_SET = new Set(STRAT_MISTAKE_CODES_V2);
+const SOURCE_PAGES_SET = new Set(STRAT_SOURCE_PAGES_V2);
+const ROLES_SET = new Set(STRAT_CLUB_ROLES);
+const PHASES_SET = new Set(STRAT_TIMING_PHASES);
+const GRENADE_VEC_TYPES = new Set(['smoke', 'flash', 'molotov', 'he', 'decoy']);
+const THROW_STYLES = new Set(['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash']);
+const BOMB_STATES = new Set(['dropped', 'planted', 'carried']);
+
+function cleanText(raw, maxLen = 100) {
+  if (raw === null || raw === undefined) return '';
+  return String(raw)
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function makeFallbackId(prefix = 'el') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function safeId(raw, prefix = 'el', maxLen = 64) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_.:-]/g, '_')
+    .replace(/^[^A-Za-z0-9]+/, '');
+  if (!cleaned) return makeFallbackId(prefix).slice(0, maxLen);
+  return cleaned.slice(0, maxLen);
+}
+
+function clampV2Coord(val, fallback = 512) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(STRAT_CANVAS_MIN, Math.min(STRAT_CANVAS_MAX, Math.round(n * 10) / 10));
+}
+
+function clampRange(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n * 100) / 100));
+}
+
+export function hasForbiddenStratKey(value, seen = new Set()) {
+  if (!value || typeof value !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => hasForbiddenStratKey(item, seen));
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_STRAT_KEYS.has(key)) return true;
+    if (hasForbiddenStratKey(value[key], seen)) return true;
+  }
+  return false;
+}
+
+export function validateStratCoordinate(val, field = 'coord') {
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
+    return { ok: false, errorCode: 'INVALID_COORDINATE', reason: `${field} must be a finite number` };
+  }
+  if (val < STRAT_CANVAS_MIN || val > STRAT_CANVAS_MAX) {
+    return {
+      ok: false,
+      errorCode: 'INVALID_COORDINATE',
+      reason: `${field} must be within [${STRAT_CANVAS_MIN}..${STRAT_CANVAS_MAX}]`,
+    };
+  }
+  return { ok: true, value: val };
+}
+
+export function isMultiLevelMapSlug(slug) {
+  return MULTI_LEVEL_SET.has(normalizeMapSlug(slug || 'mirage', { fallback: 'mirage' }));
+}
+
+export function createEmptyStratLayers() {
+  return {
+    actual: [],
+    suggested: [],
+    utility: [],
+    sightlines: [],
+    timing: [],
+  };
+}
+
+export function normalizeLayerVisibility(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    actual: src.actual === undefined ? true : Boolean(src.actual),
+    suggested: src.suggested === undefined ? true : Boolean(src.suggested),
+    utility: src.utility === undefined ? true : Boolean(src.utility),
+    sightlines: src.sightlines === undefined ? true : Boolean(src.sightlines),
+    timing: src.timing === undefined ? true : Boolean(src.timing),
+  };
+}
+
+export function applyCompareModeToVisibility(mode, currentVisibility = DEFAULT_LAYER_VISIBILITY) {
+  const vis = normalizeLayerVisibility(currentVisibility);
+  const normMode = String(mode || '').trim().toLowerCase();
+  if (normMode === 'before') {
+    return { ...vis, actual: true, suggested: false };
+  }
+  if (normMode === 'after') {
+    return { ...vis, actual: false, suggested: true };
+  }
+  if (normMode === 'overlay') {
+    return { ...vis, actual: true, suggested: true };
+  }
+  return vis;
+}
+
+export function deriveCompareModeFromVisibility(visibility, hasBefore = true) {
+  if (!hasBefore) return 'after';
+  const vis = normalizeLayerVisibility(visibility);
+  if (vis.actual && !vis.suggested) return 'before';
+  if (!vis.actual && vis.suggested) return 'after';
+  return 'overlay';
+}
+
+export function cycleCompareMode(currentMode) {
+  const normMode = String(currentMode || '').trim().toLowerCase();
+  const idx = STRAT_COMPARE_MODES_V2.indexOf(normMode);
+  const nextIdx = idx < 0 ? 1 : (idx + 1) % STRAT_COMPARE_MODES_V2.length;
+  return STRAT_COMPARE_MODES_V2[nextIdx];
+}
+
+export function detectStratVersion(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'unknown';
+  if (raw.schema_version === STRAT_SCHEMA_V2_VERSION) return 'v2';
+  if (raw.schemaVersion === 1) return 'v1_board';
+  if (raw.version === 1 && raw.source === 'personal') return 'v1_personal';
+  if (raw.version === 1 && raw.source === 'club') return 'v1_club';
+  return 'unknown';
+}
+
+export function normalizeSourceContextV2(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  const sp = cleanText(raw.source_page || raw.sourcePage || '', 32);
+  if (SOURCE_PAGES_SET.has(sp)) out.source_page = sp;
+
+  const matchId = cleanText(raw.matchId || '', 128).replace(/[^A-Za-z0-9_.:@-]/g, '');
+  if (matchId) out.matchId = matchId;
+
+  if (raw.roundNumber !== undefined && raw.roundNumber !== null && raw.roundNumber !== '') {
+    const rn = Number(raw.roundNumber);
+    if (Number.isFinite(rn)) out.roundNumber = Math.max(1, Math.min(60, Math.round(rn)));
+  }
+  if (raw.tick !== undefined && raw.tick !== null && raw.tick !== '') {
+    const tk = Number(raw.tick);
+    if (Number.isFinite(tk)) out.tick = Math.max(0, Math.min(2000000, Math.round(tk)));
+  }
+  if (raw.sec !== undefined && raw.sec !== null && raw.sec !== '') {
+    const sc = Number(raw.sec);
+    if (Number.isFinite(sc)) out.sec = Math.max(0, Math.min(180, Math.round(sc * 10) / 10));
+  }
+  const mistakeCode = cleanText(raw.mistakeCode || '', 48).toUpperCase();
+  if (MISTAKE_CODES_SET.has(mistakeCode)) out.mistakeCode = mistakeCode;
+
+  const cmId = cleanText(raw.criticalMomentId || '', 96).replace(/[^A-Za-z0-9_.:-]/g, '');
+  if (cmId) out.criticalMomentId = cmId;
+
+  const focusPlayerId = cleanText(raw.focusPlayerId || '', 80);
+  if (focusPlayerId) out.focusPlayerId = focusPlayerId;
+
+  const callout = cleanText(raw.callout || '', 60);
+  if (callout) out.callout = callout;
+
+  const teamSide = String(raw.teamSide || '').trim().toUpperCase();
+  if (teamSide === 'T' || teamSide === 'CT') out.teamSide = teamSide;
+
+  return Object.keys(out).length ? out : null;
+}
+
+export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const kind = String(raw.kind || raw.type || '').trim().toLowerCase();
+  const level = multiLevel && raw.level === 'lower' ? 'lower' : 'upper';
+  const id = safeId(raw.id, kind || 'it', 64);
+
+  if (kind === 'arrow') {
+    const pts = (Array.isArray(raw.points) ? raw.points : [])
+      .filter((pt) => pt && (Array.isArray(pt) || typeof pt === 'object'))
+      .map((pt) => ({
+        x: clampV2Coord(Array.isArray(pt) ? pt[0] : pt.x),
+        y: clampV2Coord(Array.isArray(pt) ? pt[1] : pt.y),
+      }))
+      .slice(0, STRAT_LIMITS.maxArrowPoints);
+    if (pts.length < 2) return null;
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#c8f36b';
+    const item = { id, kind: 'arrow', points: pts, color, level };
+    if (PHASES_SET.has(raw.phase)) item.phase = raw.phase;
+    if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
+      item.offset_sec = clampRange(raw.offset_sec, 0, 120, 0);
+    }
+    if (ROLES_SET.has(raw.role)) item.role = raw.role;
+    const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
+    if (label) item.label = label;
+    return item;
+  }
+
+  if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
+    const item = {
+      id,
+      kind,
+      x: clampV2Coord(raw.x),
+      y: clampV2Coord(raw.y),
+      level,
+    };
+    if (raw.radius !== undefined && Number.isFinite(Number(raw.radius))) {
+      item.radius = clampRange(raw.radius, 6, 120, 28);
+    }
+    if (PHASES_SET.has(raw.phase)) item.phase = raw.phase;
+    if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
+      item.offset_sec = clampRange(raw.offset_sec, 0, 120, 0);
+    }
+    const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
+    if (label) item.label = label;
+    return item;
+  }
+
+  if (kind === 'token') {
+    const rawLbl = String(raw.label || 'T1').trim().toUpperCase();
+    const label = STRAT_TOKEN_ROSTER_V2.includes(rawLbl) ? rawLbl : 'T1';
+    const side = label.startsWith('CT') ? 'CT' : 'T';
+    const item = {
+      id,
+      kind: 'token',
+      label,
+      side,
+      x: clampV2Coord(raw.x),
+      y: clampV2Coord(raw.y),
+      level,
+    };
+    if (ROLES_SET.has(raw.role)) item.role = raw.role;
+    if (raw.yaw_deg !== undefined && Number.isFinite(Number(raw.yaw_deg))) {
+      item.yaw_deg = clampRange(raw.yaw_deg, -360, 360, 0);
+    }
+    const playerLabel = cleanText(raw.player_label || '', 24);
+    if (playerLabel) item.player_label = playerLabel;
+    if (typeof raw.is_bomb_carrier === 'boolean') item.is_bomb_carrier = raw.is_bomb_carrier;
+    return item;
+  }
+
+  if (kind === 'text') {
+    const text = cleanText(raw.text || '', STRAT_LIMITS.maxTextLen);
+    if (!text) return null;
+    const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#edf2f5';
+    return {
+      id,
+      kind: 'text',
+      text,
+      color,
+      x: clampV2Coord(raw.x),
+      y: clampV2Coord(raw.y),
+      level,
+    };
+  }
+
+  if (kind === 'bomb') {
+    const item = {
+      id,
+      kind: 'bomb',
+      x: clampV2Coord(raw.x),
+      y: clampV2Coord(raw.y),
+      level,
+    };
+    if (BOMB_STATES.has(raw.state)) item.state = raw.state;
+    return item;
+  }
+
+  return null;
+}
+
+export function sanitizeUtilityVectorItem(raw, { multiLevel = true } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const grenade = String(raw.grenade || 'smoke').trim().toLowerCase();
+  if (!GRENADE_VEC_TYPES.has(grenade)) return null;
+  if (!raw.origin || !raw.landing) return null;
+  const level = multiLevel && raw.level === 'lower' ? 'lower' : 'upper';
+  const item = {
+    id: safeId(raw.id, 'uvec', 64),
+    kind: 'utility_vector',
+    grenade,
+    origin: { x: clampV2Coord(raw.origin.x), y: clampV2Coord(raw.origin.y) },
+    landing: { x: clampV2Coord(raw.landing.x), y: clampV2Coord(raw.landing.y) },
+    radius: clampRange(raw.radius, 6, 120, grenade === 'smoke' ? 32 : 24),
+    level,
+  };
+  const side = String(raw.side || '').trim().toUpperCase();
+  if (side === 'T' || side === 'CT') item.side = side;
+  if (PHASES_SET.has(raw.phase)) item.phase = raw.phase;
+  if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
+    item.offset_sec = clampRange(raw.offset_sec, 0, 120, 0);
+  }
+  if (THROW_STYLES.has(raw.throw_style)) item.throw_style = raw.throw_style;
+  const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
+  if (label) item.label = label;
+  return item;
+}
+
+export function sanitizeSightlineConeItem(raw, { multiLevel = true } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!raw.position) return null;
+  const level = multiLevel && raw.level === 'lower' ? 'lower' : 'upper';
+  const item = {
+    id: safeId(raw.id, 'fov', 64),
+    kind: 'sightline_cone',
+    position: { x: clampV2Coord(raw.position.x), y: clampV2Coord(raw.position.y) },
+    angle_deg: clampRange(raw.angle_deg, -360, 360, 0),
+    fov_deg: clampRange(raw.fov_deg, 5, 140, 35),
+    length_px: clampRange(raw.length_px, 20, 420, 160),
+    opacity: clampRange(raw.opacity, 0.05, 0.9, 0.28),
+    level,
+  };
+  const side = String(raw.side || '').trim().toUpperCase();
+  if (side === 'T' || side === 'CT') item.side = side;
+  if (/^#[0-9a-fA-F]{6}$/.test(String(raw.color || ''))) item.color = String(raw.color);
+  const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
+  if (label) item.label = label;
+  return item;
+}
+
+export function sanitizeTimingMarkerItem(raw, { multiLevel = true } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!raw.position) return null;
+  const phase = PHASES_SET.has(raw.phase) ? raw.phase : 'phase_1';
+  const level = multiLevel && raw.level === 'lower' ? 'lower' : 'upper';
+  const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen) || `+${STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase]}s`;
+  const item = {
+    id: safeId(raw.id, 'tm', 64),
+    kind: 'timing_marker',
+    phase,
+    offset_sec: clampRange(raw.offset_sec, 0, 120, STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase]),
+    position: { x: clampV2Coord(raw.position.x), y: clampV2Coord(raw.position.y) },
+    level,
+    label,
+  };
+  const side = String(raw.side || '').trim().toUpperCase();
+  if (side === 'T' || side === 'CT') item.side = side;
+  if (raw.target_item_id) item.target_item_id = safeId(raw.target_item_id, 'it', 64);
+  if (ROLES_SET.has(raw.role)) item.role = raw.role;
+  return item;
+}
+
+export function computeSightlineConeGeometry(cone = {}) {
+  const cx = clampV2Coord(cone.position?.x, 512);
+  const cy = clampV2Coord(cone.position?.y, 512);
+  const angleDeg = clampRange(cone.angle_deg, -360, 360, 0);
+  const fovDeg = clampRange(cone.fov_deg, 5, 140, 38);
+  const lengthPx = clampRange(cone.length_px, 20, 420, 170);
+  const opacity = clampRange(cone.opacity, 0.05, 0.9, 0.28);
+  const half = fovDeg / 2;
+  const startRad = ((angleDeg - half) * Math.PI) / 180;
+  const endRad = ((angleDeg + half) * Math.PI) / 180;
+  const midRad = (angleDeg * Math.PI) / 180;
+  const x1 = cx + Math.cos(startRad) * lengthPx;
+  const y1 = cy + Math.sin(startRad) * lengthPx;
+  const x2 = cx + Math.cos(endRad) * lengthPx;
+  const y2 = cy + Math.sin(endRad) * lengthPx;
+  const tipX = cx + Math.cos(midRad) * lengthPx;
+  const tipY = cy + Math.sin(midRad) * lengthPx;
+  const color = /^#[0-9a-fA-F]{6}$/.test(String(cone.color || ''))
+    ? String(cone.color)
+    : cone.side === 'CT'
+      ? '#38bdf8'
+      : '#f59e0b';
+  const largeArc = fovDeg > 180 ? 1 : 0;
+  const d = `M${cx.toFixed(1)},${cy.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} A${lengthPx.toFixed(1)},${lengthPx.toFixed(1)} 0 ${largeArc},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z`;
+  return { cx, cy, startRad, endRad, midRad, x1, y1, x2, y2, tipX, tipY, lengthPx, fovDeg, angleDeg, opacity, color, largeArc, d };
+}
+
+export function computeConeAngleAndLength(origin, targetPt, fallbackLength = 170) {
+  const dx = Number(targetPt?.x ?? 0) - Number(origin?.x ?? 0);
+  const dy = Number(targetPt?.y ?? 0) - Number(origin?.y ?? 0);
+  const dist = Math.hypot(dx, dy);
+  if (dist < 10) {
+    return { angle_deg: -90, length_px: clampRange(fallbackLength, 20, 420, 170) };
+  }
+  const angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+  const lengthPx = Math.max(20, Math.min(420, Math.round(dist)));
+  return { angle_deg: angleDeg, length_px: lengthPx };
+}
+
+export function findSightlineAtPoint(sightlines = [], px, py, levelFilter = 'upper', hitRadius = 22) {
+  if (!Array.isArray(sightlines)) return null;
+  for (let i = sightlines.length - 1; i >= 0; i -= 1) {
+    const s = sightlines[i];
+    if (!s || (s.level && s.level !== levelFilter)) continue;
+    const dx = Number(px) - Number(s.position?.x ?? 0);
+    const dy = Number(py) - Number(s.position?.y ?? 0);
+    const dist = Math.hypot(dx, dy);
+    if (dist <= hitRadius) return s;
+    const lengthPx = clampRange(s.length_px, 20, 420, 170);
+    if (dist <= lengthPx) {
+      const ptDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const centerDeg = clampRange(s.angle_deg, -360, 360, 0);
+      const diff = Math.abs((((ptDeg - centerDeg) + 540) % 360) - 180);
+      const halfFov = clampRange(s.fov_deg, 5, 140, 38) / 2;
+      if (diff <= halfFov) return s;
+    }
+  }
+  return null;
+}
+
+export const STRAT_PHASE_BADGE_STYLE = Object.freeze({
+  phase_1: Object.freeze({ label: '0s', offsetSec: 0, color: '#c8f36b' }),
+  phase_2: Object.freeze({ label: '+3s', offsetSec: 3, color: '#38bdf8' }),
+  phase_3: Object.freeze({ label: '+6s', offsetSec: 6, color: '#fbbf24' }),
+});
+
+export const STRAT_UTILITY_DEFAULT_RADII = Object.freeze({
+  smoke: 36,
+  molotov: 32,
+  he: 28,
+  flash: 22,
+  decoy: 18,
+});
+
+export function formatPhaseOffsetLabel(phase, offsetSec) {
+  if (Number.isFinite(Number(offsetSec))) {
+    const n = Math.max(0, Math.min(120, Math.round(Number(offsetSec) * 10) / 10));
+    return n === 0 ? '0s' : `+${n}s`;
+  }
+  if (STRAT_PHASE_BADGE_STYLE[phase]) return STRAT_PHASE_BADGE_STYLE[phase].label;
+  return '';
+}
+
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function findUtilityVectorAtPoint(vectors = [], px, py, levelFilter = 'upper', hitRadius = 22) {
+  if (!Array.isArray(vectors)) return null;
+  for (let i = vectors.length - 1; i >= 0; i -= 1) {
+    const u = vectors[i];
+    if (!u || (u.level && u.level !== levelFilter)) continue;
+    const ox = Number(u.origin?.x ?? 0);
+    const oy = Number(u.origin?.y ?? 0);
+    const lx = Number(u.landing?.x ?? 0);
+    const ly = Number(u.landing?.y ?? 0);
+    const rad = Math.max(hitRadius, Number(u.radius ?? 28));
+    if (Math.hypot(px - lx, py - ly) <= rad) return u;
+    if (Math.hypot(px - ox, py - oy) <= hitRadius) return u;
+    if (distToSegment(px, py, ox, oy, lx, ly) <= 14) return u;
+  }
+  return null;
+}
+
+export function findTimingMarkerAtPoint(markers = [], px, py, levelFilter = 'upper', hitRadius = 26) {
+  if (!Array.isArray(markers)) return null;
+  for (let i = markers.length - 1; i >= 0; i -= 1) {
+    const tm = markers[i];
+    if (!tm || (tm.level && tm.level !== levelFilter)) continue;
+    if (Math.hypot(px - Number(tm.position?.x ?? 0), py - Number(tm.position?.y ?? 0)) <= hitRadius) {
+      return tm;
+    }
+  }
+  return null;
+}
+
+function dedupeIdAcross(item, seenIds, prefix) {
+  if (!item) return null;
+  let id = item.id || safeId('', prefix, 64);
+  if (seenIds.has(id)) {
+    const base = `${prefix}_${id}`.slice(0, 56);
+    let candidate = base;
+    let n = 2;
+    while (seenIds.has(candidate)) {
+      candidate = `${base}_${n}`.slice(0, 64);
+      n += 1;
+    }
+    id = candidate;
+  }
+  seenIds.add(id);
+  return { ...item, id };
+}
+
+function cloneBaseItem(it) {
+  if (it.kind === 'arrow') return { ...it, points: it.points.map((p) => ({ x: p.x, y: p.y })) };
+  return { ...it };
+}
+
+function cloneUtilityVector(it) {
+  return { ...it, origin: { ...it.origin }, landing: { ...it.landing } };
+}
+
+function cloneSightlineCone(it) {
+  return { ...it, position: { ...it.position } };
+}
+
+function cloneTimingMarker(it) {
+  return { ...it, position: { ...it.position } };
+}
+
+/**
+ * Pure, idempotent converter transforming any v1 (board, personal Drive, club Sheets)
+ * or v2 strat document into a clean, schema-valid strat.schema.v2 object.
+ */
+export function convertStratV1ToV2(raw = {}, { defaultScope = 'solo' } = {}) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const kind = detectStratVersion(src);
+  const slug = normalizeMapSlug(src.slug || src.map || 'mirage', { fallback: 'mirage' });
+  const multiLevel = isMultiLevelMapSlug(slug);
+  const level = multiLevel && src.level === 'lower' ? 'lower' : 'upper';
+  const side = String(src.side || 'T').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
+  const scope = src.scope === 'club' || kind === 'v1_club' || (src.scope !== 'solo' && defaultScope === 'club')
+    ? 'club'
+    : 'solo';
+  const now = new Date().toISOString();
+  const id = safeId(src.id, 'strat', 80);
+  const title = cleanText(src.title || '', STRAT_LIMITS.maxTitleLen);
+  const notes = cleanText(src.notes || '', STRAT_LIMITS.maxNotesLen);
+
+  const rawActual = kind === 'v2'
+    ? (Array.isArray(src.layers?.actual) ? src.layers.actual : [])
+    : (Array.isArray(src.beforeItems) ? src.beforeItems : []);
+  const rawSuggested = kind === 'v2'
+    ? (Array.isArray(src.layers?.suggested) ? src.layers.suggested : [])
+    : (Array.isArray(src.items) ? src.items : []);
+  const rawUtility = kind === 'v2'
+    ? (Array.isArray(src.layers?.utility) ? src.layers.utility : [])
+    : (Array.isArray(src.utilityItems) ? src.utilityItems : []);
+  const rawSightlines = kind === 'v2'
+    ? (Array.isArray(src.layers?.sightlines) ? src.layers.sightlines : [])
+    : (Array.isArray(src.sightlineItems) ? src.sightlineItems : []);
+  const rawTiming = kind === 'v2'
+    ? (Array.isArray(src.layers?.timing) ? src.layers.timing : [])
+    : (Array.isArray(src.timingItems) ? src.timingItems : []);
+
+  const seenIds = new Set();
+  const actual = rawActual
+    .map((it) => sanitizeV2BaseElement(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxActualItems)
+    .map((it) => dedupeIdAcross(it, seenIds, 'act'));
+
+  const suggested = rawSuggested
+    .map((it) => sanitizeV2BaseElement(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxSuggestedItems)
+    .map((it) => dedupeIdAcross(it, seenIds, 'sug'));
+
+  const utility = rawUtility
+    .map((it) => sanitizeUtilityVectorItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxUtilityVectors)
+    .map((it) => dedupeIdAcross(it, seenIds, 'uvec'));
+
+  const sightlines = rawSightlines
+    .map((it) => sanitizeSightlineConeItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxSightlines)
+    .map((it) => dedupeIdAcross(it, seenIds, 'fov'));
+
+  const timing = rawTiming
+    .map((it) => sanitizeTimingMarkerItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxTimingMarkers)
+    .map((it) => dedupeIdAcross(it, seenIds, 'tm'))
+    .map((tm) => {
+      if (tm.target_item_id && !seenIds.has(tm.target_item_id)) {
+        const { target_item_id: _drop, ...rest } = tm;
+        return rest;
+      }
+      return tm;
+    });
+
+  const sourceContext = normalizeSourceContextV2(src.source_context ?? src.sourceContext);
+  const rawCompare = String(src.compare_mode || src.compareMode || '').trim().toLowerCase();
+  const compareMode = actual.length > 0 && STRAT_COMPARE_MODES_V2.includes(rawCompare)
+    ? rawCompare
+    : actual.length > 0
+      ? 'overlay'
+      : undefined;
+  const isCoachDraft = Boolean(src.is_coach_draft ?? src.isCoachDraft);
+  const layerVisibility = normalizeLayerVisibility(src.layer_visibility ?? src.layerVisibility);
+  const tags = Array.isArray(src.tags)
+    ? src.tags.map((tg) => cleanText(tg, 32)).filter(Boolean).slice(0, STRAT_LIMITS.maxTags)
+    : [];
+  const linkedTodoId = cleanText(src.linked_todo_id || '', 80);
+
+  let author;
+  if (scope === 'club') {
+    const pid = cleanText(src.author?.playerId ?? src.authorPlayerId ?? '', 80);
+    const name = cleanText(src.author?.name ?? src.authorName ?? '', 60);
+    if (pid || name) {
+      author = {
+        ...(pid ? { playerId: pid } : {}),
+        ...(name ? { name } : {}),
+      };
+    }
+  }
+
+  const createdAt = cleanText(src.createdAt || src.updatedAt || now, 40) || now;
+  const updatedAt = cleanText(src.updatedAt || now, 40) || now;
+
+  return {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    id,
+    scope,
+    title,
+    slug,
+    map: `de_${slug}`,
+    level,
+    side,
+    ...(sourceContext ? { source_context: sourceContext } : {}),
+    ...(compareMode ? { compare_mode: compareMode } : {}),
+    ...(isCoachDraft ? { is_coach_draft: true } : {}),
+    layers: { actual, suggested, utility, sightlines, timing },
+    layer_visibility: layerVisibility,
+    notes,
+    ...(author ? { author } : {}),
+    ...(linkedTodoId ? { linked_todo_id: linkedTodoId } : {}),
+    ...(tags.length ? { tags } : {}),
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function cloneStratV2Snapshot(doc, opts = {}) {
+  const norm = convertStratV1ToV2(doc, opts);
+  return {
+    ...norm,
+    ...(norm.source_context ? { source_context: { ...norm.source_context } } : {}),
+    layers: {
+      actual: norm.layers.actual.map(cloneBaseItem),
+      suggested: norm.layers.suggested.map(cloneBaseItem),
+      utility: norm.layers.utility.map(cloneUtilityVector),
+      sightlines: norm.layers.sightlines.map(cloneSightlineCone),
+      timing: norm.layers.timing.map(cloneTimingMarker),
+    },
+    layer_visibility: { ...norm.layer_visibility },
+    ...(norm.author ? { author: { ...norm.author } } : {}),
+    ...(norm.tags ? { tags: [...norm.tags] } : {}),
+  };
+}
+
+/**
+ * UI-independent state manager with full Undo/Redo across all 5 v2 layers.
+ * Layer visibility toggles never pollute the Undo/Redo history stack.
+ */
+export function createStratV2StateController(initialDoc = {}, { maxHistory = STRAT_MAX_HISTORY, defaultScope = 'solo' } = {}) {
+  let current = cloneStratV2Snapshot(initialDoc, { defaultScope });
+  let visibility = normalizeLayerVisibility(current.layer_visibility);
+  const past = [];
+  const future = [];
+
+  const get = () => {
+    const snap = cloneStratV2Snapshot(current, { defaultScope: current.scope });
+    snap.layer_visibility = { ...visibility };
+    return snap;
+  };
+  const getVisibility = () => ({ ...visibility });
+  const canUndo = () => past.length > 0;
+  const canRedo = () => future.length > 0;
+
+  const commit = (updater) => {
+    const prev = cloneStratV2Snapshot(current, { defaultScope: current.scope });
+    const nextRaw = typeof updater === 'function' ? updater(cloneStratV2Snapshot(current, { defaultScope: current.scope })) : updater;
+    const next = cloneStratV2Snapshot(nextRaw, { defaultScope: current.scope });
+    next.layer_visibility = { ...visibility };
+    past.push(prev);
+    if (past.length > maxHistory) past.shift();
+    future.length = 0;
+    current = next;
+    return get();
+  };
+
+  const replaceWithoutHistory = (updater) => {
+    const nextRaw = typeof updater === 'function' ? updater(cloneStratV2Snapshot(current, { defaultScope: current.scope })) : updater;
+    const next = cloneStratV2Snapshot(nextRaw, { defaultScope: current.scope });
+    next.layer_visibility = { ...visibility };
+    current = next;
+    return get();
+  };
+
+  const toggleLayer = (layerKey, force) => {
+    if (!STRAT_LAYER_KEYS.includes(layerKey)) return getVisibility();
+    visibility = {
+      ...visibility,
+      [layerKey]: typeof force === 'boolean' ? force : !visibility[layerKey],
+    };
+    current.layer_visibility = { ...visibility };
+    return getVisibility();
+  };
+
+  const setLayerVisibility = (partial = {}) => {
+    const next = { ...visibility };
+    for (const key of STRAT_LAYER_KEYS) {
+      if (typeof partial[key] === 'boolean') next[key] = partial[key];
+    }
+    visibility = next;
+    current.layer_visibility = { ...visibility };
+    return getVisibility();
+  };
+
+  const addLayerItem = (layerKey, rawItem) => {
+    if (!STRAT_LAYER_KEYS.includes(layerKey)) return get();
+    return commit((d) => ({
+      ...d,
+      layers: {
+        ...d.layers,
+        [layerKey]: [...d.layers[layerKey], rawItem],
+      },
+    }));
+  };
+
+  const removeLayerItem = (layerKey, itemId) => {
+    if (!STRAT_LAYER_KEYS.includes(layerKey)) return get();
+    return commit((d) => ({
+      ...d,
+      layers: {
+        ...d.layers,
+        [layerKey]: d.layers[layerKey].filter((it) => it.id !== itemId),
+      },
+    }));
+  };
+
+  const updateLayerItem = (layerKey, itemId, patch) => {
+    if (!STRAT_LAYER_KEYS.includes(layerKey)) return get();
+    return commit((d) => ({
+      ...d,
+      layers: {
+        ...d.layers,
+        [layerKey]: d.layers[layerKey].map((it) => {
+          if (it.id !== itemId) return it;
+          return typeof patch === 'function' ? patch(it) : { ...it, ...patch };
+        }),
+      },
+    }));
+  };
+
+  const undo = () => {
+    if (!past.length) return get();
+    future.push(cloneStratV2Snapshot(current, { defaultScope: current.scope }));
+    current = past.pop();
+    current.layer_visibility = { ...visibility };
+    return get();
+  };
+
+  const redo = () => {
+    if (!future.length) return get();
+    past.push(cloneStratV2Snapshot(current, { defaultScope: current.scope }));
+    current = future.pop();
+    current.layer_visibility = { ...visibility };
+    return get();
+  };
+
+  const clear = () =>
+    commit((d) => ({
+      ...d,
+      layers: createEmptyStratLayers(),
+      compare_mode: undefined,
+      source_context: undefined,
+      is_coach_draft: false,
+      notes: '',
+    }));
+
+  return {
+    get,
+    getVisibility,
+    toggleLayer,
+    setLayerVisibility,
+    commit,
+    replaceWithoutHistory,
+    addLayerItem,
+    removeLayerItem,
+    updateLayerItem,
+    undo,
+    redo,
+    clear,
+    canUndo,
+    canRedo,
+    stats: () => ({ past: past.length, future: future.length }),
+    toV2Json: () => JSON.stringify(get(), null, 2),
+  };
+}
+
+// =========================================================================
+// Action 5.3.1 — Pure Replay Moment -> Strat Board v2 Auto-Seeding
+// Parity with MAP_RADAR_META / worldToRadarPoint in /public/radar-map.js.
+// =========================================================================
+export const STRAT_MAP_RADAR_META = Object.freeze({
+  de_mirage: Object.freeze({ pos_x: -3230, pos_y: 1713, scale: 5.0, z_threshold: null }),
+  de_inferno: Object.freeze({ pos_x: -2087, pos_y: 3870, scale: 4.9, z_threshold: null }),
+  de_dust2: Object.freeze({ pos_x: -2476, pos_y: 3239, scale: 4.4, z_threshold: null }),
+  de_nuke: Object.freeze({ pos_x: -3453, pos_y: 2887, scale: 7.0, z_threshold: -495 }),
+  de_ancient: Object.freeze({ pos_x: -2953, pos_y: 2164, scale: 5.0, z_threshold: null }),
+  de_anubis: Object.freeze({ pos_x: -2796, pos_y: 3328, scale: 5.22, z_threshold: null }),
+  de_overpass: Object.freeze({ pos_x: -4831, pos_y: 1781, scale: 5.2, z_threshold: null }),
+  de_train: Object.freeze({ pos_x: -2308, pos_y: 2078, scale: 4.082, z_threshold: -50 }),
+  de_vertigo: Object.freeze({ pos_x: -3168, pos_y: 1762, scale: 4.0, z_threshold: 11700 }),
+});
+
+const STRAT_RADAR_EDGE_MARGIN = 128;
+
+export function worldToStratRadarPoint(mapName, x, y, z = null) {
+  const slug = normalizeMapSlug(mapName || '', { fallback: '' });
+  const meta = slug ? STRAT_MAP_RADAR_META[`de_${slug}`] : null;
+  if (!meta) return null;
+  const nx = Number(x);
+  const ny = Number(y);
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+  const rawPx = (nx - meta.pos_x) / meta.scale;
+  const rawPy = (meta.pos_y - ny) / meta.scale;
+  if (
+    rawPx < -STRAT_RADAR_EDGE_MARGIN ||
+    rawPx > STRAT_CANVAS_MAX + STRAT_RADAR_EDGE_MARGIN ||
+    rawPy < -STRAT_RADAR_EDGE_MARGIN ||
+    rawPy > STRAT_CANVAS_MAX + STRAT_RADAR_EDGE_MARGIN
+  ) {
+    return null;
+  }
+  const px = clampV2Coord(rawPx);
+  const py = clampV2Coord(rawPy);
+  const nz = z === null || z === undefined || z === '' ? null : Number(z);
+  const level = meta.z_threshold !== null && nz !== null && Number.isFinite(nz)
+    ? (nz >= meta.z_threshold ? 'upper' : 'lower')
+    : 'upper';
+  return { x: px, y: py, level };
+}
+
+export function worldYawToStratAngleDeg(yawDeg) {
+  if (yawDeg === null || yawDeg === undefined || yawDeg === '') return null;
+  const n = Number(yawDeg);
+  if (!Number.isFinite(n)) return null;
+  // World +X = radar +X (right), World +Y = radar -Y (up) -> negate yaw
+  let a = ((-n % 360) + 360) % 360;
+  if (a > 180) a -= 360;
+  return Math.round(a * 10) / 10;
+}
+
+function normPlayerIdKey(raw) {
+  return String(raw || '').trim().replace(/^steam:/i, '').toLowerCase();
+}
+
+function resolveAnyRadarPoint(mapSlug, radarPos, worldPos, explicitLevel = null) {
+  const multiLevel = isMultiLevelMapSlug(mapSlug);
+  const pickLevel = (lvl) => (multiLevel && lvl === 'lower' ? 'lower' : 'upper');
+
+  if (radarPos && typeof radarPos === 'object') {
+    const rx = radarPos.radar_x ?? radarPos.x;
+    const ry = radarPos.radar_y ?? radarPos.y;
+    if (rx !== undefined && ry !== undefined && Number.isFinite(Number(rx)) && Number.isFinite(Number(ry))) {
+      return {
+        x: clampV2Coord(rx),
+        y: clampV2Coord(ry),
+        level: pickLevel(radarPos.level || explicitLevel || worldPos?.level),
+      };
+    }
+  }
+  if (worldPos && typeof worldPos === 'object') {
+    const wx = worldPos.x ?? worldPos.pos_x;
+    const wy = worldPos.y ?? worldPos.pos_y;
+    const wz = worldPos.z ?? worldPos.pos_z ?? null;
+    const mapped = worldToStratRadarPoint(mapSlug, wx, wy, wz);
+    if (mapped) {
+      const hasWorldZ = wz !== null && wz !== undefined && wz !== '' && Number.isFinite(Number(wz));
+      return {
+        x: mapped.x,
+        y: mapped.y,
+        level: hasWorldZ ? mapped.level : pickLevel(explicitLevel || worldPos.level),
+      };
+    }
+  }
+  return null;
+}
+
+function normalizeReplaySide(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'CT' || s === 'COUNTERTERRORIST' || s === 'COUNTER-TERRORIST' || s === '3') return 'CT';
+  if (s === 'T' || s === 'TERRORIST' || s === '2') return 'T';
+  return null;
+}
+
+function normalizeUtilityStampKind(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'active_smoke' || s === 'smoke' || s === 'smokegrenade') return 'smoke';
+  if (s === 'active_fire' || s === 'molotov' || s === 'molotov_inc' || s === 'incgrenade' || s === 'incendiary' || s === 'fire') {
+    return 'molotov';
+  }
+  if (s === 'flash_wave' || s === 'flash' || s === 'flashbang') return 'flash';
+  if (s === 'he' || s === 'hegrenade' || s === 'he_explosion') return 'he';
+  return null;
+}
+
+/**
+ * Pure auto-seeder converting a 2D replay frame or critical moment into a
+ * strictly valid strat.schema.v2 document with actual positions, decks,
+ * bomb state, active utility, and player sightline cone(s).
+ *
+ * Zero DOM dependencies, zero AI calls, zero club data leakage in solo scope.
+ */
+export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPlayerId = null, opts = {}) {
+  const deep = deepDoc && typeof deepDoc === 'object' && !Array.isArray(deepDoc) ? deepDoc : {};
+  const src = frameOrMoment && typeof frameOrMoment === 'object' && !Array.isArray(frameOrMoment)
+    ? frameOrMoment
+    : {};
+  const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {};
+
+  const rawMap = options.map || src.map || deep?.match?.map || deep?.map || 'de_mirage';
+  const slug = normalizeMapSlug(rawMap, { fallback: 'mirage' });
+  const mapKey = `de_${slug}`;
+  const multiLevel = isMultiLevelMapSlug(slug);
+  const scope = options.scope === 'club' ? 'club' : 'solo';
+
+  const tickRate = Number.isFinite(Number(options.tickRate || src.tickRate || deep?.match?.tick_rate || deep?.tick_rate))
+    && Number(options.tickRate || src.tickRate || deep?.match?.tick_rate || deep?.tick_rate) > 0
+    ? Number(options.tickRate || src.tickRate || deep?.match?.tick_rate || deep?.tick_rate)
+    : 64;
+
+  const rawRound = options.roundNumber ?? src.roundNumber ?? src.round_number ?? src.round ?? null;
+  const roundNumber = rawRound !== null && Number.isFinite(Number(rawRound))
+    ? Math.max(1, Math.min(60, Math.round(Number(rawRound))))
+    : undefined;
+
+  const rawTick = options.tick ?? src.tick ?? src.currentTick ?? null;
+  const tick = rawTick !== null && Number.isFinite(Number(rawTick))
+    ? Math.max(0, Math.min(2000000, Math.round(Number(rawTick))))
+    : undefined;
+
+  const rawSec = options.sec ?? src.elapsedSec ?? src.time_sec ?? src.sec ?? null;
+  const sec = rawSec !== null && Number.isFinite(Number(rawSec))
+    ? Math.max(0, Math.min(180, Math.round(Number(rawSec) * 10) / 10))
+    : undefined;
+
+  const focusRaw = focusPlayerId || options.focusPlayerId || src.focusPlayerId || src.focus_player_id || src.actor_id || null;
+  const focusKey = focusRaw ? normPlayerIdKey(focusRaw) : '';
+
+  // Build player metadata map from deepDoc.players
+  const metaById = new Map();
+  for (const p of Array.isArray(deep.players) ? deep.players : []) {
+    if (!p || typeof p !== 'object') continue;
+    const pid = p.player_id || p.playerId || p.steamid || '';
+    const key = normPlayerIdKey(pid);
+    if (key) metaById.set(key, p);
+  }
+
+  // Gather candidate player entries from frameOrMoment.players (or fallback critical-moment point)
+  const includeDead = options.includeDeadPlayers === true;
+  const rawPlayers = Array.isArray(src.players) ? src.players : [];
+  const resolvedPlayers = [];
+  for (const p of rawPlayers) {
+    if (!p || typeof p !== 'object') continue;
+    const alive = p.alive === undefined ? true : Boolean(p.alive);
+    if (!includeDead && !alive) continue;
+    const pid = String(p.playerId || p.player_id || p.steamid || '').trim();
+    const pKey = normPlayerIdKey(pid);
+    const meta = pKey ? metaById.get(pKey) : null;
+    const side = normalizeReplaySide(p.side || p.team || meta?.side);
+    if (!side) continue;
+    const pt = resolveAnyRadarPoint(slug, p.radarPos || p.radar_position, p, p.level);
+    if (!pt) continue;
+    const rawYaw = p.yaw ?? p.yaw_deg ?? p.view_yaw ?? null;
+    const angleDeg = worldYawToStratAngleDeg(rawYaw);
+    const displayName = cleanText(p.displayName || p.display_name || p.name || meta?.display_name || meta?.name || '', 24);
+    const hasBomb = Boolean(p.hasBomb || p.is_bomb_carrier);
+    resolvedPlayers.push({
+      pid,
+      pKey,
+      isFocus: Boolean(focusKey && pKey && pKey === focusKey),
+      side,
+      x: pt.x,
+      y: pt.y,
+      level: pt.level,
+      angleDeg,
+      displayName,
+      hasBomb,
+      hp: Number.isFinite(Number(p.hp ?? p.health)) ? Number(p.hp ?? p.health) : null,
+    });
+  }
+
+  // Fallback when caller passes a bare critical_moments entry without a players[] snapshot
+  if (!resolvedPlayers.length && (src.radar_position || src.position || src.location)) {
+    const pt = resolveAnyRadarPoint(slug, src.radar_position || src.radarPos, src.position || src.location, src.level);
+    const meta = focusKey ? metaById.get(focusKey) : null;
+    const side = normalizeReplaySide(src.actor_side || src.side || meta?.side || options.side) || 'CT';
+    if (pt) {
+      resolvedPlayers.push({
+        pid: String(focusRaw || 'focus'),
+        pKey: focusKey || 'focus',
+        isFocus: true,
+        side,
+        x: pt.x,
+        y: pt.y,
+        level: pt.level,
+        angleDeg: worldYawToStratAngleDeg(src.yaw ?? src.yaw_deg ?? null),
+        displayName: cleanText(src.actor_name || meta?.display_name || meta?.name || '', 24),
+        hasBomb: false,
+        hp: null,
+      });
+    }
+  }
+
+  // Deterministic per-side ordering: focus player gets #1 slot, then alphabetical player id
+  const sortSide = (arr) =>
+    arr
+      .slice()
+      .sort((a, b) => (Number(b.isFocus) - Number(a.isFocus)) || a.pKey.localeCompare(b.pKey))
+      .slice(0, 5);
+  const ctPlayers = sortSide(resolvedPlayers.filter((p) => p.side === 'CT'));
+  const tPlayers = sortSide(resolvedPlayers.filter((p) => p.side === 'T'));
+  const orderedPlayers = [...ctPlayers, ...tPlayers];
+
+  const seenIds = new Set();
+  const actual = [];
+  const utility = [];
+  const sightlines = [];
+
+  const focusPlayer = orderedPlayers.find((p) => p.isFocus) || null;
+  const bombState = src.bombState || src.bomb || null;
+  const bombCarrierKey = normPlayerIdKey(src.bombCarrierId || bombState?.carrierId || bombState?.carrier_id || '');
+
+  // Token items on actual layer
+  const pushSideTokens = (list, side) => {
+    list.forEach((p, idx) => {
+      const slot = idx + 1;
+      const tokenRaw = {
+        id: `act_${side.toLowerCase()}_${slot}`,
+        kind: 'token',
+        label: `${side}${slot}`,
+        side,
+        x: p.x,
+        y: p.y,
+        level: p.level,
+      };
+      if (p.angleDeg !== null) tokenRaw.yaw_deg = p.angleDeg;
+      if (p.displayName) tokenRaw.player_label = p.displayName;
+      if (p.hasBomb || (bombCarrierKey && p.pKey === bombCarrierKey)) {
+        tokenRaw.is_bomb_carrier = true;
+      }
+      const el = sanitizeV2BaseElement(tokenRaw, { multiLevel });
+      if (el) actual.push(dedupeIdAcross(el, seenIds, 'act'));
+    });
+  };
+  pushSideTokens(ctPlayers, 'CT');
+  pushSideTokens(tPlayers, 'T');
+
+  // Bomb element on actual layer
+  let bombLevel = null;
+  if (bombState && typeof bombState === 'object') {
+    const statusRaw = String(bombState.status || bombState.state || '').trim().toLowerCase();
+    const mappedState = statusRaw === 'planted' || statusRaw === 'defused' || statusRaw === 'exploded'
+      ? 'planted'
+      : statusRaw === 'dropped'
+        ? 'dropped'
+        : statusRaw === 'carried'
+          ? 'carried'
+          : null;
+    if (mappedState) {
+      let bombPt = resolveAnyRadarPoint(slug, bombState.radarPos || bombState.radar_position, bombState.position, bombState.level);
+      if (!bombPt && mappedState === 'carried' && bombCarrierKey) {
+        const carrier = orderedPlayers.find((p) => p.pKey === bombCarrierKey);
+        if (carrier) bombPt = { x: carrier.x, y: carrier.y, level: carrier.level };
+      }
+      if (bombPt) {
+        bombLevel = bombPt.level;
+        const bombEl = sanitizeV2BaseElement(
+          {
+            id: 'act_bomb',
+            kind: 'bomb',
+            state: mappedState,
+            x: bombPt.x,
+            y: bombPt.y,
+            level: bombPt.level,
+          },
+          { multiLevel }
+        );
+        if (bombEl) actual.push(dedupeIdAcross(bombEl, seenIds, 'act'));
+      }
+    }
+  }
+
+  // Active utility effects (smoke / molotov / flash / he) on actual layer
+  const activeUtil = Array.isArray(src.activeUtility)
+    ? src.activeUtility
+    : Array.isArray(src.active_utility)
+      ? src.active_utility
+      : [];
+  const utilThrows = Array.isArray(src.utilityThrows) ? src.utilityThrows : [];
+  const throwById = new Map();
+  for (const ut of utilThrows) {
+    if (ut && typeof ut === 'object' && ut.throw_id) throwById.set(String(ut.throw_id), ut);
+  }
+
+  for (let i = 0; i < activeUtil.length; i += 1) {
+    const u = activeUtil[i];
+    if (!u || typeof u !== 'object') continue;
+    const stateRaw = String(u.state || '').trim().toLowerCase();
+    const stampKind = normalizeUtilityStampKind(stateRaw === 'active_smoke' || stateRaw === 'active_fire' || stateRaw === 'flash_wave' ? stateRaw : (u.subtype || u.grenade || u.type));
+    const endPt = resolveAnyRadarPoint(slug, u.radarPos || u.end_radar_position || u.radar_position, u.end_position || u.position, u.level);
+
+    if (stampKind && stateRaw !== 'in_flight' && endPt && actual.length < STRAT_LIMITS.maxActualItems) {
+      const stampEl = sanitizeV2BaseElement(
+        {
+          id: `act_util_${safeId(u.throwId || u.throw_id || i, 'u', 24)}`,
+          kind: stampKind,
+          x: endPt.x,
+          y: endPt.y,
+          level: endPt.level,
+          radius: STRAT_UTILITY_DEFAULT_RADII[stampKind] || 28,
+        },
+        { multiLevel }
+      );
+      if (stampEl) actual.push(dedupeIdAcross(stampEl, seenIds, 'act'));
+    }
+
+    // Add full Throw Origin -> Landing vector if origin and landing are both available
+    if (
+      utility.length < STRAT_LIMITS.maxUtilityVectors &&
+      (stateRaw === 'in_flight' || options.includeUtilityVectors === true)
+    ) {
+      const srcThrow = throwById.get(String(u.throwId || u.throw_id || '')) || null;
+      const originPt = resolveAnyRadarPoint(
+        slug,
+        u.origin_radar_position || srcThrow?.start_radar_position || (Array.isArray(u.trail) ? u.trail[0] : null),
+        u.origin || srcThrow?.start_position,
+        u.level
+      );
+      const landPt = resolveAnyRadarPoint(
+        slug,
+        srcThrow?.end_radar_position || u.end_radar_position || u.radarPos,
+        srcThrow?.end_position || u.end_position,
+        u.level
+      );
+      const gType = stampKind || (u.subtype === 'decoy' ? 'decoy' : null);
+      if (gType && originPt && landPt) {
+        const vecEl = sanitizeUtilityVectorItem(
+          {
+            id: `uvec_${safeId(u.throwId || u.throw_id || i, 'uv', 24)}`,
+            kind: 'utility_vector',
+            grenade: gType,
+            origin: { x: originPt.x, y: originPt.y },
+            landing: { x: landPt.x, y: landPt.y },
+            radius: STRAT_UTILITY_DEFAULT_RADII[gType] || 28,
+            level: landPt.level,
+            side: normalizeReplaySide(u.side || srcThrow?.thrower_side) || undefined,
+          },
+          { multiLevel }
+        );
+        if (vecEl) utility.push(dedupeIdAcross(vecEl, seenIds, 'uv'));
+      }
+    }
+  }
+
+  // Sightline cone(s) for focus player (or all living players if requested)
+  const conePlayers = options.includeAllPlayersSightlines === true
+    ? orderedPlayers
+    : (focusPlayer ? [focusPlayer] : []);
+  const fovDeg = clampRange(options.fovDeg, 5, 140, 48);
+  const lengthPx = clampRange(options.sightlineLengthPx, 20, 420, 180);
+  const coneOpacity = clampRange(options.sightlineOpacity, 0.05, 0.9, 0.28);
+
+  for (const p of conePlayers) {
+    if (sightlines.length >= STRAT_LIMITS.maxSightlines) break;
+    if (p.angleDeg === null) continue;
+    const coneEl = sanitizeSightlineConeItem(
+      {
+        id: `sl_${p.side.toLowerCase()}_${safeId(p.pKey, 'p', 24)}`,
+        kind: 'sightline_cone',
+        position: { x: p.x, y: p.y },
+        angle_deg: p.angleDeg,
+        fov_deg: fovDeg,
+        length_px: lengthPx,
+        opacity: coneOpacity,
+        level: p.level,
+        side: p.side,
+        label: p.displayName || undefined,
+      },
+      { multiLevel }
+    );
+    if (coneEl) sightlines.push(dedupeIdAcross(coneEl, seenIds, 'sl'));
+  }
+
+  // Determine default active deck: explicit opts -> focus player -> bomb -> majority deck -> 'upper'
+  let level = 'upper';
+  if (multiLevel) {
+    if (options.level === 'lower' || options.level === 'upper') {
+      level = options.level;
+    } else if (focusPlayer) {
+      level = focusPlayer.level;
+    } else if (bombLevel) {
+      level = bombLevel;
+    } else if (orderedPlayers.length) {
+      const lowerCount = orderedPlayers.filter((p) => p.level === 'lower').length;
+      level = lowerCount > orderedPlayers.length / 2 ? 'lower' : 'upper';
+    }
+  }
+
+  const side = normalizeReplaySide(options.side || focusPlayer?.side || src.teamSide || src.actor_side) || 'CT';
+  const compareMode = STRAT_COMPARE_MODES_V2.includes(options.compareMode) ? options.compareMode : 'overlay';
+
+  const sourceCtx = normalizeSourceContextV2({
+    source_page: options.sourcePage || 'replay_2d',
+    matchId: options.matchId || deep?.match?.match_id || deep?.match_id || '',
+    roundNumber,
+    tick,
+    sec,
+    mistakeCode: options.mistakeCode || src.mistakeCode || src.mistake_code || '',
+    criticalMomentId: options.criticalMomentId || src.id || src.criticalMomentId || '',
+    focusPlayerId: focusRaw ? String(focusRaw) : '',
+    callout: options.callout || src.callout || '',
+    teamSide: side,
+  });
+
+  const nowIso = typeof options.nowIso === 'string' && !Number.isNaN(Date.parse(options.nowIso))
+    ? options.nowIso
+    : new Date().toISOString();
+
+  const idSeed = `replay_${slug}${roundNumber ? `_r${roundNumber}` : ''}${tick !== undefined ? `_t${tick}` : ''}`;
+  const docId = safeId(options.id || idSeed, 'replay', 64);
+
+  const mapTitle = slug.charAt(0).toUpperCase() + slug.slice(1);
+  const defaultTitle = [
+    mapTitle,
+    roundNumber ? `R${roundNumber}` : '',
+    sec !== undefined ? `${Math.round(sec)}s` : '',
+  ].filter(Boolean).join(' · ');
+
+  const doc = {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    id: docId,
+    scope,
+    title: cleanText(options.title || defaultTitle || `${mapTitle} Replay`, STRAT_LIMITS.maxTitleLen),
+    slug,
+    map: mapKey,
+    level,
+    side,
+    compare_mode: compareMode,
+    is_coach_draft: false,
+    layers: {
+      actual,
+      suggested: [],
+      utility,
+      sightlines,
+      timing: [],
+    },
+    layer_visibility: { ...DEFAULT_LAYER_VISIBILITY },
+    notes: cleanText(options.notes || '', STRAT_LIMITS.maxNotesLen),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  if (sourceCtx) doc.source_context = sourceCtx;
+  if (scope === 'club' && options.author && typeof options.author === 'object') {
+    const playerId = cleanText(options.author.playerId || '', 80);
+    const name = cleanText(options.author.name || '', 60);
+    if (playerId || name) {
+      doc.author = {
+        ...(playerId ? { playerId } : {}),
+        ...(name ? { name } : {}),
+      };
+    }
+  }
+  return doc;
+}
+
+const REPLAY_RETURN_SAFE_ID_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
+
+/**
+ * Pure helper for Action 5.3.3: Builds the canonical SPA deep-link back from a
+ * Strat Board document (v1/v2 or raw sourceContext) to the exact round + tick
+ * (or sec / criticalMomentId / focusPlayerId) inside 2D Radar Replay.
+ * Returns '' when required matchId or roundNumber (1..60) is unavailable.
+ */
+export function buildStratReplayReturnUrl(docOrSourceContext) {
+  if (!docOrSourceContext || typeof docOrSourceContext !== 'object' || Array.isArray(docOrSourceContext)) {
+    return '';
+  }
+  const rawCtx =
+    docOrSourceContext.source_context && typeof docOrSourceContext.source_context === 'object'
+      ? docOrSourceContext.source_context
+      : docOrSourceContext.sourceContext && typeof docOrSourceContext.sourceContext === 'object'
+        ? docOrSourceContext.sourceContext
+        : docOrSourceContext;
+  const rawMatchId = typeof rawCtx.matchId === 'string' ? rawCtx.matchId.trim() : '';
+  if (
+    !rawMatchId ||
+    rawMatchId.includes('..') ||
+    /^(?:javascript|data|vbscript):/i.test(rawMatchId) ||
+    !REPLAY_RETURN_SAFE_ID_RE.test(rawMatchId)
+  ) {
+    return '';
+  }
+  const ctx = normalizeSourceContextV2(rawCtx);
+  if (!ctx || !ctx.matchId || ctx.matchId.includes('..') || !REPLAY_RETURN_SAFE_ID_RE.test(ctx.matchId)) {
+    return '';
+  }
+  const rawRoundNum = rawCtx.roundNumber;
+  if (rawRoundNum === undefined || rawRoundNum === null || rawRoundNum === '' || !Number.isFinite(Number(rawRoundNum))) {
+    return '';
+  }
+  const roundInt = Math.round(Number(rawRoundNum));
+  if (roundInt < 1 || roundInt > 60) {
+    return '';
+  }
+
+  const params = new URLSearchParams({
+    tab: 'radar',
+    replay: '1',
+    round: String(roundInt),
+  });
+  const rawTickNum = rawCtx.tick;
+  if (rawTickNum !== undefined && rawTickNum !== null && rawTickNum !== '' && Number.isFinite(Number(rawTickNum))) {
+    const tickInt = Math.round(Number(rawTickNum));
+    if (tickInt >= 0 && tickInt <= 2000000) {
+      params.set('tick', String(tickInt));
+    }
+  }
+  if (typeof ctx.sec === 'number' && Number.isFinite(ctx.sec) && ctx.sec >= 0 && ctx.sec <= 180) {
+    params.set('sec', String(ctx.sec));
+  }
+  if (ctx.criticalMomentId && !ctx.criticalMomentId.includes('..') && REPLAY_RETURN_SAFE_ID_RE.test(ctx.criticalMomentId)) {
+    params.set('cm', ctx.criticalMomentId);
+  }
+  if (ctx.focusPlayerId && !ctx.focusPlayerId.includes('..') && REPLAY_RETURN_SAFE_ID_RE.test(ctx.focusPlayerId)) {
+    params.set('focus', ctx.focusPlayerId);
+  }
+  return `/matches/${encodeURIComponent(ctx.matchId)}?${params.toString()}`;
+}

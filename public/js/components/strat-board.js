@@ -9,6 +9,83 @@
  */
 import { ACTIVE_DUTY_MAPS, formatMapLabel, normalizeMapSlug } from '../core/maps-meta.js';
 import { esc, getLocale, t, toast } from '../core/ui.js';
+import {
+  DEFAULT_LAYER_VISIBILITY,
+  STRAT_CANVAS_MAX,
+  STRAT_CANVAS_MIN,
+  STRAT_LAYER_KEYS,
+  STRAT_LIMITS,
+  STRAT_MAP_RADAR_META,
+  STRAT_MAX_HISTORY,
+  STRAT_PHASE_BADGE_STYLE,
+  STRAT_PHASE_DEFAULT_OFFSETS_SEC,
+  STRAT_SCHEMA_V2_VERSION,
+  STRAT_TIMING_PHASES,
+  STRAT_UTILITY_DEFAULT_RADII,
+  buildStratReplayReturnUrl,
+  buildStratSceneFromReplayMoment,
+  cloneStratV2Snapshot,
+  computeConeAngleAndLength,
+  computeSightlineConeGeometry,
+  convertStratV1ToV2,
+  createEmptyStratLayers,
+  createStratV2StateController,
+  cycleCompareMode,
+  deriveCompareModeFromVisibility,
+  detectStratVersion,
+  findSightlineAtPoint,
+  findTimingMarkerAtPoint,
+  findUtilityVectorAtPoint,
+  formatPhaseOffsetLabel,
+  hasForbiddenStratKey,
+  normalizeLayerVisibility,
+  normalizeSourceContextV2,
+  applyCompareModeToVisibility,
+  sanitizeSightlineConeItem,
+  sanitizeTimingMarkerItem,
+  sanitizeUtilityVectorItem,
+  sanitizeV2BaseElement,
+  validateStratCoordinate,
+  worldToStratRadarPoint,
+  worldYawToStratAngleDeg,
+} from './strat-board-state.js';
+
+export {
+  DEFAULT_LAYER_VISIBILITY,
+  STRAT_CANVAS_MAX,
+  STRAT_CANVAS_MIN,
+  STRAT_LAYER_KEYS,
+  STRAT_LIMITS,
+  STRAT_MAP_RADAR_META,
+  STRAT_MAX_HISTORY,
+  STRAT_PHASE_BADGE_STYLE,
+  STRAT_PHASE_DEFAULT_OFFSETS_SEC,
+  STRAT_SCHEMA_V2_VERSION,
+  STRAT_TIMING_PHASES,
+  STRAT_UTILITY_DEFAULT_RADII,
+  applyCompareModeToVisibility,
+  buildStratReplayReturnUrl,
+  buildStratSceneFromReplayMoment,
+  cloneStratV2Snapshot,
+  computeConeAngleAndLength,
+  computeSightlineConeGeometry,
+  convertStratV1ToV2,
+  createEmptyStratLayers,
+  createStratV2StateController,
+  cycleCompareMode,
+  deriveCompareModeFromVisibility,
+  detectStratVersion,
+  findSightlineAtPoint,
+  findTimingMarkerAtPoint,
+  findUtilityVectorAtPoint,
+  formatPhaseOffsetLabel,
+  hasForbiddenStratKey,
+  normalizeLayerVisibility,
+  normalizeSourceContextV2,
+  validateStratCoordinate,
+  worldToStratRadarPoint,
+  worldYawToStratAngleDeg,
+};
 
 function trBoard(locale, key, fallback, vars = null) {
   try {
@@ -20,9 +97,165 @@ function trBoard(locale, key, fallback, vars = null) {
   return fallback;
 }
 
-export const STRAT_CANVAS_SIZE = 1024;
+export const STRAT_CANVAS_SIZE = STRAT_CANVAS_MAX;
 export const STRAT_PNG_FOOTER_H = 72;
-export const STRAT_MAX_HISTORY = 50;
+export const STRAT_COMPARE_MODES = Object.freeze(['overlay', 'before', 'after']);
+
+const VALID_STRAT_IMPORT_ITEM_KINDS = new Set([
+  'arrow',
+  'smoke',
+  'flash',
+  'molotov',
+  'he',
+  'token',
+  'text',
+  'bomb',
+]);
+
+
+
+function validateStratImportPoint(pt, field) {
+  if (!pt || (typeof pt !== 'object' && !Array.isArray(pt))) {
+    return { ok: false, errorCode: 'INVALID_COORDINATE', reason: `${field} must be a point` };
+  }
+  const px = Array.isArray(pt) ? pt[0] : pt.x;
+  const py = Array.isArray(pt) ? pt[1] : pt.y;
+  const xr = validateStratCoordinate(px, `${field}.x`);
+  if (!xr.ok) return xr;
+  const yr = validateStratCoordinate(py, `${field}.y`);
+  if (!yr.ok) return yr;
+  return { ok: true };
+}
+
+function validateStratImportItems(list, field, maxCount) {
+  if (!Array.isArray(list)) {
+    return { ok: false, errorCode: 'INVALID_OBJECT', reason: `${field} must be an array` };
+  }
+  if (list.length > maxCount) {
+    return {
+      ok: false,
+      errorCode: 'TOO_MANY_ITEMS',
+      reason: `${field} exceeds maximum ${maxCount} items`,
+    };
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    const it = list[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it)) {
+      return { ok: false, errorCode: 'INVALID_OBJECT', reason: `${field}[${i}] must be an object` };
+    }
+    const kind = String(it.kind || it.type || '').trim().toLowerCase();
+    if (!VALID_STRAT_IMPORT_ITEM_KINDS.has(kind)) {
+      return { ok: false, errorCode: 'INVALID_ELEMENT_TYPE', reason: `${field}[${i}] has invalid kind "${kind}"` };
+    }
+    if (kind === 'arrow') {
+      const pts = Array.isArray(it.points) ? it.points : [];
+      if (pts.length > STRAT_LIMITS.maxArrowPoints) {
+        return {
+          ok: false,
+          errorCode: 'INVALID_ARROW_POINTS',
+          reason: `${field}[${i}].points exceeds maximum ${STRAT_LIMITS.maxArrowPoints}`,
+        };
+      }
+      for (let j = 0; j < pts.length; j += 1) {
+        const pr = validateStratImportPoint(pts[j], `${field}[${i}].points[${j}]`);
+        if (!pr.ok) return pr;
+      }
+    } else {
+      const xr = validateStratCoordinate(it.x, `${field}[${i}].x`);
+      if (!xr.ok) return xr;
+      const yr = validateStratCoordinate(it.y, `${field}[${i}].y`);
+      if (!yr.ok) return yr;
+    }
+  }
+  return { ok: true };
+}
+
+export function validateStratImportPayload(rawParsed, byteLength = 0) {
+  if (typeof byteLength === 'number' && byteLength > STRAT_LIMITS.maxBytes) {
+    return {
+      ok: false,
+      errorCode: 'PAYLOAD_TOO_LARGE',
+      reason: `Strat JSON exceeds ${STRAT_LIMITS.maxBytes} bytes`,
+    };
+  }
+  if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+    return { ok: false, errorCode: 'INVALID_OBJECT', reason: 'Strat JSON must be a plain object' };
+  }
+  if (hasForbiddenStratKey(rawParsed)) {
+    return { ok: false, errorCode: 'FORBIDDEN_KEY', reason: 'Strat JSON contains forbidden prototype key' };
+  }
+
+  // v2 layered document bounds validation
+  if (rawParsed.layers && typeof rawParsed.layers === 'object' && !Array.isArray(rawParsed.layers)) {
+    const layers = rawParsed.layers;
+    let totalCount = 0;
+    if (layers.actual !== undefined) {
+      const r = validateStratImportItems(layers.actual, 'layers.actual', STRAT_LIMITS.maxActualItems);
+      if (!r.ok) return r;
+      totalCount += layers.actual.length;
+    }
+    if (layers.suggested !== undefined) {
+      const r = validateStratImportItems(layers.suggested, 'layers.suggested', STRAT_LIMITS.maxSuggestedItems);
+      if (!r.ok) return r;
+      totalCount += layers.suggested.length;
+    }
+    if (layers.utility !== undefined) {
+      if (!Array.isArray(layers.utility)) return { ok: false, errorCode: 'INVALID_OBJECT', reason: 'layers.utility must be an array' };
+      if (layers.utility.length > STRAT_LIMITS.maxUtilityVectors) {
+        return { ok: false, errorCode: 'TOO_MANY_ITEMS', reason: `layers.utility exceeds ${STRAT_LIMITS.maxUtilityVectors}` };
+      }
+      for (let i = 0; i < layers.utility.length; i += 1) {
+        const u = layers.utility[i];
+        const or = validateStratImportPoint(u?.origin, `layers.utility[${i}].origin`);
+        if (!or.ok) return or;
+        const lr = validateStratImportPoint(u?.landing, `layers.utility[${i}].landing`);
+        if (!lr.ok) return lr;
+      }
+      totalCount += layers.utility.length;
+    }
+    if (layers.sightlines !== undefined) {
+      if (!Array.isArray(layers.sightlines)) return { ok: false, errorCode: 'INVALID_OBJECT', reason: 'layers.sightlines must be an array' };
+      if (layers.sightlines.length > STRAT_LIMITS.maxSightlines) {
+        return { ok: false, errorCode: 'TOO_MANY_ITEMS', reason: `layers.sightlines exceeds ${STRAT_LIMITS.maxSightlines}` };
+      }
+      for (let i = 0; i < layers.sightlines.length; i += 1) {
+        const pr = validateStratImportPoint(layers.sightlines[i]?.position, `layers.sightlines[${i}].position`);
+        if (!pr.ok) return pr;
+      }
+      totalCount += layers.sightlines.length;
+    }
+    if (layers.timing !== undefined) {
+      if (!Array.isArray(layers.timing)) return { ok: false, errorCode: 'INVALID_OBJECT', reason: 'layers.timing must be an array' };
+      if (layers.timing.length > STRAT_LIMITS.maxTimingMarkers) {
+        return { ok: false, errorCode: 'TOO_MANY_ITEMS', reason: `layers.timing exceeds ${STRAT_LIMITS.maxTimingMarkers}` };
+      }
+      for (let i = 0; i < layers.timing.length; i += 1) {
+        const pr = validateStratImportPoint(layers.timing[i]?.position, `layers.timing[${i}].position`);
+        if (!pr.ok) return pr;
+      }
+      totalCount += layers.timing.length;
+    }
+    if (totalCount > STRAT_LIMITS.maxTotalElements) {
+      return {
+        ok: false,
+        errorCode: 'TOO_MANY_ITEMS',
+        reason: `Total strat elements (${totalCount}) exceed ${STRAT_LIMITS.maxTotalElements}`,
+      };
+    }
+    return { ok: true, errorCode: null, reason: '' };
+  }
+
+  // v1 document bounds validation
+  if (rawParsed.items !== undefined) {
+    const r = validateStratImportItems(rawParsed.items, 'items', STRAT_LIMITS.maxSuggestedItems);
+    if (!r.ok) return r;
+  }
+  if (rawParsed.beforeItems !== undefined) {
+    const r = validateStratImportItems(rawParsed.beforeItems, 'beforeItems', STRAT_LIMITS.maxActualItems);
+    if (!r.ok) return r;
+  }
+  return { ok: true, errorCode: null, reason: '' };
+}
 
 export const STRAT_PALETTE = Object.freeze([
   Object.freeze({ id: 'lime', hex: '#c8f36b', labelEn: 'Lime', labelFa: 'سبز', i18nKey: 'stratBoard.colorLime' }),
@@ -128,17 +361,27 @@ export function sanitizeStratItem(raw) {
       .slice(0, 180);
     if (points.length < 2) return null;
     const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#c8f36b';
-    return { id, kind: 'arrow', points, color, level };
+    const item = { id, kind: 'arrow', points, color, level };
+    if (STRAT_TIMING_PHASES.includes(raw.phase)) item.phase = raw.phase;
+    if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
+      item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
+    }
+    return item;
   }
 
   if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
-    return {
+    const item = {
       id,
       kind,
       x: clampCoord(raw.x),
       y: clampCoord(raw.y),
       level,
     };
+    if (STRAT_TIMING_PHASES.includes(raw.phase)) item.phase = raw.phase;
+    if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
+      item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
+    }
+    return item;
   }
 
   if (kind === 'token') {
@@ -174,16 +417,52 @@ export function sanitizeStratItem(raw) {
   return null;
 }
 
+export function normalizeStratSourceContext(raw) {
+  return normalizeSourceContextV2(raw);
+}
+
 export function normalizeStratDocument(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const isV2 = src.schema_version === STRAT_SCHEMA_V2_VERSION && src.layers && typeof src.layers === 'object';
   const slug = normalizeMapSlug(src.slug || src.map || 'mirage', { fallback: 'mirage' });
-  const level = isMultiLevelStratMap(slug) && src.level === 'lower' ? 'lower' : 'upper';
+  const multiLevel = isMultiLevelStratMap(slug);
+  const level = multiLevel && src.level === 'lower' ? 'lower' : 'upper';
   const sideRaw = String(src.side || 'T').trim().toUpperCase();
   const side = sideRaw === 'CT' ? 'CT' : 'T';
-  const items = (Array.isArray(src.items) ? src.items : [])
-    .map(sanitizeStratItem)
+
+  const rawItems = isV2 ? (Array.isArray(src.layers.suggested) ? src.layers.suggested : []) : (Array.isArray(src.items) ? src.items : []);
+  const rawBefore = isV2 ? (Array.isArray(src.layers.actual) ? src.layers.actual : []) : (Array.isArray(src.beforeItems) ? src.beforeItems : []);
+  const rawUtility = isV2 ? (Array.isArray(src.layers.utility) ? src.layers.utility : []) : (Array.isArray(src.utilityItems) ? src.utilityItems : []);
+  const rawSightlines = isV2 ? (Array.isArray(src.layers.sightlines) ? src.layers.sightlines : []) : (Array.isArray(src.sightlineItems) ? src.sightlineItems : []);
+  const rawTiming = isV2 ? (Array.isArray(src.layers.timing) ? src.layers.timing : []) : (Array.isArray(src.timingItems) ? src.timingItems : []);
+
+  const items = rawItems
+    .map((it) => (it?.kind === 'bomb' ? sanitizeV2BaseElement(it, { multiLevel }) : sanitizeStratItem(it)))
     .filter(Boolean)
-    .slice(0, 200);
+    .slice(0, STRAT_LIMITS.maxSuggestedItems);
+  const beforeItems = rawBefore
+    .map((it) => (it?.kind === 'bomb' ? sanitizeV2BaseElement(it, { multiLevel }) : sanitizeStratItem(it)))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxActualItems);
+  const utilityItems = rawUtility
+    .map((it) => sanitizeUtilityVectorItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxUtilityVectors);
+  const sightlineItems = rawSightlines
+    .map((it) => sanitizeSightlineConeItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxSightlines);
+  const timingItems = rawTiming
+    .map((it) => sanitizeTimingMarkerItem(it, { multiLevel }))
+    .filter(Boolean)
+    .slice(0, STRAT_LIMITS.maxTimingMarkers);
+
+  const rawCompareMode = String((isV2 ? src.compare_mode : src.compareMode) || '').trim().toLowerCase();
+  const compareMode = beforeItems.length
+    ? (STRAT_COMPARE_MODES.includes(rawCompareMode) ? rawCompareMode : 'overlay')
+    : '';
+  const sourceContext = normalizeStratSourceContext(isV2 ? src.source_context : src.sourceContext);
+  const isCoachDraft = Boolean(isV2 ? src.is_coach_draft : src.isCoachDraft);
 
   return {
     schemaVersion: 1,
@@ -194,6 +473,13 @@ export function normalizeStratDocument(raw = {}) {
     level,
     side,
     items,
+    ...(beforeItems.length ? { beforeItems } : {}),
+    ...(utilityItems.length ? { utilityItems } : {}),
+    ...(sightlineItems.length ? { sightlineItems } : {}),
+    ...(timingItems.length ? { timingItems } : {}),
+    ...(compareMode ? { compareMode } : {}),
+    ...(sourceContext ? { sourceContext } : {}),
+    ...(isCoachDraft ? { isCoachDraft: true } : {}),
     notes: String(src.notes || '').trim().slice(0, 600),
     updatedAt: String(src.updatedAt || new Date().toISOString()),
   };
@@ -244,22 +530,18 @@ export function clearPendingStratBoardDraft() {
   pendingBoardDraft = null;
 }
 
-/**
- * Deterministically converts a validated `draw_strat_diagram` tool call payload
- * into a calibrated 1024x1024 strat-board.js document compatible with both
- * renderStratBoardSvgMarkup / mountStratBoard and CS2 Data/strats.json.
- */
-export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
-  const src = args && typeof args === 'object' ? args : {};
-  const slug = normalizeMapSlug(src.mapSlug || src.slug || src.map || 'mirage', { fallback: 'mirage' });
-  const sideRaw = String(src.side || opts.sideFallback || 'T').trim().toUpperCase();
-  const side = sideRaw === 'CT' ? 'CT' : 'T';
-  const title = cleanCoachDiagramText(src.title || '', 100) || `${formatMapLabel(slug)} ${side} Execute`;
-  const notes = cleanCoachDiagramText(src.notes || '', 600);
-  const rawElements = Array.isArray(src.elements) ? src.elements : [];
+function convertStratElementsToItems(
+  rawElements,
+  { side = 'T', idPrefix = 'ai', layer = 'after' } = {}
+) {
+  const list = Array.isArray(rawElements) ? rawElements : [];
   const items = [];
   const usedSideSlots = new Set();
-  const defaultArrowColor = side === 'CT' ? '#38bdf8' : '#c8f36b';
+  const isBefore = layer === 'before';
+  const defaultArrowColor = isBefore ? '#fb7185' : (side === 'CT' ? '#38bdf8' : '#c8f36b');
+  const defaultLabelColor = isBefore ? '#fecdd3' : '#edf2f5';
+  const safeElId = cleanCoachDiagramText(idPrefix || 'ai', 20).replace(/[^a-zA-Z0-9_-]/g, '') || 'ai';
+  const layerTag = isBefore ? 'bef' : 'aft';
 
   const pickNextToken = (preferSide) => {
     const pfx = preferSide === 'CT' ? 'CT' : 'T';
@@ -273,8 +555,8 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
     return `${pfx}1`;
   };
 
-  for (let i = 0; i < rawElements.length && items.length < 60; i += 1) {
-    const el = rawElements[i];
+  for (let i = 0; i < list.length && items.length < 60; i += 1) {
+    const el = list[i];
     if (!el || typeof el !== 'object') continue;
     const type = String(el.type || el.kind || '').trim().toLowerCase();
     const xRaw = Number(el.x);
@@ -282,7 +564,6 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
     if (!Number.isFinite(xRaw) || !Number.isFinite(yRaw)) continue;
     const x = clampCoord(xRaw);
     const y = clampCoord(yRaw);
-    const safeElId = cleanCoachDiagramText(opts.idPrefix || 'ai', 20).replace(/[^a-zA-Z0-9_-]/g, '') || 'ai';
 
     if (type === 'arrow') {
       const x2Raw = Number(el.x2);
@@ -292,7 +573,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       const y2 = clampCoord(y2Raw);
       if (Math.hypot(x2 - x, y2 - y) < 6) continue;
       items.push({
-        id: `${safeElId}_arr_${i + 1}`,
+        id: `${safeElId}_${layerTag}_arr_${i + 1}`,
         kind: 'arrow',
         points: [
           { x, y },
@@ -304,10 +585,10 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       const lbl = cleanCoachDiagramText(el.label || '', 24);
       if (lbl) {
         items.push({
-          id: `${safeElId}_lbl_${i + 1}`,
+          id: `${safeElId}_${layerTag}_lbl_${i + 1}`,
           kind: 'text',
           text: lbl,
-          color: '#edf2f5',
+          color: defaultLabelColor,
           x: clampCoord((x + x2) / 2),
           y: clampCoord((y + y2) / 2 - 20),
           level: 'upper',
@@ -318,7 +599,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
 
     if (type === 'smoke' || type === 'flash' || type === 'molotov' || type === 'he') {
       items.push({
-        id: `${safeElId}_${type}_${i + 1}`,
+        id: `${safeElId}_${layerTag}_${type}_${i + 1}`,
         kind: type,
         x,
         y,
@@ -327,10 +608,10 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       const lbl = cleanCoachDiagramText(el.label || '', 24);
       if (lbl) {
         items.push({
-          id: `${safeElId}_ulbl_${i + 1}`,
+          id: `${safeElId}_${layerTag}_ulbl_${i + 1}`,
           kind: 'text',
           text: lbl,
-          color: '#f1f5f9',
+          color: isBefore ? '#fecdd3' : '#f1f5f9',
           x,
           y: clampCoord(y + 38),
           level: 'upper',
@@ -353,7 +634,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
         if (rawLbl) extraText = rawLbl.slice(0, 24);
       }
       items.push({
-        id: `${safeElId}_tok_${i + 1}`,
+        id: `${safeElId}_${layerTag}_tok_${i + 1}`,
         kind: 'token',
         label: tokenLabel,
         side: tokenLabel.startsWith('CT') ? 'CT' : 'T',
@@ -363,10 +644,10 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       });
       if (extraText) {
         items.push({
-          id: `${safeElId}_plbl_${i + 1}`,
+          id: `${safeElId}_${layerTag}_plbl_${i + 1}`,
           kind: 'text',
           text: extraText,
-          color: '#edf2f5',
+          color: defaultLabelColor,
           x,
           y: clampCoord(y + 30),
           level: 'upper',
@@ -374,6 +655,38 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       }
     }
   }
+
+  return items;
+}
+
+/**
+ * Deterministically converts a validated `draw_strat_diagram` tool call payload
+ * into a calibrated 1024x1024 strat-board.js document compatible with both
+ * renderStratBoardSvgMarkup / mountStratBoard and CS2 Data/strats.json.
+ */
+export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
+  const src = args && typeof args === 'object' ? args : {};
+  const slug = normalizeMapSlug(src.mapSlug || src.slug || src.map || 'mirage', { fallback: 'mirage' });
+  const sideRaw = String(src.side || opts.sideFallback || 'T').trim().toUpperCase();
+  const side = sideRaw === 'CT' ? 'CT' : 'T';
+  const title = cleanCoachDiagramText(src.title || '', 100) || `${formatMapLabel(slug)} ${side} Execute`;
+  const notes = cleanCoachDiagramText(src.notes || '', 600);
+  const idPrefix = opts.idPrefix || 'ai';
+
+  const items = convertStratElementsToItems(src.elements, { side, idPrefix, layer: 'after' });
+  const beforeRaw = Array.isArray(src.beforeElements)
+    ? src.beforeElements
+    : Array.isArray(src.actualElements)
+      ? src.actualElements
+      : [];
+  const beforeItems = beforeRaw.length
+    ? convertStratElementsToItems(beforeRaw, { side, idPrefix, layer: 'before' })
+    : [];
+  const sourceContext = normalizeStratSourceContext(opts.sourceContext || src.sourceContext);
+  const requestedCompareMode = String(opts.compareMode || src.compareMode || '').trim().toLowerCase();
+  const compareMode = beforeItems.length
+    ? (STRAT_COMPARE_MODES.includes(requestedCompareMode) ? requestedCompareMode : 'overlay')
+    : undefined;
 
   return normalizeStratDocument({
     id: opts.docId ? String(opts.docId).slice(0, 80) : makeItemId('strat_ai'),
@@ -383,19 +696,39 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
     level: 'upper',
     side,
     items,
+    ...(beforeItems.length ? { beforeItems, compareMode } : {}),
+    ...(sourceContext ? { sourceContext } : {}),
+    ...(opts.isCoachDraft || src.isCoachDraft ? { isCoachDraft: true } : {}),
     notes,
   });
+}
+
+function cloneStratItemsSnapshot(list = []) {
+  return (Array.isArray(list) ? list : []).map((it) =>
+    it.kind === 'arrow'
+      ? { ...it, points: it.points.map((p) => ({ x: p.x, y: p.y })) }
+      : { ...it }
+  );
 }
 
 export function cloneStratDocSnapshot(doc) {
   const norm = normalizeStratDocument(doc);
   return {
     ...norm,
-    items: norm.items.map((it) =>
-      it.kind === 'arrow'
-        ? { ...it, points: it.points.map((p) => ({ x: p.x, y: p.y })) }
-        : { ...it }
-    ),
+    items: cloneStratItemsSnapshot(norm.items),
+    ...(Array.isArray(norm.beforeItems) && norm.beforeItems.length
+      ? { beforeItems: cloneStratItemsSnapshot(norm.beforeItems) }
+      : {}),
+    ...(Array.isArray(norm.utilityItems) && norm.utilityItems.length
+      ? { utilityItems: norm.utilityItems.map((u) => ({ ...u, origin: { ...u.origin }, landing: { ...u.landing } })) }
+      : {}),
+    ...(Array.isArray(norm.sightlineItems) && norm.sightlineItems.length
+      ? { sightlineItems: norm.sightlineItems.map((s) => ({ ...s, position: { ...s.position } })) }
+      : {}),
+    ...(Array.isArray(norm.timingItems) && norm.timingItems.length
+      ? { timingItems: norm.timingItems.map((tm) => ({ ...tm, position: { ...tm.position } })) }
+      : {}),
+    ...(norm.sourceContext ? { sourceContext: { ...norm.sourceContext } } : {}),
   };
 }
 
@@ -452,7 +785,19 @@ export function createStratHistoryController(initialDoc = {}) {
     return get();
   };
 
-  const clear = () => commit({ ...current, items: [], notes: '' });
+  const clear = () =>
+    commit({
+      ...current,
+      items: [],
+      beforeItems: [],
+      utilityItems: [],
+      sightlineItems: [],
+      timingItems: [],
+      compareMode: undefined,
+      sourceContext: undefined,
+      isCoachDraft: false,
+      notes: '',
+    });
 
   return {
     get,
@@ -532,9 +877,30 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     ? opts.draftArrow
     : null;
   const selectedItemId = String(opts.selectedItemId || '');
-  const visibleItems = norm.items.filter((it) => !it.level || it.level === levelFilter);
+  const hasBefore = Array.isArray(norm.beforeItems) && norm.beforeItems.length > 0;
+  const rawMode = String(opts.compareMode || norm.compareMode || '').trim().toLowerCase();
+  const compareMode = hasBefore
+    ? (STRAT_COMPARE_MODES.includes(rawMode) ? rawMode : 'overlay')
+    : 'after';
+  const visibleBefore = hasBefore && compareMode !== 'after'
+    ? norm.beforeItems.filter((it) => !it.level || it.level === levelFilter)
+    : [];
+  const visibleItems = !hasBefore || compareMode !== 'before'
+    ? norm.items.filter((it) => !it.level || it.level === levelFilter)
+    : [];
 
-  const renderArrowMarkup = (arrow, isSelected = false, isDraft = false) => {
+  const renderPhaseBadgeSvg = (phase, offsetSec, x, y) => {
+    const lbl = formatPhaseOffsetLabel(phase, offsetSec);
+    if (!lbl) return '';
+    const col = STRAT_PHASE_BADGE_STYLE[phase]?.color || '#c8f36b';
+    const w = Math.max(32, lbl.length * 7.8 + 12);
+    return `<g class="cs2-sb-phase-badge" data-sb-phase-badge="${esc(phase || 'custom')}" style="pointer-events:none">
+      <rect x="${(x - w / 2).toFixed(1)}" y="${(y - 10).toFixed(1)}" width="${w.toFixed(1)}" height="20" rx="6" fill="rgba(9, 13, 17, 0.92)" stroke="${esc(col)}" stroke-width="1.4"></rect>
+      <text x="${x.toFixed(1)}" y="${(y + 3.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="800" fill="${esc(col)}">${esc(lbl)}</text>
+    </g>`;
+  };
+
+  const renderArrowMarkup = (arrow, isSelected = false, isDraft = false, isBefore = false) => {
     const d = arrow.points
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
       .join(' ');
@@ -542,55 +908,157 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     const polyPts = head
       ? `${head.tip.x.toFixed(1)},${head.tip.y.toFixed(1)} ${head.left.x.toFixed(1)},${head.left.y.toFixed(1)} ${head.right.x.toFixed(1)},${head.right.y.toFixed(1)}`
       : '';
-    const col = arrow.color || '#c8f36b';
-    return `<g class="cs2-sb-item cs2-sb-arrow${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(arrow.id || 'draft')}">
-      <path d="${d}" fill="none" stroke="rgba(7, 12, 17, 0.88)" stroke-width="${isSelected ? 10 : 8.5}" stroke-linecap="round" stroke-linejoin="round"></path>
-      <path d="${d}" fill="none" stroke="${esc(col)}" stroke-width="${isSelected ? 5.5 : 4.2}" stroke-linecap="round" stroke-linejoin="round"></path>
-      ${polyPts ? `<polygon points="${polyPts}" fill="${esc(col)}" stroke="rgba(7, 12, 17, 0.9)" stroke-width="2" stroke-linejoin="round"></polygon>` : ''}
+    const col = isBefore ? '#fb7185' : (arrow.color || '#c8f36b');
+    const dashAttr = isBefore ? ' stroke-dasharray="10 6"' : '';
+    const startPt = arrow.points[0];
+    const phaseSvg = !isBefore && (arrow.phase || arrow.offset_sec !== undefined) && startPt
+      ? renderPhaseBadgeSvg(arrow.phase, arrow.offset_sec, startPt.x, startPt.y - 18)
+      : '';
+    return `<g class="cs2-sb-item cs2-sb-arrow${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(arrow.id || 'draft')}">
+      <path d="${d}" fill="none" stroke="rgba(7, 12, 17, 0.88)" stroke-width="${isSelected ? 10 : isBefore ? 7.5 : 8.5}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
+      <path d="${d}" fill="none" stroke="${esc(col)}" stroke-width="${isSelected ? 5.5 : isBefore ? 3.8 : 4.2}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
+      ${polyPts ? `<polygon points="${polyPts}" fill="${isBefore ? 'rgba(251, 113, 133, 0.82)' : esc(col)}" stroke="rgba(7, 12, 17, 0.9)" stroke-width="2" stroke-linejoin="round"></polygon>` : ''}
+      ${phaseSvg}
     </g>`;
   };
 
-  const itemsSvg = visibleItems
-    .map((it) => {
-      const isSel = selectedItemId && it.id === selectedItemId;
-      if (it.kind === 'arrow') return renderArrowMarkup(it, isSel, false);
+  const renderSingleItemMarkup = (it, { isBefore = false } = {}) => {
+    const isSel = !isBefore && selectedItemId && it.id === selectedItemId;
+    if (it.kind === 'arrow') return renderArrowMarkup(it, isSel, false, isBefore);
 
-      if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
-        const st = UTILITY_STYLE[it.kind];
-        return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
-          ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${st.r + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
-          <circle cx="${it.x}" cy="${it.y}" r="${st.r}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
-          <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
+    if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
+      const st = UTILITY_STYLE[it.kind];
+      if (isBefore) {
+        return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)} is-before" data-sb-item-id="${esc(it.id)}">
+          <circle cx="${it.x}" cy="${it.y}" r="${st.r + 3}" fill="rgba(251, 113, 133, 0.14)" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="5 4"></circle>
+          <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#fecdd3" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${st.glyph}</text>
         </g>`;
       }
+      return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
+        ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${st.r + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        <circle cx="${it.x}" cy="${it.y}" r="${st.r}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
+        <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
+      </g>`;
+    }
 
-      if (it.kind === 'token') {
-        const isCt = it.side === 'CT';
-        const fill = isCt ? '#0ea5e9' : '#f59e0b';
-        const ink = isCt ? '#031521' : '#1b1002';
-        return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
-          ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
-          <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
-          <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
+    if (it.kind === 'token') {
+      const isCt = it.side === 'CT';
+      if (isBefore) {
+        return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'} is-before" data-sb-item-id="${esc(it.id)}">
+          <circle cx="${it.x}" cy="${it.y}" r="19" fill="none" stroke="#fb7185" stroke-width="2.2" stroke-dasharray="4 3"></circle>
+          <circle cx="${it.x}" cy="${it.y}" r="15" fill="rgba(15, 23, 42, 0.88)" stroke="#fda4af" stroke-width="2.2"></circle>
+          <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11.5" font-weight="800" fill="#fecdd3">${esc(it.label)}</text>
         </g>`;
       }
+      const fill = isCt ? '#0ea5e9' : '#f59e0b';
+      const ink = isCt ? '#031521' : '#1b1002';
+      return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
+        ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
+        <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
+      </g>`;
+    }
 
-      if (it.kind === 'text') {
-        const estW = Math.max(66, String(it.text).length * 9.6 + 22);
-        return `<g class="cs2-sb-item cs2-sb-text${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
-          <rect x="${(it.x - estW / 2).toFixed(1)}" y="${(it.y - 15).toFixed(1)}" width="${estW.toFixed(1)}" height="30" rx="8" fill="rgba(9, 13, 17, 0.88)" stroke="${isSel ? '#c8f36b' : 'rgba(255,255,255,0.28)'}" stroke-width="${isSel ? 2.4 : 1.5}"></rect>
-          <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="700" fill="${esc(it.color || '#edf2f5')}">${esc(it.text)}</text>
-        </g>`;
-      }
-      return '';
-    })
-    .join('');
+    if (it.kind === 'text') {
+      const estW = Math.max(66, String(it.text).length * 9.6 + 22);
+      const stroke = isBefore
+        ? 'rgba(251, 113, 133, 0.78)'
+        : isSel
+          ? '#c8f36b'
+          : 'rgba(255,255,255,0.28)';
+      return `<g class="cs2-sb-item cs2-sb-text${isSel ? ' is-selected' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}">
+        <rect x="${(it.x - estW / 2).toFixed(1)}" y="${(it.y - 15).toFixed(1)}" width="${estW.toFixed(1)}" height="30" rx="8" fill="rgba(9, 13, 17, 0.88)" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.5}" ${isBefore ? 'stroke-dasharray="4 3"' : ''}></rect>
+        <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="700" fill="${esc(isBefore ? '#fecdd3' : (it.color || '#edf2f5'))}">${esc(it.text)}</text>
+      </g>`;
+    }
+    if (it.kind === 'bomb') {
+      const fill = it.state === 'planted' ? '#ef4444' : '#f59e0b';
+      return `<g class="cs2-sb-item cs2-sb-bomb${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}">
+        <rect x="${(it.x - 11).toFixed(1)}" y="${(it.y - 11).toFixed(1)}" width="22" height="22" rx="5" fill="${fill}" stroke="#090d11" stroke-width="2.2"></rect>
+        <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="#090d11">C4</text>
+      </g>`;
+    }
+    return '';
+  };
+
+  const layerVis = normalizeLayerVisibility(opts.layerVisibility);
+  const showBefore = layerVis.actual && hasBefore && compareMode !== 'after';
+  const showAfter = layerVis.suggested && (!hasBefore || compareMode !== 'before');
+
+  const beforeSvg = showBefore
+    ? visibleBefore.map((it) => renderSingleItemMarkup(it, { isBefore: true })).join('')
+    : '';
+  const itemsSvg = showAfter
+    ? visibleItems.map((it) => renderSingleItemMarkup(it, { isBefore: false })).join('')
+    : '';
+
+  const selectedUtilityId = String(opts.selectedUtilityId || '');
+  const renderUtilityVectorSvg = (u, { isSelected = false, isDraft = false } = {}) => {
+    const st = UTILITY_STYLE[u.grenade] || UTILITY_STYLE.smoke;
+    const strokeCol = isSelected ? '#ffffff' : st.stroke;
+    const phaseSvg = u.phase || u.offset_sec !== undefined
+      ? renderPhaseBadgeSvg(u.phase, u.offset_sec, u.landing.x, u.landing.y - u.radius - 13)
+      : '';
+    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}">
+      <line x1="${u.origin.x}" y1="${u.origin.y}" x2="${u.landing.x}" y2="${u.landing.y}" stroke="${esc(strokeCol)}" stroke-width="${isSelected ? 3.2 : 2.4}" stroke-dasharray="6 5" opacity="0.9"></line>
+      <circle cx="${u.origin.x}" cy="${u.origin.y}" r="${isSelected || isDraft ? 7 : 5.5}" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2"></circle>
+      ${isSelected ? `<circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius + 6}" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 3"></circle>` : ''}
+      <circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius}" fill="${st.fill}" stroke="${esc(strokeCol)}" stroke-width="2.4" stroke-dasharray="${u.grenade === 'smoke' ? '7 4' : 'none'}"></circle>
+      <text x="${u.landing.x}" y="${(u.landing.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${esc(st.glyph)}</text>
+      ${phaseSvg}
+    </g>`;
+  };
+
+  const utilitySvg = layerVis.utility && Array.isArray(norm.utilityItems)
+    ? norm.utilityItems
+        .filter((u) => !u.level || u.level === levelFilter)
+        .map((u) => renderUtilityVectorSvg(u, { isSelected: Boolean(selectedUtilityId && u.id === selectedUtilityId) }))
+        .join('')
+    : '';
+  const draftUtilityMarkup = opts.draftUtilityVector ? renderUtilityVectorSvg(opts.draftUtilityVector, { isDraft: true }) : '';
+
+  const selectedSightlineId = String(opts.selectedSightlineId || '');
+  const renderSightlineSvg = (s, { isSelected = false, isDraft = false } = {}) => {
+    const g = computeSightlineConeGeometry(s);
+    const strokeDash = isDraft ? ' stroke-dasharray="6 4"' : '';
+    const strokeWidth = isSelected ? 2.6 : 1.8;
+    const strokeCol = isSelected ? '#ffffff' : g.color;
+    return `<g class="cs2-sb-item cs2-sb-cone${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(s.id || 'draft-cone')}">
+      <path d="${g.d}" fill="${esc(g.color)}" fill-opacity="${g.opacity}" stroke="${esc(strokeCol)}" stroke-opacity="${isSelected ? '0.95' : '0.72'}" stroke-width="${strokeWidth}"${strokeDash}></path>
+      ${isSelected || isDraft ? `<line x1="${g.cx.toFixed(1)}" y1="${g.cy.toFixed(1)}" x2="${g.tipX.toFixed(1)}" y2="${g.tipY.toFixed(1)}" stroke="${esc(strokeCol)}" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.9"></line>` : ''}
+      ${isSelected || isDraft ? `<circle cx="${g.cx.toFixed(1)}" cy="${g.cy.toFixed(1)}" r="7" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2.2"></circle>` : ''}
+    </g>`;
+  };
+
+  const sightlinesSvg = layerVis.sightlines && Array.isArray(norm.sightlineItems)
+    ? norm.sightlineItems
+        .filter((s) => !s.level || s.level === levelFilter)
+        .map((s) => renderSightlineSvg(s, { isSelected: Boolean(selectedSightlineId && s.id === selectedSightlineId) }))
+        .join('')
+    : '';
+  const draftSightlineMarkup = opts.draftSightline ? renderSightlineSvg(opts.draftSightline, { isDraft: true }) : '';
+
+  const timingSvg = layerVis.timing && Array.isArray(norm.timingItems)
+    ? norm.timingItems
+        .filter((tm) => !tm.level || tm.level === levelFilter)
+        .map((tm) => {
+          const tagW = Math.max(54, String(tm.label || '').length * 8 + 18);
+          return `<g class="cs2-sb-item cs2-sb-timing" data-sb-item-id="${esc(tm.id)}">
+            <rect x="${(tm.position.x - tagW / 2).toFixed(1)}" y="${(tm.position.y - 12).toFixed(1)}" width="${tagW.toFixed(1)}" height="24" rx="6" fill="rgba(15, 23, 42, 0.92)" stroke="#c8f36b" stroke-width="1.5"></rect>
+            <text x="${tm.position.x}" y="${(tm.position.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11" font-weight="800" fill="#c8f36b">${esc(tm.label)}</text>
+          </g>`;
+        })
+        .join('')
+    : '';
 
   const rawClip = String(opts.clipId || 'cs2SbClip').replace(/[^a-zA-Z0-9_-]/g, '');
   const clipId = rawClip || 'cs2SbClip';
-  const draftMarkup = draftArrow ? renderArrowMarkup(draftArrow, false, true) : '';
+  const draftMarkup =
+    (draftArrow ? renderArrowMarkup(draftArrow, false, true, false) : '') +
+    draftSightlineMarkup +
+    draftUtilityMarkup;
 
-  return `<svg class="cs2-sb-svg${opts.preview ? ' is-preview' : ''}" dir="ltr" viewBox="0 0 1024 1024" role="img" aria-label="${esc(
+  return `<svg class="cs2-sb-svg${opts.preview ? ' is-preview' : ''}" dir="ltr" viewBox="0 0 1024 1024" data-sb-compare="${esc(compareMode)}" role="img" aria-label="${esc(
     `${formatMapLabel(norm.slug)} Strat Board`
   )}">
     <defs>
@@ -601,12 +1069,16 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     <rect x="0" y="0" width="1024" height="1024" rx="20" fill="#0a0f15"></rect>
     ${bgUrl ? `<g clip-path="url(#${esc(clipId)})"><image href="${esc(bgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image></g>` : ''}
     <rect x="4" y="4" width="1016" height="1016" rx="18" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" style="pointer-events:none"></rect>
-    <g class="cs2-sb-items">${itemsSvg}</g>
+    ${sightlinesSvg ? `<g class="cs2-sb-sightlines-layer" data-sb-layer="sightlines" style="pointer-events:none">${sightlinesSvg}</g>` : ''}
+    ${utilitySvg ? `<g class="cs2-sb-utility-layer" data-sb-layer="utility" style="pointer-events:none">${utilitySvg}</g>` : ''}
+    ${beforeSvg ? `<g class="cs2-sb-before-layer" data-sb-layer="before" opacity="${compareMode === 'overlay' ? '0.72' : '0.96'}" style="pointer-events:none">${beforeSvg}</g>` : ''}
+    ${itemsSvg || (layerVis.suggested && compareMode !== 'before') ? `<g class="cs2-sb-items" data-sb-layer="after">${itemsSvg}</g>` : ''}
+    ${timingSvg ? `<g class="cs2-sb-timing-layer" data-sb-layer="timing" style="pointer-events:none">${timingSvg}</g>` : ''}
     ${draftMarkup ? `<g class="cs2-sb-draft" style="pointer-events:none">${draftMarkup}</g>` : ''}
   </svg>`;
 }
 
-export function drawStratStateToCanvas2D(ctx, doc, bgImg = null) {
+export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
   if (!ctx) return;
   const norm = normalizeStratDocument(doc);
   const size = STRAT_CANVAS_SIZE;
@@ -634,92 +1106,239 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null) {
   }
 
   const levelFilter = norm.level || 'upper';
-  const visibleItems = norm.items.filter((it) => !it.level || it.level === levelFilter);
+  const hasBefore = Array.isArray(norm.beforeItems) && norm.beforeItems.length > 0;
+  const rawMode = String(opts.compareMode || norm.compareMode || '').trim().toLowerCase();
+  const compareMode = hasBefore
+    ? (STRAT_COMPARE_MODES.includes(rawMode) ? rawMode : 'overlay')
+    : 'after';
+  const visibleBefore = hasBefore && compareMode !== 'after'
+    ? norm.beforeItems.filter((it) => !it.level || it.level === levelFilter)
+    : [];
+  const visibleItems = !hasBefore || compareMode !== 'before'
+    ? norm.items.filter((it) => !it.level || it.level === levelFilter)
+    : [];
 
-  for (const it of visibleItems) {
-    if (it.kind === 'arrow' && it.points.length >= 2) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(7, 12, 17, 0.88)';
-      ctx.lineWidth = 8.5;
-      ctx.beginPath();
-      it.points.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-
-      ctx.strokeStyle = it.color || '#c8f36b';
-      ctx.lineWidth = 4.2;
-      ctx.beginPath();
-      it.points.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-
-      const head = computeArrowHeadPolygon(it.points);
-      if (head) {
-        ctx.fillStyle = it.color || '#c8f36b';
-        ctx.strokeStyle = 'rgba(7, 12, 17, 0.9)';
-        ctx.lineWidth = 2;
+  const drawItems2D = (list, { isBefore = false } = {}) => {
+    for (const it of list) {
+      if (it.kind === 'arrow' && it.points.length >= 2) {
+        ctx.save();
+        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (isBefore) ctx.setLineDash?.([10, 6]);
+        ctx.strokeStyle = 'rgba(7, 12, 17, 0.88)';
+        ctx.lineWidth = isBefore ? 7.5 : 8.5;
         ctx.beginPath();
-        ctx.moveTo(head.tip.x, head.tip.y);
-        ctx.lineTo(head.left.x, head.left.y);
-        ctx.lineTo(head.right.x, head.right.y);
-        ctx.closePath();
+        it.points.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+
+        ctx.strokeStyle = isBefore ? '#fb7185' : (it.color || '#c8f36b');
+        ctx.lineWidth = isBefore ? 3.8 : 4.2;
+        ctx.beginPath();
+        it.points.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+        ctx.setLineDash?.([]);
+
+        const head = computeArrowHeadPolygon(it.points);
+        if (head) {
+          ctx.fillStyle = isBefore ? '#fb7185' : (it.color || '#c8f36b');
+          ctx.strokeStyle = 'rgba(7, 12, 17, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(head.tip.x, head.tip.y);
+          ctx.lineTo(head.left.x, head.left.y);
+          ctx.lineTo(head.right.x, head.right.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        if (!isBefore && (it.phase || it.offset_sec !== undefined) && it.points[0]) {
+          const pLbl = formatPhaseOffsetLabel(it.phase, it.offset_sec);
+          if (pLbl) {
+            const pCol = STRAT_PHASE_BADGE_STYLE[it.phase]?.color || '#c8f36b';
+            ctx.font = 'bold 11px sans-serif';
+            const pw = Math.max(32, ctx.measureText(pLbl).width + 12);
+            const bx = it.points[0].x;
+            const by = it.points[0].y - 18;
+            ctx.fillStyle = 'rgba(9, 13, 17, 0.92)';
+            ctx.strokeStyle = pCol;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect?.(bx - pw / 2, by - 10, pw, 20, 6);
+            if (!ctx.roundRect) ctx.rect(bx - pw / 2, by - 10, pw, 20);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = pCol;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pLbl, bx, by);
+          }
+        }
+        ctx.restore();
+      } else if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
+        const st = UTILITY_STYLE[it.kind];
+        ctx.save();
+        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, isBefore ? st.r + 3 : st.r, 0, Math.PI * 2);
+        ctx.fillStyle = isBefore ? 'rgba(251, 113, 133, 0.14)' : st.fill;
+        ctx.fill();
+        if (isBefore || it.kind === 'smoke') ctx.setLineDash?.(isBefore ? [5, 4] : [7, 4]);
+        ctx.strokeStyle = isBefore ? '#fb7185' : st.stroke;
+        ctx.lineWidth = isBefore ? 2.4 : 2.8;
+        ctx.stroke();
+        ctx.setLineDash?.([]);
+        ctx.font = isBefore ? 'bold 12px sans-serif' : 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.strokeStyle = 'rgba(7,12,17,0.92)';
+        ctx.lineWidth = 3.5;
+        ctx.strokeText(st.glyph, it.x, it.y);
+        ctx.fillStyle = isBefore ? '#fecdd3' : '#f8fafc';
+        ctx.fillText(st.glyph, it.x, it.y);
+        ctx.restore();
+      } else if (it.kind === 'token') {
+        const isCt = it.side === 'CT';
+        ctx.save();
+        if (isBefore) {
+          ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, 19, 0, Math.PI * 2);
+          ctx.setLineDash?.([4, 3]);
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.setLineDash?.([]);
+        }
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, isBefore ? 15 : 16, 0, Math.PI * 2);
+        ctx.fillStyle = isBefore ? 'rgba(15, 23, 42, 0.88)' : (isCt ? '#0ea5e9' : '#f59e0b');
+        ctx.fill();
+        ctx.strokeStyle = isBefore ? '#fda4af' : '#090d11';
+        ctx.lineWidth = isBefore ? 2.2 : 3;
+        ctx.stroke();
+        ctx.fillStyle = isBefore ? '#fecdd3' : (isCt ? '#031521' : '#1b1002');
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(it.label, it.x, it.y);
+        ctx.restore();
+      } else if (it.kind === 'text') {
+        ctx.save();
+        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.74 : 0.96;
+        ctx.font = 'bold 13.5px sans-serif';
+        const w = Math.max(66, ctx.measureText(it.text).width + 24);
+        ctx.fillStyle = 'rgba(9, 13, 17, 0.88)';
+        ctx.strokeStyle = isBefore ? 'rgba(251, 113, 133, 0.78)' : 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1.5;
+        if (isBefore) ctx.setLineDash?.([4, 3]);
+        ctx.beginPath();
+        ctx.roundRect?.(it.x - w / 2, it.y - 15, w, 30, 8);
+        if (!ctx.roundRect) ctx.rect(it.x - w / 2, it.y - 15, w, 30);
         ctx.fill();
         ctx.stroke();
+        ctx.setLineDash?.([]);
+        ctx.fillStyle = isBefore ? '#fecdd3' : (it.color || '#edf2f5');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(it.text, it.x, it.y);
+        ctx.restore();
       }
-      ctx.restore();
-    } else if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
-      const st = UTILITY_STYLE[it.kind];
+    }
+  };
+
+  const layerVis = normalizeLayerVisibility(opts.layerVisibility);
+  if (layerVis.sightlines && Array.isArray(norm.sightlineItems)) {
+    for (const s of norm.sightlineItems) {
+      if (s.level && s.level !== levelFilter) continue;
+      const g = computeSightlineConeGeometry(s);
       ctx.save();
       ctx.beginPath();
-      ctx.arc(it.x, it.y, st.r, 0, Math.PI * 2);
+      ctx.moveTo(g.cx, g.cy);
+      ctx.arc(g.cx, g.cy, g.lengthPx, g.startRad, g.endRad, false);
+      ctx.closePath();
+      ctx.globalAlpha = g.opacity;
+      ctx.fillStyle = g.color;
+      ctx.fill();
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = g.color;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (layerVis.utility && Array.isArray(norm.utilityItems)) {
+    for (const u of norm.utilityItems) {
+      if (u.level && u.level !== levelFilter) continue;
+      const st = UTILITY_STYLE[u.grenade] || UTILITY_STYLE.smoke;
+      ctx.save();
+      ctx.setLineDash?.([6, 5]);
+      ctx.strokeStyle = st.stroke;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(u.origin.x, u.origin.y);
+      ctx.lineTo(u.landing.x, u.landing.y);
+      ctx.stroke();
+      ctx.setLineDash?.([]);
+      ctx.beginPath();
+      ctx.arc(u.origin.x, u.origin.y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#090d11';
+      ctx.fill();
+      ctx.stroke();
+      if (u.grenade === 'smoke') ctx.setLineDash?.([7, 4]);
+      ctx.beginPath();
+      ctx.arc(u.landing.x, u.landing.y, u.radius, 0, Math.PI * 2);
       ctx.fillStyle = st.fill;
       ctx.fill();
-      if (it.kind === 'smoke') ctx.setLineDash([7, 4]);
-      ctx.strokeStyle = st.stroke;
-      ctx.lineWidth = 2.8;
       ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = 'bold 13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.strokeStyle = 'rgba(7,12,17,0.92)';
-      ctx.lineWidth = 3.5;
-      ctx.strokeText(st.glyph, it.x, it.y);
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(st.glyph, it.x, it.y);
-      ctx.restore();
-    } else if (it.kind === 'token') {
-      const isCt = it.side === 'CT';
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(it.x, it.y, 16, 0, Math.PI * 2);
-      ctx.fillStyle = isCt ? '#0ea5e9' : '#f59e0b';
-      ctx.fill();
-      ctx.strokeStyle = '#090d11';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = isCt ? '#031521' : '#1b1002';
+      ctx.setLineDash?.([]);
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(it.label, it.x, it.y);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(st.glyph, u.landing.x, u.landing.y);
+      if (u.phase || u.offset_sec !== undefined) {
+        const pLbl = formatPhaseOffsetLabel(u.phase, u.offset_sec);
+        if (pLbl) {
+          const pCol = STRAT_PHASE_BADGE_STYLE[u.phase]?.color || '#c8f36b';
+          const pw = Math.max(32, ctx.measureText(pLbl).width + 12);
+          const bx = u.landing.x;
+          const by = u.landing.y - u.radius - 13;
+          ctx.fillStyle = 'rgba(9, 13, 17, 0.92)';
+          ctx.strokeStyle = pCol;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect?.(bx - pw / 2, by - 10, pw, 20, 6);
+          if (!ctx.roundRect) ctx.rect(bx - pw / 2, by - 10, pw, 20);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = pCol;
+          ctx.fillText(pLbl, bx, by);
+        }
+      }
       ctx.restore();
-    } else if (it.kind === 'text') {
+    }
+  }
+  drawItems2D(layerVis.actual ? visibleBefore : [], { isBefore: true });
+  drawItems2D(layerVis.suggested ? visibleItems : [], { isBefore: false });
+  if (layerVis.timing && Array.isArray(norm.timingItems)) {
+    for (const tm of norm.timingItems) {
+      if (tm.level && tm.level !== levelFilter) continue;
       ctx.save();
-      ctx.font = 'bold 13.5px sans-serif';
-      const w = Math.max(66, ctx.measureText(it.text).width + 24);
-      ctx.fillStyle = 'rgba(9, 13, 17, 0.88)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.font = 'bold 11px sans-serif';
+      const w = Math.max(54, ctx.measureText(tm.label || '').width + 18);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = '#c8f36b';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect?.(it.x - w / 2, it.y - 15, w, 30, 8);
-      if (!ctx.roundRect) ctx.rect(it.x - w / 2, it.y - 15, w, 30);
+      ctx.roundRect?.(tm.position.x - w / 2, tm.position.y - 12, w, 24, 6);
+      if (!ctx.roundRect) ctx.rect(tm.position.x - w / 2, tm.position.y - 12, w, 24);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = it.color || '#edf2f5';
+      ctx.fillStyle = '#c8f36b';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(it.text, it.x, it.y);
+      ctx.fillText(tm.label || '', tm.position.x, tm.position.y);
       ctx.restore();
     }
   }
@@ -739,16 +1358,20 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null) {
   ctx.font = 'bold 16px sans-serif';
   ctx.textAlign = 'start';
   ctx.textBaseline = 'top';
-  ctx.fillText(headerText.slice(0, 84), 20, size + 12);
+  ctx.fillText(headerText.slice(0, 76), 20, size + 12);
 
-  if (norm.notes) {
+  if (hasBefore) {
+    ctx.fillStyle = '#fda4af';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`Before (dashed) vs After (solid) · ${compareMode}`, 20, size + 42);
+  } else if (norm.notes) {
     ctx.fillStyle = '#cbd5e1';
     ctx.font = '13px sans-serif';
     ctx.fillText(norm.notes.replace(/\s+/g, ' ').slice(0, 118), 20, size + 40);
   }
 }
 
-export async function exportStratBoardToPngBlob(doc) {
+export async function exportStratBoardToPngBlob(doc, opts = {}) {
   if (typeof document === 'undefined') return null;
   const norm = normalizeStratDocument(doc);
   const bgUrl = resolveStratRadarBgUrl(norm.slug, norm.level);
@@ -766,7 +1389,10 @@ export async function exportStratBoardToPngBlob(doc) {
   canvas.width = STRAT_CANVAS_SIZE;
   canvas.height = STRAT_CANVAS_SIZE + STRAT_PNG_FOOTER_H;
   const ctx = canvas.getContext('2d');
-  drawStratStateToCanvas2D(ctx, norm, bgImg);
+  drawStratStateToCanvas2D(ctx, norm, bgImg, {
+    compareMode: opts.compareMode || norm.compareMode,
+    layerVisibility: opts.layerVisibility,
+  });
 
   return new Promise((resolve) => {
     if (typeof canvas.toBlob === 'function') {
@@ -794,6 +1420,10 @@ export function serializeStratJson(doc) {
   return JSON.stringify(normalizeStratDocument(doc), null, 2);
 }
 
+export function serializeStratV2Json(doc, opts = {}) {
+  return JSON.stringify(convertStratV1ToV2(doc, opts), null, 2);
+}
+
 export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const isFa = locale === 'fa';
   const doc = uiState.doc || normalizeStratDocument();
@@ -808,15 +1438,23 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     { id: 'flash', label: trBoard(locale, 'stratBoard.toolFlash', isFa ? 'فلش' : 'Flash') },
     { id: 'molotov', label: trBoard(locale, 'stratBoard.toolMolotov', isFa ? 'مولوتف' : 'Molotov') },
     { id: 'he', label: trBoard(locale, 'stratBoard.toolHe', isFa ? 'نارنجک HE' : 'HE') },
+    { id: 'utility_vector', label: trBoard(locale, 'stratBoard.toolUtilityVector', isFa ? 'بردار پرتاب' : 'Throw Vector') },
     { id: 'token', label: trBoard(locale, 'stratBoard.toolToken', isFa ? 'مهره بازیکن' : 'Player Token') },
+    { id: 'sightline', label: trBoard(locale, 'stratBoard.toolSightline', isFa ? 'خط دید (FOV)' : 'Hold Cone (FOV)') },
     { id: 'text', label: trBoard(locale, 'stratBoard.toolText', isFa ? 'یادداشت روی مپ' : 'Map Label') },
     { id: 'select', label: trBoard(locale, 'stratBoard.toolSelect', isFa ? 'جابه‌جایی' : 'Move / Select') },
     { id: 'eraser', label: trBoard(locale, 'stratBoard.toolEraser', isFa ? 'پاک‌کن' : 'Eraser') },
   ];
 
+  const layerVis = normalizeLayerVisibility(uiState.layerVisibility);
   const svgHtml = renderStratBoardSvgMarkup(doc, {
     draftArrow: uiState.draftArrow,
+    draftSightline: uiState.draftSightline,
+    draftUtilityVector: uiState.draftUtilityVector,
     selectedItemId: uiState.selectedItemId,
+    selectedSightlineId: uiState.selectedSightlineId,
+    selectedUtilityId: uiState.selectedUtilityId,
+    layerVisibility: layerVis,
   });
 
   const textPromptHtml = uiState.textPrompt
@@ -833,6 +1471,110 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           <button type="button" class="btn btn--ghost btn--sm" data-sb-action="cancel-text">${esc(trBoard(locale, 'stratBoard.cancelBtn', isFa ? 'لغو' : 'Cancel'))}</button>
         </div>
       </form>`
+    : '';
+
+  const hasBefore = Array.isArray(doc.beforeItems) && doc.beforeItems.length > 0;
+  const compareMode = hasBefore
+    ? (STRAT_COMPARE_MODES.includes(doc.compareMode) ? doc.compareMode : 'overlay')
+    : 'after';
+
+  const sourceParts = [];
+  if (doc.sourceContext?.roundNumber != null) {
+    sourceParts.push(
+      isFa ? `راند ${doc.sourceContext.roundNumber}` : `Round ${doc.sourceContext.roundNumber}`
+    );
+  }
+  if (doc.sourceContext?.tick != null) {
+    sourceParts.push(
+      isFa ? `تیک ${doc.sourceContext.tick}` : `Tick ${doc.sourceContext.tick}`
+    );
+  } else if (doc.sourceContext?.sec != null) {
+    sourceParts.push(
+      isFa ? `${Math.round(doc.sourceContext.sec)} ثانیه` : `${Math.round(doc.sourceContext.sec)}s`
+    );
+  }
+  if (doc.sourceContext?.callout) {
+    sourceParts.push(doc.sourceContext.callout);
+  }
+  const sourceMetaLine = sourceParts.join(' · ');
+  const replayReturnUrl = buildStratReplayReturnUrl(doc);
+  const bannerTitle = doc.isCoachDraft
+    ? hasBefore
+      ? trBoard(
+          locale,
+          'stratBoard.beforeAfterTitle',
+          isFa
+            ? 'پیش‌نمایش سناریوی اصلاحی مربی (قبل / بعد)'
+            : 'Coach Before / After Correction Preview'
+        )
+      : trBoard(
+          locale,
+          'stratBoard.coachDraftTitle',
+          isFa ? 'پیش‌نمایش سناریوی پیشنهادی مربی (آمادهٔ ویرایش)' : 'Coach Suggested Strat Draft (Editable)'
+        )
+    : doc.sourceContext
+      ? trBoard(
+          locale,
+          'stratBoard.replaySceneTitle',
+          isFa
+            ? 'صحنهٔ بازپخش ۲بعدی (آمادهٔ مقایسه و اصلاح تاکتیک)'
+            : '2D Replay Scene (Ready to Compare & Refine)'
+        )
+      : trBoard(
+          locale,
+          'stratBoard.beforeAfterTitle',
+          isFa
+            ? 'پیش‌نمایش سناریوی اصلاحی مربی (قبل / بعد)'
+            : 'Coach Before / After Correction Preview'
+        );
+
+  const compareSegHtml = hasBefore
+    ? `<div class="sb-compare-seg" role="group" aria-keyshortcuts="B" title="${esc(trBoard(locale, 'stratBoard.compareShortcutHint', isFa ? 'کلید میانبر B برای جابه‌جایی سریع بین Overlay / Before / After' : 'Press B to cycle Overlay / Before / After'))}" aria-label="${esc(trBoard(locale, 'stratBoard.compareAria', isFa ? 'حالت نمایش قبل و بعد' : 'Before and After compare view'))}">
+        <button type="button" class="sb-compare-btn${compareMode === 'overlay' ? ' is-active' : ''}" data-sb-compare-mode="overlay" aria-pressed="${compareMode === 'overlay' ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.compareOverlay', isFa ? 'مقایسه هم‌زمان' : 'Overlay'))}</button>
+        <button type="button" class="sb-compare-btn is-before${compareMode === 'before' ? ' is-active' : ''}" data-sb-compare-mode="before" aria-pressed="${compareMode === 'before' ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.compareBefore', isFa ? 'موقعیت واقعی (Before)' : 'Before (Actual)'))}</button>
+        <button type="button" class="sb-compare-btn is-after${compareMode === 'after' ? ' is-active' : ''}" data-sb-compare-mode="after" aria-pressed="${compareMode === 'after' ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.compareAfter', isFa ? 'پیشنهاد مربی (After)' : 'After (Suggested)'))}</button>
+      </div>`
+    : '';
+
+  const replayBackBtnHtml = replayReturnUrl
+    ? `<a
+        href="${esc(replayReturnUrl)}"
+        class="sb-replay-back-btn"
+        data-nav-link
+        data-sb-action="back-to-replay"
+        data-sb-replay-url="${esc(replayReturnUrl)}"
+      >
+        <span aria-hidden="true">${isFa ? '↪' : '↩'}</span>
+        <span>${esc(trBoard(locale, 'stratBoard.backToReplay', isFa ? 'بازگشت به همان لحظه در بازپخش ۲بعدی' : 'Back to exact 2D Replay moment'))}</span>
+      </a>`
+    : '';
+
+  const draftCompareBarHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext)
+    ? `
+      <div class="sb-draft-banner" data-sb-draft-banner>
+        <div class="sb-draft-banner__info">
+          <strong class="sb-draft-banner__title">${esc(bannerTitle)}</strong>
+          ${
+            sourceMetaLine
+              ? `<span class="sb-draft-banner__meta num dir-ltr">${esc(sourceMetaLine)}</span>`
+              : ''
+          }
+          ${
+            hasBefore
+              ? `<span class="sb-compare-legend num">
+                  <span class="sb-legend-item is-before"><i aria-hidden="true"></i>${esc(trBoard(locale, 'stratBoard.legendBefore', isFa ? `قبل (${doc.beforeItems.length})` : `Before (${doc.beforeItems.length})`, { count: doc.beforeItems.length }))}</span>
+                  <span aria-hidden="true">·</span>
+                  <span class="sb-legend-item is-after"><i aria-hidden="true"></i>${esc(trBoard(locale, 'stratBoard.legendAfter', isFa ? `بعد (${doc.items.length})` : `After (${doc.items.length})`, { count: doc.items.length }))}</span>
+                </span>`
+              : ''
+          }
+        </div>
+        ${
+          compareSegHtml || replayBackBtnHtml
+            ? `<div class="sb-draft-banner__actions">${replayBackBtnHtml}${compareSegHtml}</div>`
+            : ''
+        }
+      </div>`
     : '';
 
   return `
@@ -870,7 +1612,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         <div class="sb-history-actions">
           <button type="button" class="btn btn--ghost btn--sm" data-sb-action="undo" ${uiState.canUndo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.undo', isFa ? 'برگشت (Undo)' : 'Undo'))}</button>
           <button type="button" class="btn btn--ghost btn--sm" data-sb-action="redo" ${uiState.canRedo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.redo', isFa ? 'بازگشت مجدد (Redo)' : 'Redo'))}</button>
-          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
         </div>
       </div>
 
@@ -899,6 +1641,20 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               return `<button type="button" class="sb-token-chip is-${isCt ? 'ct' : 't'}${isSel ? ' is-active' : ''}" data-sb-token="${tk}" aria-pressed="${isSel ? 'true' : 'false'}">${tk}</button>`;
             }).join('')}
           </div>
+
+          <div class="sb-phases-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}">
+            ${[
+              { id: '', label: trBoard(locale, 'stratBoard.phaseNone', isFa ? 'بدون فاز' : 'No phase') },
+              { id: 'phase_1', label: '0s' },
+              { id: 'phase_2', label: '+3s' },
+              { id: 'phase_3', label: '+6s' },
+            ]
+              .map((ph) => {
+                const isSel = (uiState.activePhase || '') === ph.id;
+                return `<button type="button" class="sb-phase-chip${isSel ? ' is-active' : ''}" data-sb-phase="${ph.id}" aria-pressed="${isSel ? 'true' : 'false'}">${esc(ph.label)}</button>`;
+              })
+              .join('')}
+          </div>
         </div>
       </div>
 
@@ -906,7 +1662,24 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
 
       <div class="sb-workspace">
         <div class="sb-canvas-col">
-          <div class="sb-stage" data-sb-stage>${svgHtml}</div>
+          ${draftCompareBarHtml}
+          <div class="sb-stage-wrap"${hasBefore ? ` data-sb-canvas-compare="${esc(compareMode)}"` : ''}>
+            ${
+              hasBefore
+                ? `<div class="sb-stage-compare-badge is-${esc(compareMode)}" aria-hidden="true">
+                    <span>${esc(
+                      compareMode === 'before'
+                        ? trBoard(locale, 'stratBoard.compareBadgeBefore', isFa ? 'Before · واقعی' : 'Before · Actual')
+                        : compareMode === 'after'
+                          ? trBoard(locale, 'stratBoard.compareBadgeAfter', isFa ? 'After · پیشنهادی' : 'After · Suggested')
+                          : trBoard(locale, 'stratBoard.compareBadgeOverlay', isFa ? 'Overlay · مقایسه' : 'Overlay')
+                    )}</span>
+                    <kbd class="sb-stage-compare-badge__kbd">B</kbd>
+                  </div>`
+                : ''
+            }
+            <div class="sb-stage" data-sb-stage>${svgHtml}</div>
+          </div>
           <p class="sb-hint">${esc(
             trBoard(
               locale,
@@ -938,6 +1711,90 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               )}"
             >${esc(doc.notes)}</textarea>
           </div>
+
+          <div class="sb-layers-card" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.layersAria', isFa ? 'کنترل نمایش لایه‌های تخته تاکتیک' : 'Strat board layer visibility controls'))}">
+            <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.layersHeading', isFa ? 'لایه‌های نقشه' : 'Map Layers'))}</h3>
+            <div class="sb-layers-list">
+              ${[
+                { key: 'actual', label: trBoard(locale, 'stratBoard.layerActual', isFa ? 'واقعی (Before)' : 'Actual (Before)'), count: (doc.beforeItems || []).length },
+                { key: 'suggested', label: trBoard(locale, 'stratBoard.layerSuggested', isFa ? 'پیشنهادی (After)' : 'Suggested (After)'), count: (doc.items || []).length },
+                { key: 'utility', label: trBoard(locale, 'stratBoard.layerUtility', isFa ? 'بردار یوتیلیتی' : 'Utility Vectors'), count: (doc.utilityItems || []).length },
+                { key: 'sightlines', label: trBoard(locale, 'stratBoard.layerSightlines', isFa ? 'خط دید (FOV)' : 'Sightlines (FOV)'), count: (doc.sightlineItems || []).length },
+                { key: 'timing', label: trBoard(locale, 'stratBoard.layerTiming', isFa ? 'زمان‌بندی' : 'Timing Markers'), count: (doc.timingItems || []).length },
+              ]
+                .map((ly) => {
+                  const active = layerVis[ly.key] !== false;
+                  return `<button type="button" class="sb-layer-toggle${active ? ' is-active' : ''}" data-sb-toggle-layer="${ly.key}" aria-pressed="${active ? 'true' : 'false'}">
+                    <span class="sb-layer-toggle__name">${esc(ly.label)}</span>
+                    <span class="sb-layer-toggle__count num">${ly.count}</span>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+          </div>
+
+          ${(() => {
+            const selCone = uiState.selectedSightlineId
+              ? (doc.sightlineItems || []).find((s) => s.id === uiState.selectedSightlineId)
+              : null;
+            if (activeTool !== 'sightline' && !selCone) return '';
+            const cfg = selCone || uiState.sightlineDraft || { angle_deg: -90, fov_deg: 38, length_px: 170, opacity: 0.28 };
+            const angleVal = Math.round(Number(cfg.angle_deg ?? -90));
+            const fovVal = Math.round(Number(cfg.fov_deg ?? 38));
+            const lenVal = Math.round(Number(cfg.length_px ?? 170));
+            const opVal = Number(cfg.opacity ?? 0.28).toFixed(2);
+            return `<div class="sb-cone-card" data-sb-cone-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}">
+              <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}</h3>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneAngleLabel', isFa ? 'زاویه' : 'Angle'))}</span><strong class="num dir-ltr" data-sb-cone-val="angle_deg">${angleVal}°</strong></span>
+                <input type="range" class="sb-cone-range" data-sb-cone-param="angle_deg" min="-180" max="180" step="1" value="${angleVal}" />
+              </label>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneFovLabel', isFa ? 'گستردگی FOV' : 'FOV Spread'))}</span><strong class="num dir-ltr" data-sb-cone-val="fov_deg">${fovVal}°</strong></span>
+                <input type="range" class="sb-cone-range" data-sb-cone-param="fov_deg" min="5" max="140" step="1" value="${fovVal}" />
+              </label>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneLengthLabel', isFa ? 'طول' : 'Length'))}</span><strong class="num dir-ltr" data-sb-cone-val="length_px">${lenVal}px</strong></span>
+                <input type="range" class="sb-cone-range" data-sb-cone-param="length_px" min="20" max="420" step="5" value="${lenVal}" />
+              </label>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneOpacityLabel', isFa ? 'شفافیت' : 'Opacity'))}</span><strong class="num dir-ltr" data-sb-cone-val="opacity">${opVal}</strong></span>
+                <input type="range" class="sb-cone-range" data-sb-cone-param="opacity" min="0.05" max="0.90" step="0.05" value="${opVal}" />
+              </label>
+              ${selCone ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-cone">${esc(trBoard(locale, 'stratBoard.coneDeleteBtn', isFa ? 'حذف مخروط' : 'Delete Cone'))}</button>` : ''}
+              <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.coneHint', isFa ? 'برای رسم مخروط زاویهٔ هولد، روی نقطهٔ ایستادن بازیکن کلیک کنید و به سمت خط دید بکشید.' : 'Click where the player holds and drag toward the aim line to place a FOV cone.'))}</p>
+            </div>`;
+          })()}
+
+          ${(() => {
+            const selVec = uiState.selectedUtilityId
+              ? (doc.utilityItems || []).find((u) => u.id === uiState.selectedUtilityId)
+              : null;
+            if (activeTool !== 'utility_vector' && !selVec) return '';
+            const cfg = selVec || uiState.uvecDraft || { grenade: 'smoke', radius: 36, throw_style: 'stand' };
+            const radVal = Math.round(Number(cfg.radius ?? 36));
+            return `<div class="sb-cone-card sb-uvec-card" data-sb-uvec-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}">
+              <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}</h3>
+              <div class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecGrenadeLabel', isFa ? 'نوع نارنجک' : 'Grenade Type'))}</span></span>
+                <div class="sb-uvec-grenades">
+                  ${['smoke', 'flash', 'molotov', 'he'].map((gr) => `<button type="button" class="sb-tool-btn${cfg.grenade === gr ? ' is-active' : ''}" data-sb-uvec-grenade="${gr}" aria-pressed="${cfg.grenade === gr ? 'true' : 'false'}">${esc(trBoard(locale, `stratBoard.tool${gr.charAt(0).toUpperCase()}${gr.slice(1)}`, gr))}</button>`).join('')}
+                </div>
+              </div>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecRadiusLabel', isFa ? 'شعاع اثر' : 'Effect Radius'))}</span><strong class="num dir-ltr" data-sb-uvec-val="radius">${radVal}px</strong></span>
+                <input type="range" class="sb-cone-range" data-sb-uvec-param="radius" min="6" max="120" step="2" value="${radVal}" />
+              </label>
+              <label class="sb-cone-field">
+                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecThrowStyleLabel', isFa ? 'روش پرتاب' : 'Throw Style'))}</span></span>
+                <select class="sb-select" data-sb-uvec-param="throw_style">
+                  ${['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash'].map((ts) => `<option value="${ts}"${cfg.throw_style === ts ? ' selected' : ''}>${ts}</option>`).join('')}
+                </select>
+              </label>
+              ${selVec ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-uvec">${esc(trBoard(locale, 'stratBoard.uvecDeleteBtn', isFa ? 'حذف بردار' : 'Delete Vector'))}</button>` : ''}
+              <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.uvecHint', isFa ? 'از نقطهٔ پرتاب بکشید تا محل فرود و شعاع اثر مشخص شود.' : 'Click at throw origin and drag to the landing spot to set blast radius.'))}</p>
+            </div>`;
+          })()}
 
           <div class="sb-export-card">
             <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.exportHeading', isFa ? 'خروجی و فایل تاکتیک' : 'Export & Strat Files'))}</h3>
@@ -977,25 +1834,43 @@ export function mountStratBoard(hostEl, opts = {}) {
     })
   );
 
+  const initialDocSnap = history.get();
+  const initialHasBefore = Array.isArray(initialDocSnap.beforeItems) && initialDocSnap.beforeItems.length > 0;
+  const initialLayerVis = normalizeLayerVisibility(opts.initialDoc?.layer_visibility || opts.initialDoc?.layerVisibility);
   const uiState = {
-    doc: history.get(),
+    doc: initialDocSnap,
     activeTool: 'arrow',
     activeColor: '#c8f36b',
     activeToken: 'T1',
+    activePhase: '',
     selectedItemId: '',
+    selectedSightlineId: '',
+    selectedUtilityId: '',
     draftArrow: null,
+    draftSightline: null,
+    draftUtilityVector: null,
+    sightlineDraft: { angle_deg: -90, fov_deg: 38, length_px: 170, opacity: 0.28 },
+    uvecDraft: { grenade: 'smoke', radius: 36, throw_style: 'stand' },
     textPrompt: null,
     textPromptValue: '',
+    layerVisibility: initialHasBefore && initialDocSnap.compareMode
+      ? applyCompareModeToVisibility(initialDocSnap.compareMode, initialLayerVis)
+      : initialLayerVis,
     canUndo: false,
     canRedo: false,
   };
 
   let activePointerId = null;
   let draggingItemId = '';
+  let draggingSightlineId = '';
+  let draggingUtilityId = '';
   let dragStartPt = null;
   let dragOrigPos = null;
+  let dragOrigVec = null;
   let didDragMove = false;
   let arrowPoints = [];
+  let sightlineOrigin = null;
+  let uvecOrigin = null;
 
   const getLocaleVal = () => (typeof opts.getLocale === 'function' ? opts.getLocale() : getLocale());
 
@@ -1022,7 +1897,12 @@ export function mountStratBoard(hostEl, opts = {}) {
     if (!stage) return;
     stage.innerHTML = renderStratBoardSvgMarkup(uiState.doc, {
       draftArrow: uiState.draftArrow,
+      draftSightline: uiState.draftSightline,
+      draftUtilityVector: uiState.draftUtilityVector,
       selectedItemId: uiState.selectedItemId,
+      selectedSightlineId: uiState.selectedSightlineId,
+      selectedUtilityId: uiState.selectedUtilityId,
+      layerVisibility: uiState.layerVisibility,
     });
   };
 
@@ -1081,23 +1961,147 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     const level = uiState.doc.level || 'upper';
+    const hasBeforeNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+    const isEditingSuggested = ['arrow', 'token', 'text', 'smoke', 'flash', 'molotov', 'he'].includes(uiState.activeTool);
+    if (isEditingSuggested && hasBeforeNow && (uiState.doc.compareMode === 'before' || uiState.layerVisibility.suggested === false)) {
+      history.replaceWithoutHistory((d) => ({ ...d, compareMode: 'overlay' }));
+      uiState.layerVisibility = applyCompareModeToVisibility('overlay', uiState.layerVisibility);
+      const locNow = getLocaleVal();
+      toast(
+        trBoard(
+          locNow,
+          'stratBoard.compareAutoOverlayToast',
+          locNow === 'fa'
+            ? 'برای نمایش تغییرات جدید روی بوم، نما به حالت Overlay تغییر کرد.'
+            : 'Switched to Overlay view so your new edit is visible.'
+        ),
+        'info'
+      );
+      if (uiState.activeTool !== 'arrow') {
+        syncFromHistory();
+      }
+    }
 
     if (uiState.activeTool === 'arrow') {
       arrowPoints = [pt];
-      uiState.draftArrow = { kind: 'arrow', points: [pt, pt], color: uiState.activeColor };
+      uiState.draftArrow = {
+        kind: 'arrow',
+        points: [pt, pt],
+        color: uiState.activeColor,
+        ...(uiState.activePhase
+          ? { phase: uiState.activePhase, offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[uiState.activePhase] }
+          : {}),
+      };
+      return;
+    }
+
+    if (uiState.activeTool === 'utility_vector') {
+      if ((uiState.doc.utilityItems || []).length >= STRAT_LIMITS.maxUtilityVectors) {
+        const locNow = getLocaleVal();
+        toast(trBoard(locNow, 'stratBoard.uvecLimitToast', locNow === 'fa' ? 'سقف مجاز تعداد بردار یوتیلیتی (۶۴) پر شده است.' : 'Maximum utility vector limit (64) reached.'), 'warn');
+        activePointerId = null;
+        return;
+      }
+      if (!uiState.layerVisibility.utility) {
+        uiState.layerVisibility = { ...uiState.layerVisibility, utility: true };
+      }
+      uvecOrigin = pt;
+      const gType = uiState.uvecDraft.grenade || 'smoke';
+      uiState.draftUtilityVector = {
+        id: 'draft-uvec',
+        kind: 'utility_vector',
+        grenade: gType,
+        origin: { x: pt.x, y: pt.y },
+        landing: { x: pt.x, y: pt.y },
+        radius: uiState.uvecDraft.radius || STRAT_UTILITY_DEFAULT_RADII[gType] || 32,
+        throw_style: uiState.uvecDraft.throw_style || 'stand',
+        side: uiState.doc.side || 'T',
+        level,
+        ...(uiState.activePhase
+          ? { phase: uiState.activePhase, offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[uiState.activePhase] }
+          : {}),
+      };
+      updateStageFast();
+      return;
+    }
+
+    if (uiState.activeTool === 'sightline') {
+      if ((uiState.doc.sightlineItems || []).length >= STRAT_LIMITS.maxSightlines) {
+        const locNow = getLocaleVal();
+        toast(trBoard(locNow, 'stratBoard.coneLimitToast', locNow === 'fa' ? 'سقف مجاز تعداد مخروط خط دید (۴۸) پر شده است.' : 'Maximum sightline cone limit (48) reached.'), 'warn');
+        activePointerId = null;
+        return;
+      }
+      if (!uiState.layerVisibility.sightlines) {
+        uiState.layerVisibility = { ...uiState.layerVisibility, sightlines: true };
+      }
+      sightlineOrigin = pt;
+      uiState.draftSightline = {
+        id: 'draft-cone',
+        kind: 'sightline_cone',
+        position: pt,
+        angle_deg: uiState.sightlineDraft.angle_deg,
+        fov_deg: uiState.sightlineDraft.fov_deg,
+        length_px: uiState.sightlineDraft.length_px,
+        opacity: uiState.sightlineDraft.opacity,
+        side: uiState.doc.side || 'T',
+        color: uiState.activeColor,
+        level,
+      };
+      updateStageFast();
       return;
     }
 
     if (uiState.activeTool === 'select') {
       const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level);
-      uiState.selectedItemId = hit ? hit.id : '';
-      if (hit && hit.kind !== 'arrow') {
-        draggingItemId = hit.id;
+      if (hit) {
+        uiState.selectedItemId = hit.id;
+        uiState.selectedSightlineId = '';
+        draggingSightlineId = '';
+        if (hit.kind !== 'arrow') {
+          draggingItemId = hit.id;
+          dragStartPt = pt;
+          dragOrigPos = { x: hit.x, y: hit.y };
+          didDragMove = false;
+        } else {
+          draggingItemId = '';
+          dragStartPt = null;
+          dragOrigPos = null;
+          render();
+        }
+        return;
+      }
+      const uvecHit = uiState.layerVisibility.utility
+        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level)
+        : null;
+      if (uvecHit) {
+        uiState.selectedItemId = '';
+        uiState.selectedSightlineId = '';
+        uiState.selectedUtilityId = uvecHit.id;
+        draggingItemId = '';
+        draggingSightlineId = '';
+        draggingUtilityId = uvecHit.id;
         dragStartPt = pt;
-        dragOrigPos = { x: hit.x, y: hit.y };
+        dragOrigVec = { origin: { ...uvecHit.origin }, landing: { ...uvecHit.landing } };
+        didDragMove = false;
+        return;
+      }
+      const coneHit = uiState.layerVisibility.sightlines
+        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level)
+        : null;
+      uiState.selectedItemId = '';
+      uiState.selectedUtilityId = '';
+      draggingItemId = '';
+      draggingUtilityId = '';
+      if (coneHit) {
+        uiState.selectedSightlineId = coneHit.id;
+        draggingSightlineId = coneHit.id;
+        dragStartPt = pt;
+        dragOrigPos = { x: coneHit.position.x, y: coneHit.position.y };
         didDragMove = false;
       } else {
-        draggingItemId = '';
+        uiState.selectedSightlineId = '';
+        draggingSightlineId = '';
         dragStartPt = null;
         dragOrigPos = null;
         render();
@@ -1110,6 +2114,34 @@ export function mountStratBoard(hostEl, opts = {}) {
       if (hit) {
         history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== hit.id) }));
         if (uiState.selectedItemId === hit.id) uiState.selectedItemId = '';
+        render();
+        activePointerId = null;
+        return;
+      }
+      const uvecHit = uiState.layerVisibility.utility
+        ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level)
+        : null;
+      if (uvecHit) {
+        history.commit((d) => {
+          const nextVecs = (d.utilityItems || []).filter((u) => u.id !== uvecHit.id);
+          const { utilityItems: _old, ...rest } = d;
+          return nextVecs.length ? { ...rest, utilityItems: nextVecs } : rest;
+        });
+        if (uiState.selectedUtilityId === uvecHit.id) uiState.selectedUtilityId = '';
+        render();
+        activePointerId = null;
+        return;
+      }
+      const coneHit = uiState.layerVisibility.sightlines
+        ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level)
+        : null;
+      if (coneHit) {
+        history.commit((d) => {
+          const nextCones = (d.sightlineItems || []).filter((s) => s.id !== coneHit.id);
+          const { sightlineItems: _old, ...rest } = d;
+          return nextCones.length ? { ...rest, sightlineItems: nextCones } : rest;
+        });
+        if (uiState.selectedSightlineId === coneHit.id) uiState.selectedSightlineId = '';
         render();
       }
       activePointerId = null;
@@ -1179,6 +2211,17 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    if (uiState.activeTool === 'sightline' && sightlineOrigin && uiState.draftSightline) {
+      const { angle_deg, length_px } = computeConeAngleAndLength(sightlineOrigin, pt, uiState.sightlineDraft.length_px);
+      uiState.draftSightline = {
+        ...uiState.draftSightline,
+        angle_deg,
+        length_px,
+      };
+      updateStageFast();
+      return;
+    }
+
     if (uiState.activeTool === 'select' && draggingItemId && dragStartPt && dragOrigPos) {
       const dx = pt.x - dragStartPt.x;
       const dy = pt.y - dragStartPt.y;
@@ -1189,6 +2232,47 @@ export function mountStratBoard(hostEl, opts = {}) {
         ...uiState.doc,
         items: uiState.doc.items.map((it) =>
           it.id === draggingItemId ? { ...it, x: nextX, y: nextY } : it
+        ),
+      };
+      updateStageFast();
+      return;
+    }
+
+    if (uiState.activeTool === 'utility_vector' && uvecOrigin && uiState.draftUtilityVector) {
+      uiState.draftUtilityVector = {
+        ...uiState.draftUtilityVector,
+        landing: { x: pt.x, y: pt.y },
+      };
+      updateStageFast();
+      return;
+    }
+
+    if (uiState.activeTool === 'select' && draggingUtilityId && dragStartPt && dragOrigVec) {
+      const dx = pt.x - dragStartPt.x;
+      const dy = pt.y - dragStartPt.y;
+      if (Math.hypot(dx, dy) >= 2) didDragMove = true;
+      const nextOrigin = { x: clampCoord(dragOrigVec.origin.x + dx), y: clampCoord(dragOrigVec.origin.y + dy) };
+      const nextLanding = { x: clampCoord(dragOrigVec.landing.x + dx), y: clampCoord(dragOrigVec.landing.y + dy) };
+      uiState.doc = {
+        ...uiState.doc,
+        utilityItems: (uiState.doc.utilityItems || []).map((u) =>
+          u.id === draggingUtilityId ? { ...u, origin: nextOrigin, landing: nextLanding } : u
+        ),
+      };
+      updateStageFast();
+      return;
+    }
+
+    if (uiState.activeTool === 'select' && draggingSightlineId && dragStartPt && dragOrigPos) {
+      const dx = pt.x - dragStartPt.x;
+      const dy = pt.y - dragStartPt.y;
+      if (Math.hypot(dx, dy) >= 2) didDragMove = true;
+      const nextX = clampCoord(dragOrigPos.x + dx);
+      const nextY = clampCoord(dragOrigPos.y + dy);
+      uiState.doc = {
+        ...uiState.doc,
+        sightlineItems: (uiState.doc.sightlineItems || []).map((s) =>
+          s.id === draggingSightlineId ? { ...s, position: { x: nextX, y: nextY } } : s
         ),
       };
       updateStageFast();
@@ -1217,10 +2301,65 @@ export function mountStratBoard(hostEl, opts = {}) {
                 points: raw,
                 color: uiState.activeColor,
                 level: d.level || 'upper',
+                ...(uiState.activePhase
+                  ? { phase: uiState.activePhase, offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[uiState.activePhase] }
+                  : {}),
               },
             ],
           }));
         }
+      }
+      render();
+      return;
+    }
+
+    if (uiState.activeTool === 'utility_vector' && uvecOrigin && uiState.draftUtilityVector) {
+      const vec = sanitizeUtilityVectorItem(
+        {
+          ...uiState.draftUtilityVector,
+          id: makeItemId('uvec'),
+        },
+        { multiLevel: isMultiLevelStratMap(uiState.doc.slug) }
+      );
+      uvecOrigin = null;
+      uiState.draftUtilityVector = null;
+      if (vec) {
+        history.commit((d) => ({
+          ...d,
+          utilityItems: [...(d.utilityItems || []), vec].slice(0, STRAT_LIMITS.maxUtilityVectors),
+        }));
+        uiState.selectedUtilityId = vec.id;
+        uiState.selectedSightlineId = '';
+        uiState.selectedItemId = '';
+      }
+      render();
+      return;
+    }
+
+    if (uiState.activeTool === 'sightline' && sightlineOrigin && uiState.draftSightline) {
+      const cone = sanitizeSightlineConeItem(
+        {
+          ...uiState.draftSightline,
+          id: makeItemId('fov'),
+        },
+        { multiLevel: isMultiLevelStratMap(uiState.doc.slug) }
+      );
+      sightlineOrigin = null;
+      uiState.draftSightline = null;
+      if (cone) {
+        uiState.sightlineDraft = {
+          angle_deg: cone.angle_deg,
+          fov_deg: cone.fov_deg,
+          length_px: cone.length_px,
+          opacity: cone.opacity,
+        };
+        history.commit((d) => ({
+          ...d,
+          sightlineItems: [...(d.sightlineItems || []), cone].slice(0, STRAT_LIMITS.maxSightlines),
+        }));
+        uiState.selectedSightlineId = cone.id;
+        uiState.selectedUtilityId = '';
+        uiState.selectedItemId = '';
       }
       render();
       return;
@@ -1236,6 +2375,40 @@ export function mountStratBoard(hostEl, opts = {}) {
         history.commit((d) => ({
           ...d,
           items: d.items.map((it) => (it.id === draggedId ? movedItem : it)),
+        }));
+      }
+      didDragMove = false;
+      render();
+      return;
+    }
+
+    if (uiState.activeTool === 'select' && draggingUtilityId) {
+      const draggedId = draggingUtilityId;
+      const movedVec = (uiState.doc.utilityItems || []).find((u) => u.id === draggedId);
+      draggingUtilityId = '';
+      dragStartPt = null;
+      dragOrigVec = null;
+      if (didDragMove && movedVec) {
+        history.commit((d) => ({
+          ...d,
+          utilityItems: (d.utilityItems || []).map((u) => (u.id === draggedId ? movedVec : u)),
+        }));
+      }
+      didDragMove = false;
+      render();
+      return;
+    }
+
+    if (uiState.activeTool === 'select' && draggingSightlineId) {
+      const draggedId = draggingSightlineId;
+      const movedCone = (uiState.doc.sightlineItems || []).find((s) => s.id === draggedId);
+      draggingSightlineId = '';
+      dragStartPt = null;
+      dragOrigPos = null;
+      if (didDragMove && movedCone) {
+        history.commit((d) => ({
+          ...d,
+          sightlineItems: (d.sightlineItems || []).map((s) => (s.id === draggedId ? movedCone : s)),
         }));
       }
       didDragMove = false;
@@ -1270,6 +2443,45 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    const phaseBtn = target.closest('[data-sb-phase]');
+    if (phaseBtn) {
+      const ph = String(phaseBtn.getAttribute('data-sb-phase') || '').trim();
+      uiState.activePhase = STRAT_TIMING_PHASES.includes(ph) ? ph : '';
+      if (uiState.selectedUtilityId) {
+        history.commit((d) => ({
+          ...d,
+          utilityItems: (d.utilityItems || []).map((u) => {
+            if (u.id !== uiState.selectedUtilityId) return u;
+            const { phase: _p, offset_sec: _o, ...rest } = u;
+            return uiState.activePhase
+              ? { ...rest, phase: uiState.activePhase, offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[uiState.activePhase] }
+              : rest;
+          }),
+        }));
+      }
+      render();
+      return;
+    }
+
+    const uvecGrBtn = target.closest('[data-sb-uvec-grenade]');
+    if (uvecGrBtn) {
+      const gr = String(uvecGrBtn.getAttribute('data-sb-uvec-grenade') || 'smoke').trim();
+      if (['smoke', 'flash', 'molotov', 'he'].includes(gr)) {
+        const nextRadius = STRAT_UTILITY_DEFAULT_RADII[gr] || 32;
+        uiState.uvecDraft = { ...uiState.uvecDraft, grenade: gr, radius: nextRadius };
+        if (uiState.selectedUtilityId) {
+          history.commit((d) => ({
+            ...d,
+            utilityItems: (d.utilityItems || []).map((u) =>
+              u.id === uiState.selectedUtilityId ? { ...u, grenade: gr, radius: nextRadius } : u
+            ),
+          }));
+        }
+        render();
+      }
+      return;
+    }
+
     const sideBtn = target.closest('[data-sb-side]');
     if (sideBtn) {
       const nextSide = sideBtn.getAttribute('data-sb-side') === 'CT' ? 'CT' : 'T';
@@ -1287,6 +2499,36 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    const cmpBtn = target.closest('[data-sb-compare-mode]');
+    if (cmpBtn) {
+      const reqMode = String(cmpBtn.getAttribute('data-sb-compare-mode') || '').trim().toLowerCase();
+      if (STRAT_COMPARE_MODES.includes(reqMode)) {
+        history.replaceWithoutHistory((d) => ({ ...d, compareMode: reqMode }));
+        uiState.layerVisibility = applyCompareModeToVisibility(reqMode, uiState.layerVisibility);
+        render();
+      }
+      return;
+    }
+
+    const layerBtn = target.closest('[data-sb-toggle-layer]');
+    if (layerBtn) {
+      const layerKey = String(layerBtn.getAttribute('data-sb-toggle-layer') || '').trim();
+      if (STRAT_LAYER_KEYS.includes(layerKey)) {
+        const nextVis = {
+          ...uiState.layerVisibility,
+          [layerKey]: uiState.layerVisibility[layerKey] === false,
+        };
+        uiState.layerVisibility = nextVis;
+        const hasBeforeNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+        if (hasBeforeNow && (layerKey === 'actual' || layerKey === 'suggested')) {
+          const derivedMode = deriveCompareModeFromVisibility(nextVis, true);
+          history.replaceWithoutHistory((d) => ({ ...d, compareMode: derivedMode }));
+        }
+        render();
+      }
+      return;
+    }
+
     const actBtn = target.closest('[data-sb-action]');
     if (!actBtn) return;
     const act = actBtn.getAttribute('data-sb-action');
@@ -1294,21 +2536,63 @@ export function mountStratBoard(hostEl, opts = {}) {
     const isFa = loc === 'fa';
 
     if (act === 'undo') {
-      history.undo();
+      const restored = history.undo();
       uiState.selectedItemId = '';
+      if (uiState.selectedSightlineId && !(restored.sightlineItems || []).some((s) => s.id === uiState.selectedSightlineId)) {
+        uiState.selectedSightlineId = '';
+      }
+      if (uiState.selectedUtilityId && !(restored.utilityItems || []).some((u) => u.id === uiState.selectedUtilityId)) {
+        uiState.selectedUtilityId = '';
+      }
       render();
     } else if (act === 'redo') {
-      history.redo();
+      const restored = history.redo();
       uiState.selectedItemId = '';
+      if (uiState.selectedSightlineId && !(restored.sightlineItems || []).some((s) => s.id === uiState.selectedSightlineId)) {
+        uiState.selectedSightlineId = '';
+      }
+      if (uiState.selectedUtilityId && !(restored.utilityItems || []).some((u) => u.id === uiState.selectedUtilityId)) {
+        uiState.selectedUtilityId = '';
+      }
       render();
     } else if (act === 'clear') {
       history.clear();
       uiState.selectedItemId = '';
+      uiState.selectedSightlineId = '';
+      uiState.selectedUtilityId = '';
+      render();
+    } else if (act === 'delete-uvec' && uiState.selectedUtilityId) {
+      const delVecId = uiState.selectedUtilityId;
+      uiState.selectedUtilityId = '';
+      history.commit((d) => {
+        const nextVecs = (d.utilityItems || []).filter((u) => u.id !== delVecId);
+        const { utilityItems: _old, ...rest } = d;
+        return nextVecs.length ? { ...rest, utilityItems: nextVecs } : rest;
+      });
+      render();
+    } else if (act === 'delete-cone' && uiState.selectedSightlineId) {
+      const delConeId = uiState.selectedSightlineId;
+      uiState.selectedSightlineId = '';
+      history.commit((d) => {
+        const nextCones = (d.sightlineItems || []).filter((s) => s.id !== delConeId);
+        const { sightlineItems: _old, ...rest } = d;
+        return nextCones.length ? { ...rest, sightlineItems: nextCones } : rest;
+      });
       render();
     } else if (act === 'cancel-text') {
       uiState.textPrompt = null;
       uiState.textPromptValue = '';
       render();
+    } else if (act === 'back-to-replay') {
+      const backUrl = buildStratReplayReturnUrl(history.get());
+      if (!backUrl) {
+        ev.preventDefault();
+        return;
+      }
+      if (typeof opts.onBackToReplay === 'function') {
+        const handled = opts.onBackToReplay(backUrl, history.get(), ev);
+        if (handled === true) ev.preventDefault();
+      }
     } else if (act === 'export-json') {
       const snap = history.get();
       const json = serializeStratJson(snap);
@@ -1320,7 +2604,10 @@ export function mountStratBoard(hostEl, opts = {}) {
       actBtn.disabled = true;
       try {
         const snap = history.get();
-        const pngBlob = await exportStratBoardToPngBlob(snap);
+        const pngBlob = await exportStratBoardToPngBlob(snap, {
+          compareMode: snap.compareMode,
+          layerVisibility: uiState.layerVisibility,
+        });
         if (pngBlob) {
           const fname = `matchmind-strat-${snap.slug}-${snap.side.toLowerCase()}.png`;
           triggerFileDownload(pngBlob, fname);
@@ -1351,14 +2638,92 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    if (target.matches?.('[data-sb-uvec-param]')) {
+      const param = String(target.getAttribute('data-sb-uvec-param') || '');
+      if (param === 'radius') {
+        const val = Math.max(6, Math.min(120, Math.round(Number(target.value) || 36)));
+        if (uiState.selectedUtilityId) {
+          history.commit((d) => ({
+            ...d,
+            utilityItems: (d.utilityItems || []).map((u) =>
+              u.id === uiState.selectedUtilityId ? { ...u, radius: val } : u
+            ),
+          }));
+        } else {
+          uiState.uvecDraft = { ...uiState.uvecDraft, radius: val };
+        }
+        render();
+      } else if (param === 'throw_style') {
+        const ts = String(target.value || 'stand');
+        if (['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash'].includes(ts)) {
+          if (uiState.selectedUtilityId) {
+            history.commit((d) => ({
+              ...d,
+              utilityItems: (d.utilityItems || []).map((u) =>
+                u.id === uiState.selectedUtilityId ? { ...u, throw_style: ts } : u
+              ),
+            }));
+          } else {
+            uiState.uvecDraft = { ...uiState.uvecDraft, throw_style: ts };
+          }
+          render();
+        }
+      }
+      return;
+    }
+
+    if (target.matches?.('[data-sb-cone-param]')) {
+      const param = String(target.getAttribute('data-sb-cone-param') || '');
+      const val = Number(target.value);
+      if (['angle_deg', 'fov_deg', 'length_px', 'opacity'].includes(param) && Number.isFinite(val)) {
+        const clamped = param === 'angle_deg'
+          ? Math.max(-180, Math.min(180, Math.round(val)))
+          : param === 'fov_deg'
+            ? Math.max(5, Math.min(140, Math.round(val)))
+            : param === 'length_px'
+              ? Math.max(20, Math.min(420, Math.round(val)))
+              : Math.max(0.05, Math.min(0.9, Math.round(val * 100) / 100));
+        if (uiState.selectedSightlineId) {
+          history.commit((d) => ({
+            ...d,
+            sightlineItems: (d.sightlineItems || []).map((s) =>
+              s.id === uiState.selectedSightlineId ? { ...s, [param]: clamped } : s
+            ),
+          }));
+        } else {
+          uiState.sightlineDraft = { ...uiState.sightlineDraft, [param]: clamped };
+        }
+        render();
+      }
+      return;
+    }
+
     if (target.matches?.('[data-sb-import-json]')) {
       const file = target.files?.[0];
       if (!file) return;
       const loc = getLocaleVal();
       const isFa = loc === 'fa';
       try {
+        if (typeof file.size === 'number' && file.size > STRAT_LIMITS.maxBytes) {
+          toast(trBoard(loc, 'stratBoard.toastJsonTooLarge', isFa ? 'حجم فایل استراتژی از سقف مجاز (۱۵۰ کیلوبایت) بیشتر است.' : 'Strategy JSON exceeds the 150 KB limit.'), 'danger');
+          return;
+        }
         const text = await file.text();
+        const byteLen = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length;
         const parsed = JSON.parse(text);
+        const check = validateStratImportPayload(parsed, byteLen);
+        if (!check.ok) {
+          if (check.errorCode === 'PAYLOAD_TOO_LARGE') {
+            toast(trBoard(loc, 'stratBoard.toastJsonTooLarge', isFa ? 'حجم فایل استراتژی از سقف مجاز (۱۵۰ کیلوبایت) بیشتر است.' : 'Strategy JSON exceeds the 150 KB limit.'), 'danger');
+          } else if (check.errorCode === 'INVALID_COORDINATE') {
+            toast(trBoard(loc, 'stratBoard.toastJsonOutOfBounds', isFa ? 'مختصات فایل استراتژی خارج از بازهٔ مجاز [0..1024] است.' : 'Strategy JSON coordinates must be within [0..1024].'), 'danger');
+          } else if (check.errorCode === 'TOO_MANY_ITEMS' || check.errorCode === 'INVALID_ARROW_POINTS') {
+            toast(trBoard(loc, 'stratBoard.toastJsonTooManyItems', isFa ? 'تعداد عناصر یا نقاط مسیر فایل استراتژی از سقف مجاز بیشتر است.' : 'Strategy JSON exceeds maximum element or path point limits.'), 'danger');
+          } else {
+            toast(trBoard(loc, 'stratBoard.toastJsonInvalid', isFa ? 'فرمت فایل JSON معتبر نیست.' : 'Invalid strategy JSON file.'), 'danger');
+          }
+          return;
+        }
         const imported = normalizeStratDocument(parsed);
         history.commit(imported);
         toast(trBoard(loc, 'stratBoard.toastJsonImported', isFa ? 'استراتژی از فایل JSON بارگذاری شد.' : 'Strategy imported from JSON.'), 'ok');
@@ -1374,6 +2739,55 @@ export function mountStratBoard(hostEl, opts = {}) {
   const onInput = (ev) => {
     const target = ev.target;
     if (!target) return;
+    if (target.matches?.('[data-sb-uvec-param="radius"]')) {
+      const val = Math.max(6, Math.min(120, Math.round(Number(target.value) || 36)));
+      const valEl = hostEl.querySelector('[data-sb-uvec-val="radius"]');
+      if (valEl) valEl.textContent = `${val}px`;
+      if (uiState.selectedUtilityId) {
+        uiState.doc = {
+          ...uiState.doc,
+          utilityItems: (uiState.doc.utilityItems || []).map((u) =>
+            u.id === uiState.selectedUtilityId ? { ...u, radius: val } : u
+          ),
+        };
+        history.replaceWithoutHistory((d) => ({ ...d, utilityItems: uiState.doc.utilityItems }));
+        updateStageFast();
+      } else {
+        uiState.uvecDraft = { ...uiState.uvecDraft, radius: val };
+      }
+      return;
+    }
+    if (target.matches?.('[data-sb-cone-param]')) {
+      const param = String(target.getAttribute('data-sb-cone-param') || '');
+      const val = Number(target.value);
+      if (['angle_deg', 'fov_deg', 'length_px', 'opacity'].includes(param) && Number.isFinite(val)) {
+        const clamped = param === 'angle_deg'
+          ? Math.max(-180, Math.min(180, Math.round(val)))
+          : param === 'fov_deg'
+            ? Math.max(5, Math.min(140, Math.round(val)))
+            : param === 'length_px'
+              ? Math.max(20, Math.min(420, Math.round(val)))
+              : Math.max(0.05, Math.min(0.9, Math.round(val * 100) / 100));
+        const valEl = hostEl.querySelector(`[data-sb-cone-val="${param}"]`);
+        if (valEl) {
+          valEl.textContent = param === 'length_px' ? `${clamped}px` : param === 'opacity' ? clamped.toFixed(2) : `${clamped}°`;
+        }
+        if (uiState.selectedSightlineId) {
+          uiState.doc = {
+            ...uiState.doc,
+            sightlineItems: (uiState.doc.sightlineItems || []).map((s) =>
+              s.id === uiState.selectedSightlineId ? { ...s, [param]: clamped } : s
+            ),
+          };
+          history.replaceWithoutHistory((d) => ({ ...d, sightlineItems: uiState.doc.sightlineItems }));
+          updateStageFast();
+        } else {
+          uiState.sightlineDraft = { ...uiState.sightlineDraft, [param]: clamped };
+        }
+      }
+      return;
+    }
+
     if (target.matches?.('[data-sb-title]')) {
       history.replaceWithoutHistory((d) => ({ ...d, title: target.value }));
       syncFromHistory();
@@ -1427,13 +2841,41 @@ export function mountStratBoard(hostEl, opts = {}) {
       ev.preventDefault();
       history.redo();
       render();
-    } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && uiState.selectedItemId) {
+    } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && (uiState.selectedItemId || uiState.selectedSightlineId || uiState.selectedUtilityId)) {
       const inInput = ev.target?.matches?.('input, textarea, select');
       if (inInput) return;
       ev.preventDefault();
-      const delId = uiState.selectedItemId;
-      uiState.selectedItemId = '';
-      history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== delId) }));
+      if (uiState.selectedItemId) {
+        const delId = uiState.selectedItemId;
+        uiState.selectedItemId = '';
+        history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== delId) }));
+      } else if (uiState.selectedUtilityId) {
+        const delVecId = uiState.selectedUtilityId;
+        uiState.selectedUtilityId = '';
+        history.commit((d) => {
+          const nextVecs = (d.utilityItems || []).filter((u) => u.id !== delVecId);
+          const { utilityItems: _old, ...rest } = d;
+          return nextVecs.length ? { ...rest, utilityItems: nextVecs } : rest;
+        });
+      } else if (uiState.selectedSightlineId) {
+        const delConeId = uiState.selectedSightlineId;
+        uiState.selectedSightlineId = '';
+        history.commit((d) => {
+          const nextCones = (d.sightlineItems || []).filter((s) => s.id !== delConeId);
+          const { sightlineItems: _old, ...rest } = d;
+          return nextCones.length ? { ...rest, sightlineItems: nextCones } : rest;
+        });
+      }
+      render();
+    } else if (!mod && !ev.altKey && String(ev.key || '').toLowerCase() === 'b') {
+      const inInput = ev.target?.matches?.('input, textarea, select');
+      if (inInput) return;
+      const hasBeforeNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+      if (!hasBeforeNow) return;
+      ev.preventDefault();
+      const nextMode = cycleCompareMode(uiState.doc.compareMode || 'overlay');
+      history.replaceWithoutHistory((d) => ({ ...d, compareMode: nextMode }));
+      uiState.layerVisibility = applyCompareModeToVisibility(nextMode, uiState.layerVisibility);
       render();
     } else if (ev.key === 'Escape' && uiState.textPrompt) {
       uiState.textPrompt = null;
@@ -1456,6 +2898,72 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   return {
     getDocument: () => history.get(),
+    toV2Document: (convOpts = {}) => ({
+      ...convertStratV1ToV2(history.get(), convOpts),
+      layer_visibility: { ...uiState.layerVisibility },
+    }),
+    getCompareMode: () => {
+      const cur = history.get();
+      const hasBeforeNow = Array.isArray(cur.beforeItems) && cur.beforeItems.length > 0;
+      if (!hasBeforeNow) return 'after';
+      return STRAT_COMPARE_MODES.includes(cur.compareMode) ? cur.compareMode : 'overlay';
+    },
+    setCompareMode: (mode) => {
+      const reqMode = String(mode || '').trim().toLowerCase();
+      const cur = history.get();
+      const hasBeforeNow = Array.isArray(cur.beforeItems) && cur.beforeItems.length > 0;
+      if (!hasBeforeNow || !STRAT_COMPARE_MODES.includes(reqMode)) {
+        return hasBeforeNow ? (cur.compareMode || 'overlay') : 'after';
+      }
+      history.replaceWithoutHistory((d) => ({ ...d, compareMode: reqMode }));
+      uiState.layerVisibility = applyCompareModeToVisibility(reqMode, uiState.layerVisibility);
+      render();
+      return reqMode;
+    },
+    cycleCompareMode: () => {
+      const cur = history.get();
+      const hasBeforeNow = Array.isArray(cur.beforeItems) && cur.beforeItems.length > 0;
+      if (!hasBeforeNow) return 'after';
+      const nextMode = cycleCompareMode(cur.compareMode || 'overlay');
+      history.replaceWithoutHistory((d) => ({ ...d, compareMode: nextMode }));
+      uiState.layerVisibility = applyCompareModeToVisibility(nextMode, uiState.layerVisibility);
+      render();
+      return nextMode;
+    },
+    getLayerVisibility: () => ({ ...uiState.layerVisibility }),
+    toggleLayer: (layerKey, force) => {
+      if (!STRAT_LAYER_KEYS.includes(layerKey)) return { ...uiState.layerVisibility };
+      const nextVis = {
+        ...uiState.layerVisibility,
+        [layerKey]: typeof force === 'boolean' ? force : uiState.layerVisibility[layerKey] === false,
+      };
+      uiState.layerVisibility = nextVis;
+      const hasBeforeNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+      if (hasBeforeNow && (layerKey === 'actual' || layerKey === 'suggested')) {
+        history.replaceWithoutHistory((d) => ({
+          ...d,
+          compareMode: deriveCompareModeFromVisibility(nextVis, true),
+        }));
+      }
+      render();
+      return { ...uiState.layerVisibility };
+    },
+    setLayerVisibility: (partial = {}) => {
+      const next = { ...uiState.layerVisibility };
+      for (const k of STRAT_LAYER_KEYS) {
+        if (typeof partial[k] === 'boolean') next[k] = partial[k];
+      }
+      uiState.layerVisibility = next;
+      const hasBeforeNow = Array.isArray(uiState.doc.beforeItems) && uiState.doc.beforeItems.length > 0;
+      if (hasBeforeNow && (typeof partial.actual === 'boolean' || typeof partial.suggested === 'boolean')) {
+        history.replaceWithoutHistory((d) => ({
+          ...d,
+          compareMode: deriveCompareModeFromVisibility(next, true),
+        }));
+      }
+      render();
+      return { ...uiState.layerVisibility };
+    },
     setDocument: (nextDoc) => {
       history.commit(nextDoc);
       render();

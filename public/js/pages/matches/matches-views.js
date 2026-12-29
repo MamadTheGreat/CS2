@@ -694,6 +694,11 @@ export function renderMistakesSectionHtml(
                 >${esc(todoLabel)}</button>
                 <button
                   type="button"
+                  class="btn btn--outline btn--sm match-mistake-strat-btn"
+                  data-mistake-strat="${esc(mid)}"
+                >${esc(trMistake(locale, 'mistakes.btnOpenStrat', null, isFa ? 'باز کردن روی تخته تاکتیک' : 'Open on Strat Board'))}</button>
+                <button
+                  type="button"
                   class="btn btn--accent-outline btn--sm"
                   data-mistake-ask="${esc(mid)}"
                 >${esc(askLabel)}</button>

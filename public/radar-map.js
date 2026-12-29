@@ -3116,7 +3116,7 @@
     </div>`;
   }
 
-  function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach, lineupCtx = null }) {
+  function renderFsEventSidePanel(dataset, selectedEvent, viewState, { isFa, L, hasCoach, hasStratBoard = false, lineupCtx = null }) {
     const typeMeta = {
       kills: { en: 'Kill Event', fa: 'رویداد کیل', cls: 'is-kill' },
       deaths: { en: 'Death Event', fa: 'رویداد مرگ', cls: 'is-death' },
@@ -3343,9 +3343,13 @@
         </dl>
         ${modelCReasonsHtml}
         ${stackHtml}
-        ${(lineupSaveHtml || hasCoach) ? `
+        ${(lineupSaveHtml || hasCoach || hasStratBoard) ? `
           <div class="cs2-radar-fs__actions">
             ${lineupSaveHtml}
+            ${hasStratBoard ? `
+              <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__strat-btn" data-fs-action="open-event-strat">
+                ${escHtml((typeof globalRef?.CS2I18n?.t === 'function' ? globalRef.CS2I18n.t('radarReplay.openEventStratBoard', undefined, isFa ? 'باز کردن این صحنه روی تخته تاکتیک' : 'Open this scene on Strat Board') : (isFa ? 'باز کردن این صحنه روی تخته تاکتیک' : 'Open this scene on Strat Board')))}
+              </button>` : ''}
             ${hasCoach ? `
               <button type="button" class="cs2-radar-coach-btn cs2-radar-fs__pos-btn" data-fs-action="ask-positioning">
                 ${escHtml(isFa ? 'جای‌گیری در این رویداد' : 'Positioning in this event')}
@@ -3970,6 +3974,160 @@
     };
   }
 
+  function buildRadarEventStratDraft(selectedEvent, dataset, opts = {}) {
+    if (!selectedEvent || !selectedEvent.point || typeof selectedEvent.point !== 'object') return null;
+    const pt = selectedEvent.point;
+    const type = String(selectedEvent.type || 'kills').trim().toLowerCase();
+    const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : getLocale() === 'fa';
+    const mapKey = normalizeMapKey(opts.mapName || dataset?.mapKey || dataset?.mapLabel || 'mirage') || 'de_mirage';
+    const mapSlug = mapKey.replace(/^de_/, '') || 'mirage';
+    const rx = clampCoord(pt.radar_x ?? pt.x);
+    const ry = clampCoord(pt.radar_y ?? pt.y);
+    if (rx === null || ry === null) return null;
+    const isMultiLevel = Boolean(MAP_RADAR_META[mapKey] && MAP_RADAR_META[mapKey].z_threshold !== null);
+    const level = isMultiLevel && String(pt.level || '').toLowerCase() === 'lower' ? 'lower' : 'upper';
+    const rawSide = String(pt.side || pt.actor_side || '').trim().toUpperCase();
+    const side = rawSide === 'CT' || rawSide === 'T' ? rawSide : (type === 'deaths' ? 'CT' : 'T');
+    const roundNumber = Number.isFinite(Number(pt.round_number)) ? Math.max(1, Math.min(60, Math.round(Number(pt.round_number)))) : undefined;
+    const tick = Number.isFinite(Number(pt.tick)) ? Math.max(0, Math.min(2000000, Math.round(Number(pt.tick)))) : undefined;
+    const callout = String(pt.area_callout || '').trim().slice(0, 60);
+    const utilSub = type === 'utility' ? normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type) : null;
+    const stampKind = utilSub === 'smokegrenade'
+      ? 'smoke'
+      : utilSub === 'molotov_inc'
+        ? 'molotov'
+        : utilSub === 'flashbang'
+          ? 'flash'
+          : utilSub === 'hegrenade'
+            ? 'he'
+            : null;
+    const oppSide = side === 'CT' ? 'T' : 'CT';
+
+    const players = [];
+    const activeUtility = [];
+    const utilityThrows = [];
+    let bombState = null;
+
+    if (type === 'utility' && stampKind) {
+      const throwId = `ev_u_${roundNumber || 0}_${tick || 0}`;
+      const ox = clampCoord(pt.origin_x);
+      const oy = clampCoord(pt.origin_y);
+      activeUtility.push({
+        throwId,
+        subtype: utilSub,
+        state: ox !== null && oy !== null ? 'in_flight' : (stampKind === 'smoke' ? 'active_smoke' : stampKind === 'molotov' ? 'active_fire' : 'flash_wave'),
+        radarPos: { radar_x: rx, radar_y: ry, level },
+        level,
+        side,
+        ...(ox !== null && oy !== null ? { trail: [{ radar_x: ox, radar_y: oy, level }] } : {}),
+      });
+      if (ox !== null && oy !== null) {
+        utilityThrows.push({
+          throw_id: throwId,
+          thrower_side: side,
+          start_radar_position: { radar_x: ox, radar_y: oy, level },
+          end_radar_position: { radar_x: rx, radar_y: ry, level },
+        });
+        players.push({
+          playerId: String(pt.actor_id || 'thrower'),
+          displayName: String(pt.actor_name || '').slice(0, 24),
+          side,
+          alive: true,
+          radarPos: { radar_x: ox, radar_y: oy, level },
+          yaw: (Math.round((Math.atan2(-(ry - oy), rx - ox) * 180) / Math.PI * 10) / 10) || 0,
+        });
+      }
+      if (stampKind === 'smoke' || stampKind === 'molotov' || stampKind === 'flash' || stampKind === 'he') {
+        activeUtility.push({
+          throwId: `${throwId}_land`,
+          subtype: utilSub,
+          state: stampKind === 'smoke' ? 'active_smoke' : stampKind === 'molotov' ? 'active_fire' : 'flash_wave',
+          radarPos: { radar_x: rx, radar_y: ry, level },
+          level,
+        });
+      }
+    } else if (type === 'bomb_plants') {
+      bombState = {
+        status: 'planted',
+        radarPos: { radar_x: rx, radar_y: ry, level },
+        level,
+      };
+      if (pt.actor_id || pt.actor_name) {
+        players.push({
+          playerId: String(pt.actor_id || 'planter'),
+          displayName: String(pt.actor_name || '').slice(0, 24),
+          side: 'T',
+          alive: true,
+          hasBomb: true,
+          radarPos: { radar_x: rx, radar_y: ry, level },
+        });
+      }
+    } else {
+      const cx = clampCoord(pt.counterpart_x);
+      const cy = clampCoord(pt.counterpart_y);
+      players.push({
+        playerId: String(pt.actor_id || 'actor'),
+        displayName: String(pt.actor_name || '').slice(0, 24),
+        side,
+        alive: true,
+        radarPos: { radar_x: rx, radar_y: ry, level },
+        ...(cx !== null && cy !== null
+          ? { yaw: (Math.round((Math.atan2(-(cy - ry), cx - rx) * 180) / Math.PI * 10) / 10) || 0 }
+          : {}),
+      });
+      if (cx !== null && cy !== null) {
+        players.push({
+          playerId: String(pt.victim_id || pt.counterpart_id || 'counterpart'),
+          displayName: String(pt.victim_name || pt.counterpart_name || '').slice(0, 24),
+          side: oppSide,
+          alive: true,
+          radarPos: { radar_x: cx, radar_y: cy, level },
+        });
+      }
+    }
+
+    const title = [
+      dataset?.mapLabel || mapSlug.charAt(0).toUpperCase() + mapSlug.slice(1),
+      roundNumber ? `R${roundNumber}` : '',
+      callout || (isFa ? 'رویداد رادار' : 'Radar Event'),
+    ].filter(Boolean).join(' · ');
+
+    const eventMoment = {
+      id: `radar_${type}_${roundNumber || 0}_${tick || 0}`,
+      roundNumber,
+      tick,
+      level,
+      callout,
+      teamSide: side,
+      focusPlayerId: pt.actor_id || opts.focusPlayerId || null,
+      players,
+      activeUtility,
+      utilityThrows,
+      ...(bombState ? { bombState } : {}),
+    };
+
+    const stratDraft = {
+      map: mapKey,
+      slug: mapSlug,
+      side,
+      title: title.slice(0, 100),
+      summary: String(pt.area_callout || '').slice(0, 200),
+      sourceContext: {
+        source_page: 'radar_overview',
+        matchId: opts.matchId || dataset?.matchId || undefined,
+        roundNumber,
+        tick,
+        callout: callout || undefined,
+        focusPlayerId: pt.actor_id ? String(pt.actor_id) : undefined,
+        teamSide: side,
+      },
+      elements: [],
+      beforeElements: [],
+      afterElements: [],
+    };
+    return { stratDraft, eventMoment };
+  }
+
   function buildCriticalMomentStratDraft(moment, dataset, frame = null, opts = {}) {
     if (!moment || typeof moment !== 'object') return null;
     const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : getLocale() === 'fa';
@@ -4005,6 +4163,7 @@
     const anchorX = clampBoardPt(focalPlayer?.radarPos?.radar_x ?? calloutCenter?.radar_x, 512);
     const anchorY = clampBoardPt(focalPlayer?.radarPos?.radar_y ?? calloutCenter?.radar_y, 512);
     const elements = [];
+    const beforeElements = [];
 
     const orderedPlayers = [];
     if (focalPlayer && focalPlayer.radarPos) orderedPlayers.push(focalPlayer);
@@ -4018,20 +4177,24 @@
       const py = clampBoardPt(p.radarPos?.radar_y, anchorY);
       const pSide = p.side === 'CT' ? 'CT' : 'T';
       sideCounts[pSide] = Math.min(5, sideCounts[pSide] + 1);
-      elements.push({
+      const tokenEl = {
         type: 'player',
         x: px,
         y: py,
         label: `${pSide}${sideCounts[pSide]}`,
-      });
+      };
+      elements.push(tokenEl);
+      beforeElements.push({ ...tokenEl });
     }
     if (!elements.length) {
-      elements.push({
+      const fallbackToken = {
         type: 'player',
         x: anchorX,
         y: anchorY,
         label: `${side}1`,
-      });
+      };
+      elements.push(fallbackToken);
+      beforeElements.push({ ...fallbackToken });
     }
 
     const utilTargetX = clampBoardPt(calloutCenter?.radar_x ?? (anchorX > 512 ? anchorX - 68 : anchorX + 68), 512);
@@ -4044,6 +4207,24 @@
     if (model.kind === 'utility_fail' || model.kind === 'tactical_denial') {
       const evSub = normalizeUtilitySubtype(moment.summaryParams?.utility_type || moment.evidenceRefs?.utility_type);
       const stratUtil = evSub === 'flashbang' ? 'flash' : evSub === 'molotov_inc' ? 'molotov' : evSub === 'hegrenade' ? 'he' : 'smoke';
+      const origUtilX = clampBoardPt((anchorX + utilTargetX) / 2, utilTargetX);
+      const origUtilY = clampBoardPt((anchorY + utilTargetY) / 2, utilTargetY);
+      beforeElements.push({
+        type: stratUtil,
+        x: origUtilX,
+        y: origUtilY,
+        label: isFa ? 'پرتاب قبلی' : 'Actual Throw',
+      });
+      if (Math.hypot(origUtilX - anchorX, origUtilY - anchorY) >= 20) {
+        beforeElements.push({
+          type: 'arrow',
+          x: anchorX,
+          y: anchorY,
+          x2: origUtilX,
+          y2: origUtilY,
+          label: isFa ? 'مسیر واقعی' : 'Actual Line',
+        });
+      }
       elements.push({
         type: stratUtil,
         x: utilTargetX,
@@ -4059,6 +4240,18 @@
         label: isFa ? 'پرتاب اصلاحی' : 'Adjusted Line',
       });
     } else {
+      const exposedEndX = clampBoardPt(anchorX - Math.round(shiftX * 0.55));
+      const exposedEndY = clampBoardPt(anchorY - Math.round(shiftY * 0.55));
+      if (Math.hypot(exposedEndX - anchorX, exposedEndY - anchorY) >= 18) {
+        beforeElements.push({
+          type: 'arrow',
+          x: anchorX,
+          y: anchorY,
+          x2: exposedEndX,
+          y2: exposedEndY,
+          label: isFa ? 'مسیر واقعی' : 'Actual Peak',
+        });
+      }
       elements.push({
         type: 'arrow',
         x: anchorX,
@@ -4088,6 +4281,8 @@
       title,
       notes,
       elements,
+      beforeElements,
+      isCoachDraft: true,
       sourceContext: {
         source_page: 'replay_2d',
         matchId: dataset?.matchId || opts.matchId || null,
@@ -4396,6 +4591,82 @@
    * so every round can display a Ghost path when replay data exists).
    * Downsampled to <= maxPoints so 60fps replay ticks incur zero per-frame projection overhead.
    */
+  function stripSteamIdPrefix(rawId) {
+    const s = String(rawId || '').trim();
+    if (!s) return '';
+    return s.replace(/^steam:/i, '').trim();
+  }
+
+  function isReplayPlayerMatch(playerObj, focusId, pidFallback = '') {
+    const targetRaw = String(focusId || '').trim();
+    if (!targetRaw) return false;
+    const targetLower = targetRaw.toLowerCase();
+    const targetStripped = stripSteamIdPrefix(targetRaw).toLowerCase();
+
+    const candidates = [
+      pidFallback,
+      playerObj?.playerId,
+      playerObj?.player_id,
+      playerObj?.steamId,
+      playerObj?.steam_id,
+    ]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean);
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candRaw = candidates[i];
+      const candLower = candRaw.toLowerCase();
+      const candStripped = stripSteamIdPrefix(candRaw).toLowerCase();
+      if (candLower === targetLower || (targetStripped && candStripped === targetStripped)) {
+        return true;
+      }
+    }
+
+    const nameRaw = String(playerObj?.displayName || playerObj?.name || '').trim();
+    if (nameRaw && nameRaw.toLowerCase() === targetLower) {
+      return true;
+    }
+    return false;
+  }
+
+  function resolveCanonicalReplayFocusPlayer(focusId, { players = [], playerIndex = [], overviewDoc = null } = {}) {
+    const rawId = String(focusId || '').trim();
+    if (!rawId) return null;
+    const ovPlayers = Array.isArray(overviewDoc?.players) ? overviewDoc.players : [];
+    const framePlayers = Array.isArray(players) ? players : [];
+    const idxPlayers = Array.isArray(playerIndex) ? playerIndex : [];
+
+    const hitFrame = framePlayers.find((p) => p && isReplayPlayerMatch(p, rawId)) || null;
+    const hitIdx = idxPlayers.find((p) => p && isReplayPlayerMatch(p, rawId)) || null;
+    const hitOv = ovPlayers.find((p) => p && isReplayPlayerMatch(p, rawId)) || null;
+
+    const resolvedPlayerId = String(
+      hitFrame?.playerId ||
+      hitFrame?.player_id ||
+      hitIdx?.player_id ||
+      hitOv?.player_id ||
+      rawId
+    ).trim();
+    const rawName = String(
+      hitFrame?.displayName ||
+      hitFrame?.name ||
+      hitIdx?.display_name ||
+      hitIdx?.name ||
+      hitOv?.name ||
+      hitOv?.display_name ||
+      ''
+    ).trim();
+    const cleanDisplay = rawName || stripSteamIdPrefix(resolvedPlayerId) || resolvedPlayerId;
+    return {
+      rawId,
+      resolvedPlayerId,
+      displayName: cleanDisplay,
+      side: hitFrame?.side || null,
+      alive: hitFrame ? hitFrame.alive !== false : null,
+      matched: Boolean(hitFrame || hitIdx || hitOv),
+    };
+  }
+
   function extractGhostPathData(deepDoc, activeRound, options = {}) {
     const empty = (reason, extra = {}) => ({
       available: false,
@@ -4432,12 +4703,24 @@
     const pIndex = Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [];
     const activeSnaps = Array.isArray(activeRound.snapshots_by_player) ? activeRound.snapshots_by_player : [];
     let focusPid = opts.focusPlayerId ? String(opts.focusPlayerId).trim() : '';
+    if (focusPid) {
+      const canonical = resolveCanonicalReplayFocusPlayer(focusPid, {
+        playerIndex: pIndex,
+        overviewDoc: opts.overviewDoc,
+      });
+      const snapMatch = activeSnaps.find((ps) => ps && isReplayPlayerMatch(ps, focusPid, ps.player_id));
+      if (snapMatch?.player_id) {
+        focusPid = String(snapMatch.player_id).trim();
+      } else if (canonical?.resolvedPlayerId) {
+        focusPid = canonical.resolvedPlayerId;
+      }
+    }
     if (!focusPid && activeSnaps.length) {
       focusPid = String(activeSnaps[0]?.player_id || '').trim();
     }
     if (!focusPid) return empty('no_focus_player', { mapKey });
 
-    const pMeta = pIndex.find((p) => p && String(p.player_id) === focusPid) || null;
+    const pMeta = pIndex.find((p) => p && isReplayPlayerMatch(p, focusPid, p.player_id)) || null;
     const teamId = pMeta?.team_id ? String(pMeta.team_id) : null;
     const activeRn = Number(activeRound.round_number || 0) || null;
     const activeInfo = resolveRoundWinnerAndPlayerSide(activeRound, findOvRound(activeRn), focusPid, teamId);
@@ -4457,7 +4740,9 @@
       if (activeRn != null && candRn === activeRn) continue;
       if (explicitRn != null && candRn !== explicitRn) continue;
       const snaps = Array.isArray(cand.snapshots_by_player) ? cand.snapshots_by_player : [];
-      const pSnap = snaps.find((ps) => ps && String(ps.player_id) === focusPid && Array.isArray(ps.rows) && ps.rows.length >= 2);
+      const pSnap = snaps.find(
+        (ps) => ps && isReplayPlayerMatch(ps, focusPid, ps.player_id) && Array.isArray(ps.rows) && ps.rows.length >= 2
+      );
       if (!pSnap) continue;
       const candAliveCount = pSnap.rows.filter((row) => Array.isArray(row) && row.length >= 9 && Number.isFinite(Number(row[0])) && row[8] !== false).length;
       if (candAliveCount < 2) continue;
@@ -4815,10 +5100,26 @@
     </div>`;
   }
 
+  let activeFullscreenCloser = null;
+
+  function closeRadarFullscreen() {
+    if (typeof activeFullscreenCloser === 'function') {
+      const fn = activeFullscreenCloser;
+      activeFullscreenCloser = null;
+      fn();
+      return true;
+    }
+    const existing = typeof document !== 'undefined' ? document.getElementById('cs2-radar-fs-modal') : null;
+    if (existing) {
+      existing.remove();
+      return true;
+    }
+    return false;
+  }
+
   function openRadarFullscreen(dataset, viewState, callbacks = {}) {
     if (typeof document === 'undefined' || !dataset || !dataset.supported) return;
-    const existing = document.getElementById('cs2-radar-fs-modal');
-    if (existing) existing.remove();
+    closeRadarFullscreen();
 
     const isFa = (callbacks.locale || getLocale()) === 'fa';
     const L = defaultLabels();
@@ -5024,6 +5325,24 @@
         playBtn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
         playBtn.setAttribute('aria-label', isPlaying ? (isFa ? 'توقف' : 'Pause') : (isFa ? 'پخش' : 'Play'));
       }
+      const focusBadgeEl = modal.querySelector('[data-fs-replay-focus]');
+      if (focusBadgeEl) {
+        const focusTargetId = callbacks.focusPlayerId || viewState.focusPlayerId || '';
+        const focusInfo = focusTargetId
+          ? resolveCanonicalReplayFocusPlayer(focusTargetId, {
+              players: Array.isArray(frame?.players) ? frame.players : [],
+              playerIndex: Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [],
+              overviewDoc,
+            })
+          : null;
+        if (focusInfo?.displayName) {
+          const i18nRef = globalRef?.CS2I18n;
+          const lblTpl = i18nRef && typeof i18nRef.t === 'function'
+            ? i18nRef.t('radarReplay.focusedPlayerLabel', undefined, isFa ? 'تمرکز: {name}' : 'Focus: {name}')
+            : (isFa ? 'تمرکز: {name}' : 'Focus: {name}');
+          focusBadgeEl.textContent = formatLabelTpl(lblTpl, { name: focusInfo.displayName });
+        }
+      }
       if (frame?.playing && dismissedPauseMomentId) {
         dismissedPauseMomentId = null;
       }
@@ -5070,6 +5389,12 @@
         ownsReplayEngine = true;
         if (callbacks.initialTick != null && Number.isFinite(Number(callbacks.initialTick))) {
           replayEngine.seekTick(Number(callbacks.initialTick));
+        } else if (
+          callbacks.initialCriticalMomentId &&
+          typeof replayEngine.jumpToCriticalMomentById === 'function' &&
+          replayEngine.jumpToCriticalMomentById(callbacks.initialCriticalMomentId)
+        ) {
+          // Landed directly on the referenced critical moment
         } else if (callbacks.initialSeconds != null && Number.isFinite(Number(callbacks.initialSeconds))) {
           replayEngine.seekSeconds(Number(callbacks.initialSeconds));
         }
@@ -5262,16 +5587,39 @@
         isFa,
         L,
         hasCoach,
+        hasStratBoard,
         lineupCtx: getLineupCtx(),
       });
       const hintText = isReplay
         ? (isFa ? 'Space: پخش/توقف · چپ/راست: ±۵ ثانیه · اسکرول برای زوم' : 'Space: Play/Pause · Arrows: ±5s · Scroll to zoom')
         : (isFa ? 'بکشید · اسکرول برای زوم · کلیک روی دایره برای جزئیات' : 'Drag to pan · Scroll to zoom · Click a dot for details');
 
+      const focusTargetForTitle = isReplay ? (callbacks.focusPlayerId || viewState.focusPlayerId || '') : '';
+      const resolvedFocusInfo = focusTargetForTitle
+        ? resolveCanonicalReplayFocusPlayer(focusTargetForTitle, {
+            players: Array.isArray(currentReplayFrame?.players) ? currentReplayFrame.players : [],
+            playerIndex: Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [],
+            overviewDoc,
+          })
+        : null;
+      const i18nFocusRef = globalRef?.CS2I18n;
+      const focusBadgeHtml = isReplay && resolvedFocusInfo?.displayName
+        ? (() => {
+            const lblTpl = i18nFocusRef && typeof i18nFocusRef.t === 'function'
+              ? i18nFocusRef.t('radarReplay.focusedPlayerLabel', undefined, isFa ? 'تمرکز: {name}' : 'Focus: {name}')
+              : (isFa ? 'تمرکز: {name}' : 'Focus: {name}');
+            const ariaTxt = i18nFocusRef && typeof i18nFocusRef.t === 'function'
+              ? i18nFocusRef.t('radarReplay.focusedPlayerAria', undefined, isFa ? 'بازیکنِ در حال ردیابی در بازپخش ۲بعدی' : 'Focused player tracked in 2D replay')
+              : (isFa ? 'بازیکنِ در حال ردیابی در بازپخش ۲بعدی' : 'Focused player tracked in 2D replay');
+            return `<span class="cs2-radar-fs__focus" data-fs-replay-focus="1" data-focus-player-id="${escHtml(resolvedFocusInfo.resolvedPlayerId)}" aria-label="${escHtml(ariaTxt)}">${escHtml(formatLabelTpl(lblTpl, { name: resolvedFocusInfo.displayName }))}</span>`;
+          })()
+        : '';
+
       modal.innerHTML = `
         <div class="cs2-radar-fs__bar">
           <div class="cs2-radar-fs__title">
             <strong class="entity-name-ltr">${escHtml(dataset.mapLabel || 'Map')}</strong>
+            ${focusBadgeHtml}
             <span class="cs2-radar-fs__hint">${escHtml(hintText)}</span>
           </div>
           <div class="cs2-radar-fs__controls">
@@ -5351,6 +5699,7 @@
 
     const hadModalOpen = document.documentElement?.classList?.contains('is-modal-open');
     const closeFs = () => {
+      if (activeFullscreenCloser === closeFs) activeFullscreenCloser = null;
       if (replayEngine) {
         if (ownsReplayEngine) replayEngine.destroy();
         else replayEngine.pause();
@@ -5367,6 +5716,7 @@
         callbacks.onChange({ ...viewState, layers: { ...viewState.layers } });
       }
     };
+    activeFullscreenCloser = closeFs;
 
     const onKeyDown = (ev) => {
       const targetTag = String(ev.target?.tagName || '').toUpperCase();
@@ -5613,6 +5963,7 @@
         isFa,
         L,
         hasCoach,
+        hasStratBoard,
         lineupCtx: getLineupCtx(),
       });
       if (prevSide) prevSide.remove();
@@ -5954,6 +6305,16 @@
           updateFsSidePanelDom();
         } else if (act === 'confirm-save-lineup') {
           void confirmSavePersonalLineup();
+        } else if (act === 'open-event-strat' && selectedEvent && hasStratBoard) {
+          const built = buildRadarEventStratDraft(selectedEvent, dataset, {
+            isFa,
+            matchId: callbacks.matchId || dataset?.matchId || '',
+            focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+          });
+          if (built && built.stratDraft) {
+            closeFs();
+            callbacks.onOpenStratBoard(built.stratDraft, built.eventMoment, null);
+          }
         } else if (act === 'ask-positioning' && selectedEvent && hasCoach) {
           const query = buildPositioningCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
           closeFs();
@@ -7712,19 +8073,28 @@
       const badgeChar = resolveReplayPlayerBadgeChar(p, i);
       const opacity = resolveReplayPlayerLevelOpacity(lvl, levelFilter, isMultiLevel);
       const isDimmed = opacity < 0.99;
-      const isFocused = focusPlayerId != null && pid === focusPlayerId;
+      const isFocused = focusPlayerId != null && isReplayPlayerMatch(p, focusPlayerId, pid);
       const alive = p.alive !== false;
       const deckAttr = lvl === 'upper' || lvl === 'lower' ? ` data-replay-level="${lvl}"` : '';
       const opAttr = opacity < 1 ? ` opacity="${opacity.toFixed(2)}" data-replay-dimmed="${isDimmed ? '1' : '0'}"` : '';
+      const focusAttr = isFocused ? ' data-replay-focused="1"' : '';
 
       if (!alive) {
         const deadTitle = `${shortName} (${sideKey}) — ${isFa ? 'کشته‌شده' : 'Eliminated'}${lvl ? ` · ${lvl}` : ''}`;
         const deadArm = 6.5;
-        deadMarkup.push(`<g class="cs2-replay-player is-dead is-${sideKey.toLowerCase()}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="0" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+        const deadFocusRingSvg = isFocused
+          ? `<circle class="cs2-replay-focus-ring is-dead" cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="15.5" fill="none" stroke="#c8f36b" stroke-width="2.4" stroke-dasharray="5 3" style="pointer-events:none"></circle>`
+          : '';
+        const deadFocusNameSvg = isFocused && showNames
+          ? `<text class="cs2-replay-player-name is-focused" x="${rx.toFixed(1)}" y="${(ry + 25).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="800" fill="#c8f36b" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
+          : '';
+        deadMarkup.push(`<g class="cs2-replay-player is-dead is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="0"${focusAttr} data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
           <title>${escHtml(deadTitle)}</title>
+          ${deadFocusRingSvg}
           <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="10.5" fill="rgba(7, 12, 17, 0.56)" stroke="${colors.dead}" stroke-width="1.6" stroke-dasharray="3 2"></circle>
           <line x1="${(rx - deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx + deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
           <line x1="${(rx + deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx - deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
+          ${deadFocusNameSvg}
         </g>`);
         continue;
       }
@@ -7735,7 +8105,7 @@
         p.hasBomb === true ||
         p.carryingBomb === true ||
         String(rawWeapon || '').trim().toLowerCase().replace(/^weapon_/, '') === 'c4' ||
-        (explicitBombCarrier != null && explicitBombCarrier === pid)
+        (explicitBombCarrier != null && isReplayPlayerMatch(p, explicitBombCarrier, pid))
       );
       const hpRaw = p.health != null && Number.isFinite(Number(p.health))
         ? Math.max(0, Math.min(100, Math.round(Number(p.health))))
@@ -7791,10 +8161,10 @@
       }
 
       const nameSvg = showNames
-        ? `<text class="cs2-replay-player-name" x="${rx.toFixed(1)}" y="${(ry + REPLAY_PLAYER_RADIUS_PX + (showHp && hpRaw !== null ? 17.5 : 13)).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="700" fill="#f8fafc" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
+        ? `<text class="cs2-replay-player-name${isFocused ? ' is-focused' : ''}" x="${rx.toFixed(1)}" y="${(ry + REPLAY_PLAYER_RADIUS_PX + (showHp && hpRaw !== null ? 17.5 : 13)).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="${isFocused ? '800' : '700'}" fill="${isFocused ? '#c8f36b' : '#f8fafc'}" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
         : '';
 
-      aliveMarkup.push(`<g class="cs2-replay-player is-alive is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="1" data-replay-has-bomb="${hasBomb ? '1' : '0'}" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+      aliveMarkup.push(`<g class="cs2-replay-player is-alive is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="1"${focusAttr} data-replay-has-bomb="${hasBomb ? '1' : '0'}" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
         <title>${escHtml(titleParts.join(' · '))}</title>
         ${fovSvg}
         ${focusRingSvg}
@@ -8339,6 +8709,7 @@
     renderRadarSvgMarkup,
     renderRadarComponentHtml,
     openRadarFullscreen,
+    closeRadarFullscreen,
     bindRadarInteractions,
     REPLAY_SPEED_PRESETS,
     DEFAULT_REPLAY_TICK_RATE,
@@ -8353,6 +8724,9 @@
     formatReplayWeaponShort,
     resolveReplayPlayerLevelOpacity,
     buildReplayFovConePath,
+    stripSteamIdPrefix,
+    isReplayPlayerMatch,
+    resolveCanonicalReplayFocusPlayer,
     renderReplayPlayersSvg,
     REPLAY_EFFECT_TIMINGS,
     computeReplayActiveUtility,
@@ -8376,6 +8750,7 @@
     buildCriticalMomentPauseCardModel,
     buildCriticalMomentCoachQuery,
     buildCriticalMomentStratDraft,
+    buildRadarEventStratDraft,
     renderReplayCriticalPauseCardHtml,
     extractReplayCombatBurstRanges,
     isTickInCombatBurst,

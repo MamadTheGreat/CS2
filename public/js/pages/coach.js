@@ -1574,6 +1574,7 @@ export async function mount(ctx) {
         const res = await loadMatchesIndex({ createIfMissing: true });
         if (!disposed && Array.isArray(res?.index?.matches)) {
           localState.matches = res.index.matches;
+          render();
         }
       } catch {}
     }
@@ -1656,6 +1657,26 @@ export async function mount(ctx) {
       return;
     }
 
+    const stratViewBtn = target.closest('[data-coach-strat-view]');
+    if (stratViewBtn) {
+      const actId = String(stratViewBtn.getAttribute('data-coach-strat-act') || '').trim();
+      const viewMode = String(stratViewBtn.getAttribute('data-coach-strat-view') || '').trim().toLowerCase();
+      const rawMsgIdx = stratViewBtn.getAttribute('data-coach-msg-idx');
+      const hintMsgIdx = rawMsgIdx !== null && rawMsgIdx !== '' ? Number(rawMsgIdx) : -1;
+      const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+      if (actId && ['overlay', 'before', 'after'].includes(viewMode)) {
+        const found = findProposalActionById(localState.chatMessages, actId, {
+          msgIdx: Number.isInteger(hintMsgIdx) ? hintMsgIdx : -1,
+          publicUser: localState.publicUser,
+          lobbyMember,
+        });
+        if (found) {
+          patchChatProposalActionState(found.msgIdx, found.action.id, { compareMode: viewMode });
+        }
+      }
+      return;
+    }
+
     const propBoardBtn = target.closest('[data-coach-proposal-open-board]');
     if (propBoardBtn) {
       const actId = String(propBoardBtn.getAttribute('data-coach-proposal-open-board') || '').trim();
@@ -1673,6 +1694,7 @@ export async function mount(ctx) {
           publicUser: localState.publicUser,
           lobbyMember,
           closeChatPanel: false,
+          compareMode: found.uiState?.compareMode || '',
         });
       }
       return;
@@ -1919,7 +1941,7 @@ export async function mount(ctx) {
     localState.publicUser = isPublicUserSession();
     localState.lobbyMember = isLobbyMemberSession();
     render();
-  }, ['matches', 'quota', 'byok', 'session', 'chat']);
+  }, ['matches', 'clubMatches', 'quota', 'byok', 'session', 'chat']);
 
   const unsubDrive = subscribeDriveState(() => {
     if (disposed) return;
