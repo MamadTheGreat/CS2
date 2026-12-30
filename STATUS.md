@@ -2,8 +2,8 @@
 
 > **تاریخ تدوین:** ۳۰ دسامبر ۲۰۲۶  
 > **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v6.0` ([`docs/archive/STATUS_V6.md`](./docs/archive/STATUS_V6.md) — `۷۲ / ۷۲ ✅`) + تب بازرسی رویدادها (`matches-audit.js`) — سرویس‌ورکر فعلی **`cs2-lobby-pwa-v182`**  
-> **فاز فعلی پروژه:** 🟡 **افتتاح نقشهٔ راه `v7.0` — `۰ / ۵` فاز · `۰ / ۱۳` گام · پیشرفت کل: `۰ / ۳۰` (`۰٪`)**  
-> **اقدام عملی بعدی:** **`1.1.1`** — تکمیل مناطق `map_callouts.mjs` برای ۹ مپ (اولویت اول `de_anubis`) و هم‌ترازی با `radar-map.js` ([`V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./docs/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md))
+> **فاز فعلی پروژه:** 🟡 **افتتاح نقشهٔ راه `v7.0` — `۰ / ۵` فاز · `۰ / ۱۳` گام · پیشرفت کل: `۰ / ۳۶` (`۰٪`)**  
+> **اقدام عملی بعدی:** **`1.1.1`** — موتور `nearest_callout` هم‌طبقه و تکمیل مناطق `de_anubis` و `de_nuke` ([`V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./docs/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md))
 >
 > ⚠️ **نقش این سند و اسناد مکمل `V7_PHASE*_SPEC.md`:**  
 > - تمام **جزئیات فنی، فرمول‌ها، اسکیماها، آستانه‌ها، فایل‌های هدف و معیارهای پذیرش (`DoD`)** در ۵ فایل مکمل [`/docs/V7_PHASE*_SPEC.md`](./docs/) نگهداری می‌شوند و مبنای دقیق پیاده‌سازی هستند.  
@@ -26,7 +26,7 @@
 - `npm run build` / `npm run lint`: **PASSED** (`143` فایل JS + `eslint firestore.rules`)
 - `node demo-extractor/tests/smoke_contract_test.mjs --strict`: **PASSED** (`250 passed, 0 failed`)
 - سرویس‌ورکر مبنا: **`cs2-lobby-pwa-v182`**
-- فیکسچرهای مرجع آزمایش (`npm run demos:fetch`): `Anubis.prime.dem.bz2`، `Nuke.prime.dem.bz2`، `Dust2-prime.dem.bz2`، `Inferno-prime.dem.bz2`، `dust2-club.5v5.dem`، `inferno-club.5v5.dem`
+- فیکسچرهای مرجع آزمایش (`npm run demos:fetch` + دیتاست ممیزی [`AUDIT_NUKE_ANUBIS.md`](./docs/AUDIT_NUKE_ANUBIS.md)): `Anubis.prime.dem.bz2` (باخت ۶–۱۳)، `Nuke.prime.dem.bz2` (باخت ۲–۱۳)، `Dust2-prime.dem.bz2`، `Inferno-prime.dem.bz2`، `dust2-club.5v5.dem`، `inferno-club.5v5.dem`
 
 ### خط‌قرمزهای غیرقابل‌مذاکره (`v7.0`)
 - حفظ کامل ایزوله‌سازی `solo_pro` از کلاب ۵v۵ (`route-policy.js`, `allowPublicUser: false`, `ownership-guard.js`).
@@ -49,36 +49,39 @@
 
 ---
 
-## ۳. جدول کلان پیشرفت (`۵` فاز · `۱۳` گام · `۳۰` اقدام عملی)
+## ۳. جدول کلان پیشرفت (`۵` فاز · `۱۳` گام · `۳۶` اقدام عملی اتمی)
 
 | فاز | عنوان فاز | گام‌ها | اقدامات | انجام‌شده | وضعیت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
-| **۱** | بنیاد مکانی، اسنپ‌شات لحظه‌ای و علت ریشهٔ راند | ۳ | ۷ | ۰ / ۷ | ⏳ در انتظار شروع |
+| **۱** | بنیاد مکانی، اسنپ‌شات لحظه‌ای و علت ریشهٔ راند | ۳ | ۱۰ | ۰ / ۱۰ | ⏳ در انتظار شروع |
 | **۲** | کالیبراسیون `Model C v2` و سهمیه‌بندی `critical_moments` | ۲ | ۶ | ۰ / ۶ | ⏳ در انتظار شروع |
-| **۳** | موتور یکپارچهٔ احکام بازی (`Play Verdict Engine`) | ۳ | ۶ | ۰ / ۶ | ⏳ در انتظار شروع |
-| **۴** | هم‌ترازی مربی هوشمند، رادار ۲بعدی و نسخه‌دار کردن کش | ۲ | ۴ | ۰ / ۴ | ⏳ در انتظار شروع |
-| **۵** | رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون | ۳ | ۷ | ۰ / ۷ | ⏳ در انتظار شروع |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v7.0`** | **۱۳** | **۳۰** | **۰ / ۳۰** | **۰٪** |
+| **۳** | موتور یکپارچهٔ احکام بازی (`Play Verdict Engine`) | ۳ | ۷ | ۰ / ۷ | ⏳ در انتظار شروع |
+| **۴** | هم‌ترازی مربی هوشمند، رادار ۲بعدی و نسخه‌دار کردن کش | ۲ | ۵ | ۰ / ۵ | ⏳ در انتظار شروع |
+| **۵** | رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون | ۳ | ۸ | ۰ / ۸ | ⏳ در انتظار شروع |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v7.0`** | **۱۳** | **۳۶** | **۰ / ۳۶** | **۰٪** |
 
 ---
 
 ## ۴. چک‌باکس هماهنگی فازها، گام‌ها و اقدامات عملی
 
-### فاز ۱ — بنیاد مکانی، اسنپ‌شات لحظه‌ای و علت ریشهٔ راند · `۰ / ۷` ⏳
+### فاز ۱ — بنیاد مکانی، اسنپ‌شات لحظه‌ای و علت ریشهٔ راند · `۰ / ۱۰` ⏳
 *مرجع جزئیات اجرایی:* [`V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./docs/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md)
 
-#### گام ۱.۱ — پوشش مکانی ۹ مپ و هندسهٔ انسداد (`۰ / ۲`)
-- [ ] **`1.1.1`** تکمیل پوشش AABB ۹ مپ (اولویت `de_anubis`) + افزودن `nearest_callout` کنترل‌شده و هم‌ترازی با `radar-map.js` (`§۲.۱.۱`).
-- [ ] **`1.1.2`** تکمیل `occlusion_walls` (به‌خصوص `de_anubis.json`) و بازهٔ ارتفاع مپ‌های چندطبقه با جداسازی قوانین اختصاصی مپ‌ها (`§۲.۱.۲`).
+#### گام ۱.۱ — پوشش مکانی ۹ مپ و هندسهٔ انسداد (`۰ / ۴`)
+- [ ] **`1.1.1`** پیاده‌سازی موتور `nearest_callout` هم‌طبقه (`<= 180u`) و تکمیل پوشش AABB برای `de_anubis` و `de_nuke` سه‌بعدی (`§۲` — اقدام `1.1.1`).
+- [ ] **`1.1.2`** تکمیل پوشش `۷` مپ دیگر در `map_callouts.mjs` و هم‌ترازی کامل جدول `MAP_CALLOUT_ZONES` در `radar-map.js` (`§۲` — اقدام `1.1.2`).
+- [ ] **`1.1.3`** افزودن گارد بتن بین طبقات در `tactical_geometry.mjs` و تکمیل `occlusion_walls` / `map_specific_rules` در `de_anubis.json` و `de_nuke.json` (`§۲` — اقدام `1.1.3`).
+- [ ] **`1.1.4`** هم‌ترازی `occlusion_walls`, `height_band` و جداسازی `map_key` قوانین اختصاصی در `۷` مپ باقی‌مانده (`§۲` — اقدام `1.1.4`).
 
-#### گام ۱.۲ — اسنپ‌شات سبک مرگ و پرتاب داخل `deep.json` (`۰ / ۳`)
-- [ ] **`1.2.1`** ثبت اسنپ‌شات سبک مرگ (`victim_active_weapon`, `victim_utility_*`, `trade_window_status`, `support_teammate_ids`) روی `kill` در `node_pipeline.mjs` (`§۳.۲.۱`).
-- [ ] **`1.2.2`** ثبت `throw_snapshot` روی `utility_throws`، تشخیص `is_post_wipe_noise` و رفع تناقض `ut.failed` با `Model C` (`§۳.۲.۲`).
-- [ ] **`1.2.3`** ترازسازی `unused_utility_on_death` در سطح هر راند و خلاصهٔ بازیکن/تیم (`§۳.۲.۳`).
+#### گام ۱.۲ — اسنپ‌شات سبک مرگ و پرتاب داخل `deep.json` (`۰ / ۴`)
+- [ ] **`1.2.1`** ثبت اسنپ‌شات سبک مرگ (`victim_active_weapon`, `victim_utility_*`, `trade_window_status`, `support_teammate_ids`) روی `kill` در `node_pipeline.mjs` (`§۳` — اقدام `1.2.1`).
+- [ ] **`1.2.2`** ریشه‌کنی کامل باگ `expire_as_detonate` در ثبت زمان انفجار یوتیلیتی (`10.5s` پرواز و قفل روی `detonate`) در `node_pipeline.mjs` (`§۳` — اقدام `1.2.2`).
+- [ ] **`1.2.3`** افزودن `throw_snapshot` (شامل `is_post_wipe_noise`) روی `utility_throws` و رفع تناقض `ut.failed` / `failedThrowsByP` با `Model C` (`§۳` — اقدام `1.2.3`).
+- [ ] **`1.2.4`** ترازسازی `unused_utility_on_death` در سطح هر راند و خلاصهٔ بازیکن/تیم (`§۳` — اقدام `1.2.4`).
 
 #### گام ۱.۳ — قرارداد اسکیما و منطق `classifyRoundOutcomeReason` (`۰ / ۲`)
-- [ ] **`1.3.1`** به‌روزرسانی سازگار با عقب‌رو در `cs2-ai-deep.schema.json` و `cs2-ai-overview.schema.json` (`§۴.۳.۱`).
-- [ ] **`1.3.2`** بازنویسی سلسله‌مراتب `classifyRoundOutcomeReason` (اولویت `eco_upset`/`clutch`/`advantage_thrown`/`fast_collapse` و پالایش TK/پایان راند) (`§۴.۳.۲`).
+- [ ] **`1.3.1`** به‌روزرسانی سازگار با عقب‌رو در `cs2-ai-deep.schema.json` و `cs2-ai-overview.schema.json` (`§۴` — اقدام `1.3.1`).
+- [ ] **`1.3.2`** بازنویسی سلسله‌مراتب `classifyRoundOutcomeReason` (اولویت `eco_upset`/`clutch`/`advantage_thrown`/`fast_collapse` و پالایش TK/پایان راند) (`§۴` — اقدام `1.3.2`).
 
 ---
 
@@ -97,63 +100,67 @@
 
 ---
 
-### فاز ۳ — موتور یکپارچهٔ احکام بازی (`Play Verdict Engine`) · `۰ / ۶` ⏳
+### فاز ۳ — موتور یکپارچهٔ احکام بازی (`Play Verdict Engine`) · `۰ / ۷` ⏳
 *مرجع جزئیات اجرایی:* [`V7_PHASE3_VERDICT_ENGINE_SPEC.md`](./docs/V7_PHASE3_VERDICT_ENGINE_SPEC.md)
 
 #### گام ۳.۱ — ساختار خروجی یکپارچه و ماژول خالص مشترک (`۰ / ۲`)
 - [ ] **`3.1.1`** گسترش قرارداد `mistakes.js` به ساختار واحد `verdicts` (`mistakes` + `good_plays`, `scope`, `confidence`) بدون شکستن importها (`§۲.۱.۱`).
 - [ ] **`3.1.2`** پیاده‌سازی هستهٔ خالص `demo-extractor/verdict_engine.mjs` قابل‌استفاده هم‌زمان در پایپ‌لاین و سرور (`§۲.۱.۲`).
 
-#### گام ۳.۲ — قواعد کامل اشتباهات فردی و تیمی (`۰ / ۲`)
-- [ ] **`3.2.1`** اصلاح قواعد فردی (حذف سقف `20s` ترید، `CAUGHT_WITH_UTILITY`، `DIED_WITH_UNUSED_UTILITY`، `WASTED_UTILITY_MODEL_C`، `TEAM_FLASH_COSTED_DEATH`، `REPEATED_ZONE_DEATH`، `POST_PLANT_OVERPEEK`) (`§۳.۲.۱`).
-- [ ] **`3.2.2`** افزودن قواعد تیمی (`MAN_ADVANTAGE_THROWN`, `ANTI_ECO_UPSET_COLLAPSE`, `MULTI_DEATH_CLUSTER`, `STALLED_LATE_EXECUTE`) (`§۳.۲.۲`).
+#### گام ۳.۲ — قواعد کامل اشتباهات فردی و تیمی (`۰ / ۳`)
+- [ ] **`3.2.1`** قواعد فردی مرگ، ترید و موقعیت‌گیری: `UNTRADED_ISOLATED_DEATH` (بدون سقف `20s`)، `MISSED_TRADE_OPPORTUNITY` (هم‌طبقه در Nuke)، `REPEATED_ZONE_DEATH` و `POST_PLANT_OVERPEEK` (`§۳` — اقدام `3.2.1`).
+- [ ] **`3.2.2`** قواعد فردی سلاح در دست و یوتیلیتی: `CAUGHT_WITH_UTILITY`، `DIED_WITH_UNUSED_UTILITY`، `WASTED_UTILITY_CLUSTER` (`Model C v2`) و `TEAM_FLASH_COSTED_DEATH` (`§۳` — اقدام `3.2.2`).
+- [ ] **`3.2.3`** قواعد اشتباهات تیمی (`MAN_ADVANTAGE_THROWN`, `ANTI_ECO_UPSET_COLLAPSE`, `MULTI_DEATH_CLUSTER`, `STALLED_LATE_EXECUTE`) (`§۳` — اقدام `3.2.3`).
 
 #### گام ۳.۳ — کارهای درست کلیدی و بازمحاسبهٔ `v5/v6` (`۰ / ۲`)
-- [ ] **`3.3.1`** پیاده‌سازی کارهای درست کلیدی فردی و تیمی (`KEY_OPENING_IMPACT`, `CLEAN_TRADE_EXECUTION`, `CLUTCH_CONVERSION`, `HIGH_IMPACT_UTILITY_PLAY`, `DISCIPLINED_TEAM_CONVERSION`) (`§۴.۳.۱`).
-- [ ] **`3.3.2`** پیاده‌سازی بازمحاسبهٔ حداقلی `null`-safe برای دموهای `v5/v6` همراه پرچم `recommend_reupload` (`§۴.۳.۲`).
+- [ ] **`3.3.1`** پیاده‌سازی کارهای درست کلیدی فردی و تیمی (`KEY_OPENING_IMPACT`, `CLEAN_TRADE_EXECUTION`, `CLUTCH_CONVERSION`, `HIGH_IMPACT_UTILITY_PLAY`, `DISCIPLINED_TEAM_CONVERSION`) (`§۴` — اقدام `3.3.1`).
+- [ ] **`3.3.2`** پیاده‌سازی بازمحاسبهٔ حداقلی `null`-safe برای دموهای `v5/v6` همراه پرچم `recommend_reupload` (`§۴` — اقدام `3.3.2`).
 
 ---
 
-### فاز ۴ — هم‌ترازی مربی هوشمند، رادار ۲بعدی و نسخه‌دار کردن کش · `۰ / ۴` ⏳
+### فاز ۴ — هم‌ترازی مربی هوشمند، رادار ۲بعدی و نسخه‌دار کردن کش · `۰ / ۵` ⏳
 *مرجع جزئیات اجرایی:* [`V7_PHASE4_AI_REPLAY_AND_CACHE_SPEC.md`](./docs/V7_PHASE4_AI_REPLAY_AND_CACHE_SPEC.md)
 
 #### گام ۴.۱ — هم‌ترازی مربی AI، `coaching.js` و `recaps.js` (`۰ / ۲`)
-- [ ] **`4.1.1`** اتصال `coaching.js`, `recaps.js` و `normalizers.js` به احکام `v7.0` با حفظ مرزبندی `solo_pro` (`§۲.۱.۱`).
-- [ ] **`4.1.2`** تزریق `verified_verdicts` به `tactical_fact_sheet.mjs`, `chat-context.js` و مستر پرامپت `coach-master-prompt.js` (`v7.0.0`) (`§۲.۱.۲`).
+- [ ] **`4.1.1`** اتصال `coaching.js`, `recaps.js` و `normalizers.js` به احکام `v7.0` با حفظ مرزبندی `solo_pro` (`§۲` — اقدام `4.1.1`).
+- [ ] **`4.1.2`** تزریق `verified_verdicts` به `tactical_fact_sheet.mjs`, `chat-context.js` و مستر پرامپت `coach-master-prompt.js` (`v7.0.0`) (`§۲` — اقدام `4.1.2`).
 
-#### گام ۴.۲ — پیش‌محاسبهٔ رادار و ابطال کش قدیمی Drive (`۰ / ۲`)
-- [ ] **`4.2.1`** اتصال `verdict_engine.mjs` به `extractCriticalMoments` در `node_pipeline.mjs` و پشتیبانی مکث/رنگ `good_play` در `radar-map.js` (`§۳.۲.۱`).
-- [ ] **`4.2.2`** افزودن کنترل `verdict_engine_version === '7.0.0'` به `match-insights-cache.json` در `matches.js`، `upload.js` و `personal.routes.js` (`§۳.۲.۲`).
+#### گام ۴.۲ — پیش‌محاسبهٔ رادار و ابطال کش قدیمی Drive (`۰ / ۳`)
+- [ ] **`4.2.1`** پیش‌محاسبهٔ `verdicts` با `verdict_engine.mjs` و تزریق مستقیم به `extractCriticalMoments` در `node_pipeline.mjs` (`§۳` — اقدام `4.2.1`).
+- [ ] **`4.2.2`** افزودن پشتیبانی `good_play`، مکث خودکار روی احکام و سوئیچ خودکار طبقهٔ `upper/lower` در `public/radar-map.js` (`§۳` — اقدام `4.2.2`).
+- [ ] **`4.2.3`** افزودن کنترل `verdict_engine_version === '7.0.0'` به `match-insights-cache.json` در `matches.js`، `upload.js` و `personal.routes.js` (`§۳` — اقدام `4.2.3`).
 
 ---
 
-### فاز ۵ — رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون · `۰ / ۷` ⏳
+### فاز ۵ — رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون · `۰ / ۸` ⏳
 *مرجع جزئیات اجرایی:* [`V7_PHASE5_UI_AUDIT_AND_REGRESSION_SPEC.md`](./docs/V7_PHASE5_UI_AUDIT_AND_REGRESSION_SPEC.md)
 
 #### گام ۵.۱ — بازطراحی تب ارزیابی بازی در `matches-views.js` (`۰ / ۲`)
-- [ ] **`5.1.1`** نمایش پیش‌فرض احکام `high` + فیلتر اختیاری `medium/low`، تفکیک اشتباه/کار درست و فردی/تیمی با رعایت `esc()` (`§۲.۱.۱`).
-- [ ] **`5.1.2`** افزودن بنر پیشنهاد آپلود مجدد برای دموهای `v5/v6` با توضیح سیگنال‌های بازمحاسبه‌شده (`§۲.۱.۲`).
+- [ ] **`5.1.1`** نمایش پیش‌فرض احکام `high` + فیلتر اختیاری `medium/low`، تفکیک اشتباه/کار درست و فردی/تیمی با رعایت `esc()` (`§۲` — اقدام `5.1.1`).
+- [ ] **`5.1.2`** افزودن بنر پیشنهاد آپلود مجدد برای دموهای `v5/v6` با توضیح سیگنال‌های بازمحاسبه‌شده (`§۲` — اقدام `5.1.2`).
 
 #### گام ۵.۲ — رفع باگ تب بازرسی و همگام‌سازی دوزبانه (`۰ / ۲`)
-- [ ] **`5.2.1`** اصلاح `matches-audit.js` برای خواندن `deepDoc.critical_moments` از ریشه و افزودن احکام `v7.0` به بازرسی رویدادها (`§۳.۲.۱`).
-- [ ] **`5.2.2`** تکمیل متقارن کلیدهای `i18n.js`, `server/locales/registry.js` و `matches-data.js` (`fa`/`en`) (`§۳.۲.۲`).
+- [ ] **`5.2.1`** اصلاح `matches-audit.js` برای خواندن `deepDoc.critical_moments` از ریشه و افزودن احکام `v7.0` به بازرسی رویدادها (`§۳` — اقدام `5.2.1`).
+- [ ] **`5.2.2`** تکمیل متقارن کلیدهای `i18n.js`, `server/locales/registry.js` و `matches-data.js` (`fa`/`en`) (`§۳` — اقدام `5.2.2`).
 
-#### گام ۵.۳ — کالیبراسیون واقعی، PWA و بستن `v7.0` (`۰ / ۳`)
-- [ ] **`5.3.1`** ساخت `v7_verdict_calibration_test.mjs` و تأیید عملی روی `Anubis.prime` و `Nuke.prime` بدون مثبت/منفی کاذب (`§۴.۳.۱`).
-- [ ] **`5.3.2`** ارتقای `public/sw.js` و عبور ۱۰۰٪ تمام گیت‌های کیفیت، امنیت (`RT-1..RT-10`) و قوانین Firestore (`§۴.۳.۲`).
-- [ ] **`5.3.3`** همگام‌سازی `PROJECT_MAP.md`، `DOCS_INDEX.md`، `AGENTS.md` و بایگانی سند بستهٔ `v7.0` در `docs/archive/STATUS_V7.md` (`§۴.۳.۳`).
+#### گام ۵.۳ — کالیبراسیون واقعی، PWA و بستن `v7.0` (`۰ / ۴`)
+- [ ] **`5.3.1`** ساخت `v7_verdict_calibration_test.mjs` و تأیید عملی روی دموی `Anubis.prime.dem.bz2` (باخت `۶–۱۳`) (`§۴` — اقدام `5.3.1`).
+- [ ] **`5.3.2`** تأیید عملی و قفل سه‌بعدی `upper/lower` روی دموی `Nuke.prime.dem.bz2` (باخت `۲–۱۳`) + ثبت در `smoke_contract_test.mjs` (`§۴` — اقدام `5.3.2`).
+- [ ] **`5.3.3`** ارتقای `public/sw.js` و عبور ۱۰۰٪ تمام گیت‌های کیفیت، امنیت (`RT-1..RT-10`) و قوانین Firestore (`§۴` — اقدام `5.3.3`).
+- [ ] **`5.3.4`** همگام‌سازی `PROJECT_MAP.md`، `DOCS_INDEX.md`، `AGENTS.md` و بایگانی سند بستهٔ `v7.0` در `docs/archive/STATUS_V7.md` (`§۴` — اقدام `5.3.4`).
 
 ---
 
 ## ۵. لاگ اجرا و تغییرات
 
-- **۳۰ دسامبر ۲۰۲۶ — افتتاح نقشهٔ راه و اسناد فنی نسل هفتم (`v7.0`):**
-  - پس از ممیزی ریشه‌ای خروجی دموهای واقعی (از جمله شکاف ۳۲–۴۳٪ کال‌آوت Anubis، `snapshots_by_player: []`، سقف ۲۰ ثانیه در `mistakes.js`، طغیان ۱۴/۱۵ `tactical_denial` در `critical_moments`، تناقض `ut.failed` با `Model C`، باگ خواندن `r.critical_moments` در `matches-audit.js` و نبود قوانین تیمی و کارهای درست کلیدی)، نقشهٔ راه **`MatchMind CS2 v7.0`** (`۵` فاز · `۱۳` گام · `۳۰` اقدام عملی) در `/STATUS.md` تدوین شد (نسخهٔ تکمیل‌شدهٔ `v6.0` در `/docs/archive/STATUS_V6.md` محفوظ است).
-  - ۵ سند مکمل اجرایی با جزئیات کامل پیاده‌سازی، فرمول‌ها و معیار پذیرش ایجاد شدند:
-    - `/docs/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`
-    - `/docs/V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md`
-    - `/docs/V7_PHASE3_VERDICT_ENGINE_SPEC.md`
-    - `/docs/V7_PHASE4_AI_REPLAY_AND_CACHE_SPEC.md`
-    - `/docs/V7_PHASE5_UI_AUDIT_AND_REGRESSION_SPEC.md`
+- **۳۰ دسامبر ۲۰۲۶ — افتتاح نقشهٔ راه و اسناد فنی نسل هفتم (`v7.0`) با ممیزی توأمان `Anubis` و `Nuke`:**
+  - پس از ممیزی ریشه‌ای خروجی دموهای واقعی روی **`Anubis`** (باخت `۶–۱۳`، `۰` خطای بازیکن اصلی، `۳۲–۴۷٪` کال‌آوت `null`، `۱۰/۱۱` صحنهٔ رادار `tactical_denial`، `۲۹/۷۷` باگ `expire_as_detonate`) و **`Nuke`** (باخت `۲–۱۳`، محدودشدن به `۴` خطای پیش‌از۲۰ثانیه در `mistakes.js`، `۱۶–۲۲٪` کال‌آوت `null`، `۰` دیوار انسداد در طبقهٔ `lower`، `۴/۵` صحنهٔ رادار `tactical_denial`، `۲۴/۵۱` باگ `expire_as_detonate` و `۸` مورد `no_enemy_near_600u`) در کنار باگ خواندن `r.critical_moments` در `matches-audit.js`، نبود قوانین تیمی و کارهای درست کلیدی، نقشهٔ راه **`MatchMind CS2 v7.0`** تدوین و با داده‌های هر دو مپ همگام‌سازی شد (نسخهٔ تکمیل‌شدهٔ `v6.0` در `/docs/archive/STATUS_V6.md` محفوظ است).
+  - ۵ سند مکمل اجرایی با جزئیات کامل پیاده‌سازی، فرمول‌ها و معیار پذیرش (`Anubis` + `Nuke`) ایجاد و به‌روزرسانی شدند:
+    - `/docs/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md` (`۱۰` اقدام اتمی)
+    - `/docs/V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md` (`۶` اقدام اتمی)
+    - `/docs/V7_PHASE3_VERDICT_ENGINE_SPEC.md` (`۷` اقدام اتمی)
+    - `/docs/V7_PHASE4_AI_REPLAY_AND_CACHE_SPEC.md` (`۵` اقدام اتمی)
+    - `/docs/V7_PHASE5_UI_AUDIT_AND_REGRESSION_SPEC.md` (`۸` اقدام اتمی)
+  - **ممیزی اتمی‌سازی پیش از شروع اجرا:** تمام اقدامات نقشهٔ راه بررسی و ۶ اقدام سنگین یا چندمنظوره (`1.1.1`، `1.1.2`، `1.2.2` قدیمی، `3.2.1`، `4.2.1`، `5.3.1`) به اقدامات اتمی کوچک‌تر و قابل‌اجرا در یک گامِ مستقل توسط AI شکسته شدند تا مجموع پروژه از `۳۰` به **`۳۶` اقدام عملی اتمی** برسد.
   - فهرست مستندات در `/docs/DOCS_INDEX.md` همگام‌سازی شد.
-  - **اقدام عملی بعدی:** **`1.1.1`** — تکمیل مناطق `map_callouts.mjs` برای ۹ مپ (اولویت `de_anubis`) و هم‌ترازی با `radar-map.js`.
+  - **اقدام عملی بعدی:** **`1.1.1`** — موتور `nearest_callout` هم‌طبقه و تکمیل مناطق `de_anubis` و `de_nuke`.

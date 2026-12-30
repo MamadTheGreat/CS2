@@ -1,16 +1,16 @@
 # مشخصات فنی فاز ۵ (`v7.0`): رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون
 
-> **سند بالادستی:** [`/STATUS.md`](../STATUS.md) (`فاز ۵` · گام‌های `۵.۱` تا `۵.۳` · اقدامات `5.1.1` تا `5.3.3`)  
+> **سند بالادستی:** [`/STATUS.md`](../STATUS.md) (`فاز ۵` · گام‌های `۵.۱` تا `۵.۳` · اقدامات `5.1.1` تا `5.3.4` — جمع `۸` اقدام اتمی)  
 > **پیش‌نیاز:** تکمیل فازهای `۱` تا `۴`.  
 > **هدف این سند:** به‌روزرسانی رابط کاربری صفحهٔ جزئیات مسابقه (تب ارزیابی بازی و تب بازرسی رویدادها) مطابق تصمیم‌های تأییدشدهٔ کاربر، همگام‌سازی کامل دوزبانه (`fa`/`en`) و بستن `v7.0` با ممیزی واقعی روی دموهای مرجع و گیت تست‌های خودکار.
 
 ---
 
-## ۱. تشخیص مبنا (مشکلات UI و QA فعلی)
+## ۱. تشخیص مبنا (مشکلات UI و QA فعلی در `Anubis` و `Nuke`)
 
-1. تب فعلی «اشتباهات راندی» در `public/js/pages/matches/matches-views.js` فقط خطاهای فردی را نشان می‌دهد، فیلتر **سطح اطمینان (`confidence`)** یا فیلتر **اشتباه vs کار درست کلیدی** / **فردی vs تیمی** ندارد و برای دموهای قدیمی پیامی جهت پیشنهاد آپلود مجدد نمایش نمی‌دهد.
-2. در `public/js/pages/matches/matches-audit.js` (خط `185`) باگ خواندن `r.critical_moments` درون حلقهٔ راندها باعث می‌شود تمام `critical_moments` سطح ریشه (`deep.critical_moments`) در تب **بازرسی رویدادها** دیده نشوند.
-3. هنوز هیچ تست کالیبراسیونی وجود ندارد که به‌طور خودکار بررسی کند خروجی واقعی دموهایی مثل `Anubis` یا `Nuke` دیگر دچار ۰ خطای کاذب، طوفان `tactical_denial` یا برچسب غلط `utility_gap` نشود.
+1. تب فعلی «اشتباهات راندی» در `public/js/pages/matches/matches-views.js` فقط خطاهای فردی را نشان می‌دهد (نتیجهٔ فعلی: در باخت `۶–۱۳` **Anubis** ۰ خطا و در باخت `۲–۱۳` **Nuke** فقط ۴ خطا با همان جملات قدیمی)، فیلتر **سطح اطمینان (`confidence`)** یا فیلتر **اشتباه vs کار درست کلیدی** / **فردی vs تیمی** ندارد و برای دموهای قدیمی پیامی جهت پیشنهاد آپلود مجدد نمایش نمی‌دهد.
+2. در `public/js/pages/matches/matches-audit.js` (خط `185`) باگ خواندن `r.critical_moments` درون حلقهٔ راندها باعث می‌شود تمام `critical_moments` سطح ریشه (`deep.critical_moments` — `۱۱` صحنه در Anubis و `۵` صحنه در Nuke) در تب **بازرسی رویدادها** دیده نشوند.
+3. هنوز هیچ تست کالیبراسیونی وجود ندارد که به‌طور خودکار بررسی کند خروجی واقعی هر دو دموی **`Anubis.prime`** و **`Nuke.prime`** دیگر دچار `۰/۴` خطای کاذب، طوفان `tactical_denial`، باگ `expire_as_detonate`، نشت طبقهٔ `upper/lower` در Nuke یا برچسب غلط `utility_gap` نشود.
 
 ---
 
@@ -63,21 +63,26 @@
 
 ## ۴. جزئیات اجرایی گام ۵.۳ — آزمون رگرسیون روی دموهای واقعی، PWA و بستن `v7.0`
 
-### اقدام `5.3.1` — افزودن تست قراردادی و کالیبراسیون نسل هفتم روی فیکسچرهای واقعی
-- **فایل‌های هدف:**
-  - ایجاد تست تخصصی (مثلاً `demo-extractor/tests/v7_verdict_calibration_test.mjs`) + ثبت رگرسیون در `demo-extractor/tests/smoke_contract_test.mjs`.
-- **سناریوهای اجباری تست:**
-  1. آزمایش باینری/پایپ‌لاین روی فیکسچر واقعی `Anubis.prime.dem.bz2` و `Nuke.prime.dem.bz2` (با `npm run demos:fetch` در صورت نبود فایل خام):
-     - نرخ `area_callout === null` زیر ۵٪؛
-     - وجود `victim_active_weapon` و `trade_window_status` روی رویدادهای `kill`؛
-     - عدم طغیان `tactical_denial` (سقف سهمیه در `critical_moments` رعایت شده و `mistakes` + `swing` + `good_play` حضور دارند)؛
-     - عدم ثبت `0` اشتباه کاذب برای بازیکن اصلی در یک باخت ۱۳–۶ پُرخطا، و برچسب دقیق برتری عددی `5v4`/فروپاشی جمعی/اسلحه در دست/یوتیلیتی خرج‌نشده؛
-     - صحت تفکیک سطح اطمینان (`high` پیش‌فرض vs `medium/low`) و بازمحاسبهٔ حداقلی روی JSON شبیه‌سازی‌شدهٔ `v5/v6` بدون crash؛
-     - تطابق `0` نشت واژگان کلاب در خروجی‌های فضای شخصی (`RT-9`/`RT-10`).
+### اقدام `5.3.1` — ساخت `v7_verdict_calibration_test.mjs` و کالیبراسیون واقعی روی `Anubis.prime.dem.bz2`
+- **فایل هدف:** `demo-extractor/tests/v7_verdict_calibration_test.mjs` (تست کامل + مقایسه با بخش Anubis در `docs/AUDIT_NUKE_ANUBIS.md`).
+- **سناریوهای اجباری تست روی `Anubis.prime.dem.bz2` (باخت `۶–۱۳`):**
+  1. نرخ `area_callout === null` زیر **`۵٪`**؛
+  2. تعداد پرتاب‌های دچار باگ `expire_as_detonate` (`detonate_tick - throw_tick > 12s`) دقیقاً **`۰`** باشد (از `29/77` به `0`)؛
+  3. وجود `victim_active_weapon` و `trade_window_status` روی رویدادهای `kill`؛
+  4. عدم طغیان `tactical_denial` (موارد `AU24/AU43` دیگر برچسب کاذب `high` نمی‌گیرند، سهمیه‌بندی `critical_moments` رعایت شده و `mistakes` + `swing` + `good_play` حضور دارند)؛
+  5. عدم ثبت `0` اشتباه کاذب برای بازیکن اصلی و پوشش دقیق `MAN_ADVANTAGE_THROWN` (R3) و `MULTI_DEATH_CLUSTER` (R16) همراه با `high` پیش‌فرض vs `medium/low`، بازمحاسبهٔ حداقلی `v5/v6` و `0` نشت واژگان کلاب (`RT-9`/`RT-10`).
 
-### اقدام `5.3.2` — ارتقای `sw.js` و عبور کامل گیت‌های کیفیت و امنیت پروژه
+### اقدام `5.3.2` — کالیبراسیون واقعی روی `Nuke.prime.dem.bz2`، قفل طبقهٔ سه‌بعدی و ثبت در `smoke_contract_test.mjs`
+- **فایل‌های هدف:** `demo-extractor/tests/v7_verdict_calibration_test.mjs` و `demo-extractor/tests/smoke_contract_test.mjs` (مقایسه با بخش Nuke در `docs/AUDIT_NUKE_ANUBIS.md`).
+- **سناریوهای اجباری تست روی `Nuke.prime.dem.bz2` (باخت `۲–۱۳`):**
+  1. نرخ `area_callout === null` زیر **`۵٪`** و **`۰`** نشت عمودی `upper/lower` بین `A Site` و `B Site`؛
+  2. تعداد پرتاب‌های دچار باگ `expire_as_detonate` (از جمله اسموک‌های بلند `T Spawn -> Yard`) دقیقاً **`۰`** باشد (از `24/51` به `0`)؛
+  3. عدم طغیان `tactical_denial` (`NC2/NC5` و `NU24/NU26/NU28/NU42` دیگر `high tactical_denial` نیستند و `critical_moments` شامل `mistake`/`swing`/`good_play` است)؛
+  4. عدم محدودشدن احکام بازیکن اصلی به `4` خطای پیش‌از۲۰ثانیه و حفظ ایزوله‌سازی قوانین اختصاصی (`nuke_door_break` فقط در Nuke، `coordinated_he_exec` فقط در Anubis) + ثبت پروندهٔ قرارداد تست در `smoke_contract_test.mjs`.
+
+### اقدام `5.3.3` — ارتقای `sw.js` و عبور کامل گیت‌های کیفیت، امنیت و قوانین Firestore
 - **فایل‌های هدف:** `public/sw.js` (تضمین پوشش ۱۰۰٪ فایل‌های JS/CSS در `CORE_ASSETS` و ارتقای `CACHE_NAME`).
-- **گیت تأیید اجباری:** عبور ۱۰۰٪ تمام تست‌های ذکرشده در `AGENTS.md` (بخش ۵) به‌علاوهٔ تست جدید `v7_verdict_calibration_test.mjs`.
+- **گیت تأیید اجباری:** عبور ۱۰۰٪ تمام تست‌های ذکرشده در `AGENTS.md` (بخش ۵) به‌علاوهٔ تست جدید `v7_verdict_calibration_test.mjs` و `bun test firestore.rules.test.ts`.
 
-### اقدام `5.3.3` — همگام‌سازی مستندات مرجع (`PROJECT_MAP.md`, `DOCS_INDEX.md`, `AGENTS.md`) و بایگانی `v7.0`
+### اقدام `5.3.4` — همگام‌سازی مستندات مرجع (`PROJECT_MAP.md`, `DOCS_INDEX.md`, `AGENTS.md`) و بایگانی `v7.0`
 - **فایل‌های هدف:** `docs/PROJECT_MAP.md`، `docs/DOCS_INDEX.md`، `AGENTS.md`، انتقال نسخهٔ بستهٔ `STATUS.md` به `docs/archive/STATUS_V7.md` و بایگانی اسناد `V7_PHASE*_SPEC.md` در صورت اتمام کامل.
