@@ -278,5 +278,51 @@
       "choke_ids": ["nuke_lower_secret"],
       "avg_travel_sec": 6.6
     }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "nuke_wall_squeaky_outside",
+      "name": "South Exterior Wall (Squeaky / Lobby vs Yard)",
+      "level": "upper",
+      "from": { "x": 455, "y": 598 },
+      "to": { "x": 690, "y": 598 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "nuke_wall_lobby_a_site",
+      "name": "Lobby to A Site Solid Partition (excluding Hut/Squeaky doors)",
+      "level": "upper",
+      "from": { "x": 546, "y": 540 },
+      "to": { "x": 546, "y": 576 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "nuke_wall_a_site_ramp",
+      "name": "A Site to Ramp Interior Wall",
+      "level": "upper",
+      "from": { "x": 560, "y": 468 },
+      "to": { "x": 660, "y": 468 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    }
+  ],
+  "map_specific_rules": [
+    {
+      "id": "nuke_squeaky_door_break",
+      "rule_type": "door_break_he",
+      "side": "T",
+      "label_tag": "nuke_door_break",
+      "world_bounds": {
+        "x_min": 195,
+        "x_max": 275,
+        "y_min": -1385,
+        "y_max": -1265,
+        "z_min": -455,
+        "z_max": -345
+      },
+      "notes": "T-side Squeaky door break HE unique to de_nuke."
+    }
   ]
 }

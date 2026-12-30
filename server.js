@@ -48,6 +48,7 @@ import { registerDemoRoutes } from './server/routes/demo.routes.js';
 import { registerPersonalRoutes } from './server/routes/personal.routes.js';
 import { registerSyncRoutes } from './server/routes/sync.routes.js';
 import { registerAiRoutes } from './server/routes/ai.routes.js';
+import { registerAuditRoutes } from './server/routes/audit.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,6 +100,7 @@ registerDemoRoutes(app, { express, requireAdminOrPlayer });
 registerPersonalRoutes(app, { requirePlayerAuth });
 registerSyncRoutes(app, { requirePlayerAuth });
 registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight });
+registerAuditRoutes(app, { requirePlayerAuth });
 
 const redactAllServerSecrets = (val) =>
   redactGenericSecrets(

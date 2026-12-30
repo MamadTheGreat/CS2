@@ -327,7 +327,8 @@ function sameQuotaSnapshot(a, b) {
     a.resetAtUtc !== b.resetAtUtc ||
     Boolean(a.byokEnabled) !== Boolean(b.byokEnabled) ||
     String(a.byokMaskedLast4 || '') !== String(b.byokMaskedLast4 || '') ||
-    Boolean(a.adminBypass) !== Boolean(b.adminBypass)
+    Boolean(a.adminBypass) !== Boolean(b.adminBypass) ||
+    Number(a.bonusDemoParses ?? 0) !== Number(b.bonusDemoParses ?? 0)
   ) {
     return false;
   }

@@ -1825,9 +1825,15 @@
       he_high_dmg: 'High HE damage',
       he_kill: 'HE kill',
       he_chip_dmg: 'HE chip damage',
+      nuke_door_break: 'Door break HE',
+      coordinated_he_exec: 'Coordinated HE exec',
+      post_plant_cover: 'Post-plant cover smoke',
+      redundant_smoke: 'Redundant smoke',
+      no_followup_dmg: 'No follow-up damage',
+      insufficient_flash_blind: 'Too brief to flash',
       decoy_dmg: 'Decoy damage',
       decoy_bait: 'Decoy bait',
-      decoy_unverifiable: 'Unverifiable decoy',
+      decoy_unverifiable: 'Decoy (distraction / neutral)',
       unsupported_utility_type: 'Unsupported grenade type',
     },
     fa: {
@@ -1871,9 +1877,15 @@
       he_high_dmg: 'دمیج بالای HE',
       he_kill: 'کیل با HE',
       he_chip_dmg: 'دمیج جزئی HE',
+      nuke_door_break: 'باز کردن در (Squeaky)',
+      coordinated_he_exec: 'اجرای هماهنگ HE',
+      post_plant_cover: 'اسموک کاور پس از پلنت',
+      redundant_smoke: 'اسموک تکراری',
+      no_followup_dmg: 'بدون دمیج پیرو',
+      insufficient_flash_blind: 'فلش خیلی کوتاه',
       decoy_dmg: 'دمیج دکوی',
       decoy_bait: 'فریب با دکوی',
-      decoy_unverifiable: 'اثر دکوی غیرقابل تأیید',
+      decoy_unverifiable: 'دیکوی (حواس‌پرتی / خنثی)',
       unsupported_utility_type: 'نوع نارنجک پشتیبانی‌نشده',
     },
   };
@@ -4075,29 +4087,111 @@
           : tr('radarReplay.pauseCardOutcomeBadTeam', null, isFa ? 'به ضرر تیم' : 'Against team'));
 
     let summary = String(moment.label || formatCriticalMomentSummary(moment, isFa) || kindLabel).trim();
+    const rawReasonSet = new Set(sanitizeReasonTags(ev.reason_tags));
+    const momentSide = String(moment.side || sp.side || ev.side || '').trim().toUpperCase();
     if (meta.kind === 'tactical_denial') {
       const utilWord = formatUtilitySubtypeLabel(normalizeUtilitySubtype(sp.utility_type || ev.utility_type), isFa);
       const delayNum = toFinite(sp.delay_sec ?? ev.delay_sec);
       const delayText = delayNum != null && delayNum > 0
         ? (isFa ? ` (${formatPauseCardNumber(Math.round(delayNum * 10) / 10, true)} ثانیه تأخیر)` : ` (${Math.round(delayNum * 10) / 10}s delay)`)
         : '';
-      if (actorRole === 'self') {
+      const isPreventive = rawReasonSet.has('preventive_cover') || rawReasonSet.has('choke_preventive');
+      const isPostPlantCover = rawReasonSet.has('post_plant_cover');
+      const isPushedThrough = rawReasonSet.has('pushed_through_smoke');
+      const isRetreat = rawReasonSet.has('enemy_retreated');
+      const isReroute = rawReasonSet.has('enemy_rerouted');
+      const isHalt = rawReasonSet.has('enemy_halted');
+      const isSmoke = normalizeUtilitySubtype(sp.utility_type || ev.utility_type) === 'smoke';
+      const isTAttack = momentSide === 'T';
+
+      if (isPostPlantCover) {
         summary = isFa
-          ? `پرتاب ${utilWord} شما مسیر پیشروی حریف را بست${delayText}`
-          : `Your ${utilWord} halted the enemy push${delayText}`;
-      } else if (actorRole === 'teammate') {
+          ? (actorRole === 'self'
+              ? `اسموک کاور پس از پلنت شما مسیر ریتیک حریف را پوشاند`
+              : `اسموک کاور پس از پلنت هم‌تیمی مسیر ریتیک حریف را پوشاند`)
+          : (actorRole === 'self'
+              ? `Your post-plant smoke covered a retake lane`
+              : `Teammate post-plant smoke covered a retake lane`);
+      } else if (isPushedThrough && isSmoke && actorRole !== 'enemy') {
         summary = isFa
-          ? `پرتاب ${utilWord} هم‌تیمی شما پیشروی حریف را مهار کرد${delayText}`
-          : `Teammate ${utilWord} stopped the enemy push${delayText}`;
+          ? (actorRole === 'self'
+              ? `تیم حریف از اسموک عبور کرد؛ اسموک درست بود اما مسیر را نبست`
+              : `تیم حریف از اسموک هم‌تیمی عبور کرد؛ اسموک درست بود اما مسیر را نبست`)
+          : (actorRole === 'self'
+              ? `Enemies pushed through your choke smoke`
+              : `Enemies pushed through your teammate's choke smoke`);
+      } else if (isPreventive) {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `اسموک کنترلی شما یک خط دید کلیدی را پوشش داد`
+              : `اسموک کنترلی هم‌تیمی یک خط دید کلیدی را پوشش داد`)
+          : (actorRole === 'self'
+              ? `Your control smoke covered a key sightline`
+              : `Teammate control smoke covered a key sightline`);
       } else if (actorRole === 'enemy') {
-        summary = audience === 'personal'
-          ? (isFa
-              ? `پرتاب ${utilWord} حریف مسیر حرکت شما را متوقف کرد${delayText}`
-              : `Enemy ${utilWord} blocked or delayed your movement${delayText}`)
-          : (isFa
-              ? `پرتاب ${utilWord} حریف پیشروی تیم شما را متوقف کرد${delayText}`
-              : `Enemy ${utilWord} stalled your team's push${delayText}`);
+        if (isTAttack) {
+          summary = audience === 'personal'
+            ? (isFa
+                ? `پرتاب ${utilWord} حریف خط دید یا موقعیت شما را محدود کرد${delayText}`
+                : `Enemy ${utilWord} cut off your sightline or angle${delayText}`)
+            : (isFa
+                ? `پرتاب ${utilWord} حریف دید و کنترل تیم شما را محدود کرد${delayText}`
+                : `Enemy ${utilWord} limited your team's sightlines${delayText}`);
+        } else {
+          summary = audience === 'personal'
+            ? (isFa
+                ? `پرتاب ${utilWord} حریف مسیر حرکت شما را متوقف کرد${delayText}`
+                : `Enemy ${utilWord} blocked or delayed your movement${delayText}`)
+            : (isFa
+                ? `پرتاب ${utilWord} حریف پیشروی تیم شما را متوقف کرد${delayText}`
+                : `Enemy ${utilWord} stalled your team's push${delayText}`);
+        }
+      } else if (isTAttack && isSmoke && !isRetreat && !isReroute) {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `اسموک شما دید مدافعان حریف را محدود کرد و فضا داد${delayText}`
+              : `اسموک هم‌تیمی دید مدافعان حریف را محدود کرد${delayText}`)
+          : (actorRole === 'self'
+              ? `Your smoke cut off defender sightlines${delayText}`
+              : `Teammate smoke cut off defender sightlines${delayText}`);
+      } else if (isRetreat) {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `پرتاب ${utilWord} شما حریف را مجبور به عقب‌نشینی کرد${delayText}`
+              : `پرتاب ${utilWord} هم‌تیمی حریف را عقب راند${delayText}`)
+          : (actorRole === 'self'
+              ? `Your ${utilWord} forced the enemy to retreat${delayText}`
+              : `Teammate ${utilWord} forced an enemy retreat${delayText}`);
+      } else if (isReroute) {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `پرتاب ${utilWord} شما مسیر حرکت حریف را تغییر داد${delayText}`
+              : `پرتاب ${utilWord} هم‌تیمی مسیر حریف را منحرف کرد${delayText}`)
+          : (actorRole === 'self'
+              ? `Your ${utilWord} forced the enemy to reroute${delayText}`
+              : `Teammate ${utilWord} forced an enemy reroute${delayText}`);
+      } else if (isHalt) {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `پرتاب ${utilWord} شما حرکت حریف را موقتاً متوقف کرد${delayText}`
+              : `پرتاب ${utilWord} هم‌تیمی حرکت حریف را متوقف کرد${delayText}`)
+          : (actorRole === 'self'
+              ? `Your ${utilWord} halted enemy movement${delayText}`
+              : `Teammate ${utilWord} halted enemy movement${delayText}`);
+      } else {
+        summary = isFa
+          ? (actorRole === 'self'
+              ? `پرتاب ${utilWord} شما فشار تاکتیکی ایجاد کرد و فضا گرفت${delayText}`
+              : `پرتاب ${utilWord} هم‌تیمی فشار تاکتیکی ایجاد کرد${delayText}`)
+          : (actorRole === 'self'
+              ? `Your ${utilWord} created tactical space${delayText}`
+              : `Teammate ${utilWord} created tactical space${delayText}`);
       }
+    } else if (meta.kind === 'clutch') {
+      const situationTxt = String(sp.situation || ev.situation || '').trim();
+      summary = situationTxt
+        ? (isFa ? `شروع موقعیت کلاچ ${situationTxt}` : `Start of ${situationTxt} clutch`)
+        : (isFa ? `شروع موقعیت کلاچ` : `Start of clutch situation`);
     }
 
     const confRaw = String(moment.confidence || ev.confidence || 'medium').trim().toLowerCase();
@@ -4148,23 +4242,51 @@
     } else if (meta.kind === 'utility_fail') {
       cause = tr('radarReplay.pauseCardCauseUtilityFail', { detail: detailStr }, isFa ? 'یوتیلیتی بدون اثر مطلوب طبق Model C ({detail}).' : 'Low-impact utility classified by Model C ({detail}).');
     } else if (meta.kind === 'tactical_denial') {
-      if (actorRole === 'enemy') {
+      const isPreventive = rawReasonSet.has('preventive_cover') || rawReasonSet.has('choke_preventive');
+      const isPostPlantCover = rawReasonSet.has('post_plant_cover');
+      const isPushedThrough = rawReasonSet.has('pushed_through_smoke');
+      const isTAttack = momentSide === 'T';
+      if (isPostPlantCover) {
+        cause = isFa
+          ? `پوشش پس از پلنت: این اسموک برای بستن خط دید ریتیک تیم مقابل پس از کاشت بمب استفاده شد (${detailStr}).`
+          : `Post-plant cover: this smoke blocked a retake lane after the bomb plant (${detailStr}).`;
+      } else if (isPushedThrough && normalizeUtilitySubtype(sp.utility_type || ev.utility_type) === 'smoke' && actorRole !== 'enemy') {
+        cause = isFa
+          ? `اسموک روی گلوگاه یا خط دید فرود آمد، اما تیم حریف از آن عبور کرد (${detailStr}).`
+          : `The smoke landed on a valid lane or sightline, but enemies pushed through it (${detailStr}).`;
+      } else if (isPreventive) {
+        cause = isFa
+          ? `پوشش پیشگیرانه: این اسموک برای محدودکردن خط دید استفاده شد و تماس مستقیم با حریف ثبت نشد (${detailStr}).`
+          : `Preventive cover: this smoke blocked a sightline without verified direct enemy contact (${detailStr}).`;
+      } else if (actorRole === 'enemy') {
         cause = audience === 'personal'
           ? (isFa
               ? `حریف با این پرتاب، موقعیت یا زمان‌بندی شما را محدود کرد (${detailStr}). می‌توانید مسیر جایگزین را روی تخته تاکتیک بررسی کنید.`
               : `Enemy utility limited your route or timing (${detailStr}). Check an alternative route on the Strat Board.`)
           : (isFa
-              ? `حریف با این پرتاب، زمان‌بندی پیشروی تیم شما را به تأخیر انداخت (${detailStr}).`
-              : `Enemy utility delayed your team's execute (${detailStr}).`);
+              ? `حریف با این پرتاب، زمان‌بندی یا دید تیم شما را محدود کرد (${detailStr}).`
+              : `Enemy utility limited your team's timing or sightlines (${detailStr}).`);
+      } else if (isTAttack && normalizeUtilitySubtype(sp.utility_type || ev.utility_type) === 'smoke') {
+        cause = isFa
+          ? `پوشش تهاجمی: این اسموک دید مدافعان حریف را محدود کرد و اجازهٔ کنترل فضا داد (${detailStr}).`
+          : `Attacking cover: this smoke cut off defender sightlines and enabled map control (${detailStr}).`;
       } else {
         cause = isFa
-          ? `حرکت مثبت: این پرتاب مسیر حریف را بست و به تیم شما برتری زمانی داد (${detailStr}).`
-          : `Positive play: this utility denied enemy space and bought your team time (${detailStr}).`;
+          ? `حرکت مثبت: این پرتاب روی زمان‌بندی یا موقعیت حریف اثر گذاشت (${detailStr}).`
+          : `Positive play: this utility impacted enemy timing or positioning (${detailStr}).`;
       }
     } else if (meta.kind === 'untraded_death') {
       cause = tr('radarReplay.pauseCardCauseUntraded', { detail: detailStr }, isFa ? 'مرگ بدون امکان ترید هم‌تیمی در پنجرهٔ راند ({detail}).' : 'Untraded death outside teammate support window ({detail}).');
     } else if (meta.kind === 'clutch') {
-      cause = tr('radarReplay.pauseCardCauseClutch', { detail: detailStr }, isFa ? 'موقعیت کلاچ تعیین‌کننده در نتیجهٔ راند ({detail}).' : 'Decisive clutch duel affecting round outcome ({detail}).');
+      const clutchOut = String(sp.outcome || ev.outcome || '').trim().toLowerCase();
+      const outTxt = clutchOut === 'won'
+        ? (isFa ? 'برد' : 'Won')
+        : (clutchOut === 'lost' ? (isFa ? 'باخت' : 'Lost') : '');
+      cause = outTxt
+        ? (isFa
+            ? `لحظهٔ آغاز موقعیت کلاچ؛ نتیجهٔ نهایی: ${outTxt} (${detailStr}).`
+            : `Start of the clutch situation; final outcome: ${outTxt} (${detailStr}).`)
+        : tr('radarReplay.pauseCardCauseClutch', { detail: detailStr }, isFa ? 'لحظهٔ آغاز موقعیت کلاچ تعیین‌کننده در نتیجهٔ راند ({detail}).' : 'Start of a decisive clutch situation affecting round outcome ({detail}).');
     } else if (meta.kind === 'swing') {
       cause = tr('radarReplay.pauseCardCauseSwing', { detail: detailStr }, isFa ? 'چرخش محسوس احتمال برد راند ({detail}).' : 'Significant round win-probability swing ({detail}).');
     } else {

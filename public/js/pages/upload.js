@@ -305,7 +305,8 @@ export function renderUploadHtml(vm = {}) {
 
   const playerName = String(vm.playerName || 'Player');
   const quotaSnap = normalizeQuotaSnapshot(vm.quota || null, vm.byok || null);
-  const demoExhausted = Boolean(vm.quotaExceeded || quotaSnap.buckets?.demoParses?.exhausted);
+  const hasBonusDemo = quotaSnap.bonusDemoParses > 0;
+  const demoExhausted = Boolean(vm.quotaExceeded || (quotaSnap.buckets?.demoParses?.exhausted && !hasBonusDemo));
   const resetTime = String(vm.resetTime || quotaSnap.resetTime || '00:00');
   const uploadDisabled = Boolean(vm.busy || demoExhausted);
 
@@ -685,7 +686,8 @@ function createInitialVm() {
 function getDemoQuotaState() {
   const snap = getState();
   const qSnap = normalizeQuotaSnapshot(snap.quota || activeVm.quota, snap.byok || activeVm.byok);
-  const exhausted = Boolean(activeVm.quotaExceeded || qSnap.buckets?.demoParses?.exhausted);
+  const hasBonusDemo = qSnap.bonusDemoParses > 0;
+  const exhausted = Boolean(activeVm.quotaExceeded || (qSnap.buckets?.demoParses?.exhausted && !hasBonusDemo));
   return { exhausted, resetTime: qSnap.resetTime || '00:00' };
 }
 

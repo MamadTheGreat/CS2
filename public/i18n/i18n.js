@@ -2719,6 +2719,11 @@
       exceededOpenSettings: 'مشاهدهٔ سهمیه و تنظیمات',
       exceededFreeReports: 'گزارش‌های بدون مصرف AI',
       exceededRetryTomorrow: 'بازنشانی در ساعت {time} UTC',
+      bonusDemoLabel: 'سهمیهٔ هدیه (دائمی): +{count}',
+    },
+    audit: {
+      tabLabel: 'بازرسی رویدادهای بازی',
+      tabTitle: 'بازرسی رویدادهای بازی',
     },
     byok: {
       title: 'کلید شخصی Gemini API (BYOK)',
@@ -2949,10 +2954,42 @@
         UNTRADED_EARLY_DEATH: {
           title: 'مرگ زودهنگام بدون ترید (زیر ۲۰ ثانیه)',
           suggestion: 'آغاز راند را با فاصلهٔ ترید از هم‌تیمی بازی کنید تا در صورت پیک اولیه جبران شود.',
+          variants: {
+            tradeableWindowMissed: {
+              title: 'مرگ زودهنگام (پنجرهٔ ترید از دست رفت)',
+              suggestion: 'هم‌تیمی در فاصلهٔ نزدیک بود اما ترید ثبت نشد؛ زاویهٔ دید، دیوارها یا زمان‌بندی پیک هم‌زمان را مرور کنید.',
+            },
+            teammateDiedFirst: {
+              title: 'مرگ زودهنگام (پس از سقوط هم‌تیمی)',
+              suggestion: 'پس از از دست دادن هم‌تیمی، ریسک درگیری تنها را کم کنید و به دنبال ری‌پوزیشن یا انتظار برای پشتیبانی باشید.',
+            },
+            isolatedDeath: {
+              title: 'مرگ زودهنگام تنها و بدون ترید',
+              suggestion: 'آغاز راند را با فاصلهٔ ترید از هم‌تیمی بازی کنید تا در صورت پیک اولیه جبران شود.',
+            },
+            lateTradeOutsideWindow: {
+              title: 'مرگ زودهنگام (ترید دیرتر از ۵ ثانیه)',
+              suggestion: 'حریف دیرتر حذف شد، اما پنجرهٔ ترید ۵ ثانیه‌ای از دست رفت؛ زمان‌بندی همراهی با هم‌تیمی را نزدیک‌تر کنید.',
+            },
+          },
         },
         WASTED_UTILITY_CLUSTER: {
           title: 'خوشهٔ هدررفت یوتیلیتی',
           suggestion: 'زاویهٔ پرتاب مولوتف و HE را مرور کنید و از پرتاب مولوتف داخل اسموک فعال بپرهیزید.',
+          variants: {
+            heFlashCluster: {
+              title: 'الگوی کل بازی: هدررفت HE / فلش',
+              suggestion: 'چند نارنجک HE یا فلش در راندهای مختلف بی‌اثر بودند؛ زمان‌بندی و لاین‌آپ پرتاب‌ها را بر اساس موقعیت حریف مرور کنید.',
+            },
+            midairMolotovCluster: {
+              title: 'الگوی کل بازی: انفجار مولوتف در هوا',
+              suggestion: 'چند مولوتف پیش از رسیدن به زمین منفجر شدند؛ فاصلهٔ هدف و زاویهٔ پرتاب را کوتاه‌تر کنید.',
+            },
+            molotovInSmokeCluster: {
+              title: 'الگوی کل بازی: مولوتف داخل اسموک فعال',
+              suggestion: 'پیش از پرتاب مولوتف، وجود اسموک فعال در مقصد را چک کنید تا آتش خاموش نشود.',
+            },
+          },
         },
         TEAM_DAMAGE_EXCESS: {
           title: 'آسیب بیش‌ازحد به هم‌تیمی',
@@ -2967,8 +3004,8 @@
           suggestion: 'زمان باقی‌ماندهٔ بمب و داشتن کیت را بسنجید و در صورت نبود زمان، سلاح را سیو کنید.',
         },
         REPEATED_ZONE_DEATH: {
-          title: 'مرگ تکراری در یک زون',
-          suggestion: 'زاویهٔ دفاع/پیک در این کال‌آوت را تغییر دهید یا با فلش هم‌تیمی وارد درگیری شوید.',
+          title: 'نکتهٔ موقعیتی: مرگ تکراری در یک زون',
+          suggestion: 'اگر در این زون ثابت بازی می‌کنید، هر چند راند زاویه یا زمان‌بندی دفاع/پیک را متنوع کنید.',
         },
       },
     },
@@ -3181,7 +3218,7 @@
       reason_he_chip_dmg: 'دمیج جزئی HE',
       reason_decoy_dmg: 'دمیج دکوی',
       reason_decoy_bait: 'فریب با دکوی',
-      reason_decoy_unverifiable: 'اثر دکوی غیرقابل تأیید',
+      reason_decoy_unverifiable: 'دیکوی (حواس‌پرتی / خنثی)',
       reason_unsupported_utility_type: 'نوع نارنجک پشتیبانی‌نشده',
     },
     radarReplay: {
@@ -5818,6 +5855,11 @@
       exceededOpenSettings: 'View quota & settings',
       exceededFreeReports: 'Free non-AI reports',
       exceededRetryTomorrow: 'Resets at {time} UTC',
+      bonusDemoLabel: 'Bonus quota (permanent): +{count}',
+    },
+    audit: {
+      tabLabel: 'Event Audit',
+      tabTitle: 'Event Audit',
     },
     byok: {
       title: 'Personal Gemini API Key (BYOK)',
@@ -6048,10 +6090,42 @@
         UNTRADED_EARLY_DEATH: {
           title: 'Untraded Early Death (<20s)',
           suggestion: 'Play early-round peeks at trade distance with a teammate to avoid giving free openers.',
+          variants: {
+            tradeableWindowMissed: {
+              title: 'Early Death (Missed Trade Window)',
+              suggestion: 'A teammate was nearby but no refrag landed; review sightlines, walls, and peek timing together.',
+            },
+            teammateDiedFirst: {
+              title: 'Early Death (After Teammate Fell)',
+              suggestion: 'After losing a teammate early, reduce solo duel risk and reposition toward surviving support.',
+            },
+            isolatedDeath: {
+              title: 'Isolated Early Death (No Trade)',
+              suggestion: 'Play early-round peeks at trade distance with a teammate to avoid giving free openers.',
+            },
+            lateTradeOutsideWindow: {
+              title: 'Early Death (Late Trade >5s)',
+              suggestion: 'The attacker fell later, but outside the 5s trade window; tighten spacing and peek timing with teammates.',
+            },
+          },
         },
         WASTED_UTILITY_CLUSTER: {
           title: 'Wasted Utility Cluster',
           suggestion: 'Review your molotov and HE lineups and avoid throwing molotovs into active smokes.',
+          variants: {
+            heFlashCluster: {
+              title: 'Match Pattern: Ineffective HE / Flash Cluster',
+              suggestion: 'Multiple HE/flash throws across rounds had low impact; review throw timing and lineups against enemy positions.',
+            },
+            midairMolotovCluster: {
+              title: 'Match Pattern: Mid-Air Molotov Cluster',
+              suggestion: 'Multiple molotovs detonated mid-air before hitting ground; adjust throw distance and bounce angles.',
+            },
+            molotovInSmokeCluster: {
+              title: 'Match Pattern: Molotov Thrown Into Active Smoke',
+              suggestion: 'Check for active smokes at the landing zone before throwing molotovs so they are not extinguished.',
+            },
+          },
         },
         TEAM_DAMAGE_EXCESS: {
           title: 'Excessive Team Damage',
@@ -6066,8 +6140,8 @@
           suggestion: 'Track the 40s bomb timer and kit status early; save gear when a retake is mathematically lost.',
         },
         REPEATED_ZONE_DEATH: {
-          title: 'Repeated Deaths in Same Zone',
-          suggestion: 'Switch angles, vary your timing, or ask for a support flash before re-contesting this callout.',
+          title: 'Positional Note: Repeated Deaths in Same Zone',
+          suggestion: 'If you anchor this spot, vary your angle or peek timing every few rounds.',
         },
       },
     },
@@ -6280,7 +6354,7 @@
       reason_he_chip_dmg: 'HE chip damage',
       reason_decoy_dmg: 'Decoy damage',
       reason_decoy_bait: 'Decoy bait',
-      reason_decoy_unverifiable: 'Unverifiable decoy',
+      reason_decoy_unverifiable: 'Decoy (distraction / neutral)',
       reason_unsupported_utility_type: 'Unsupported grenade type',
     },
     radarReplay: {

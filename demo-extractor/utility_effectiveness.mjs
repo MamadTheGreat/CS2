@@ -304,6 +304,19 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
     });
   }
 
+  if (throwObj?.redundant_smoke === true) {
+    pushUnique(tags, 'redundant_smoke');
+    return makeResult({
+      utilityType: 'smokegrenade',
+      tier: 'wasted_failed',
+      score: 22,
+      confidence: 'medium',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
   const hasPos = behavior?.has_positional_evidence === true;
   const nearby = behavior?.enemy_nearby_count ?? 0;
   const halted = behavior?.enemy_halted === true;
@@ -361,6 +374,21 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
       tier: 'neutral_insufficient',
       score: null,
       confidence: 'none',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
+  if (throwObj?.post_plant === true && (onChokeOrEntry || blocksSightline)) {
+    pushUnique(tags, 'post_plant_cover');
+    if (blocksSightline) pushUnique(tags, 'sightline_blocked');
+    if (onChokeOrEntry) pushUnique(tags, 'choke_smoke');
+    return makeResult({
+      utilityType: 'smokegrenade',
+      tier: 'tactical_denial',
+      score: 58,
+      confidence: 'medium',
       reasonTags: tags,
       legacyFailed,
       evidence,
@@ -463,13 +491,42 @@ function evaluateFlashbang(throwObj, spatial, legacyFailed) {
     });
   }
 
-  if (eSec >= 0.4) {
+  if (eSec >= 0.8) {
     pushUnique(tags, 'enemy_blinded_brief');
     if (tSec >= 1.0) pushUnique(tags, 'team_flash_penalty');
     return makeResult({
       utilityType: 'flashbang',
       tier: 'tactical_denial',
-      score: Math.max(38, 48 + (eSec - 0.4) * 18 - friendlyPenalty * 0.6),
+      score: Math.max(40, 48 + (eSec - 0.8) * 28 - friendlyPenalty * 0.6),
+      confidence: 'medium',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
+  if (eSec >= 0.6) {
+    pushUnique(tags, 'enemy_blinded_brief');
+    if (tSec >= 1.0) pushUnique(tags, 'team_flash_penalty');
+    return makeResult({
+      utilityType: 'flashbang',
+      tier: 'neutral_insufficient',
+      score: null,
+      confidence: 'low',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
+  if (eSec >= 0.4) {
+    pushUnique(tags, 'enemy_blinded_brief');
+    pushUnique(tags, 'insufficient_flash_blind');
+    if (tSec >= 0.8) pushUnique(tags, 'team_flash');
+    return makeResult({
+      utilityType: 'flashbang',
+      tier: 'wasted_failed',
+      score: Math.max(12, 24 - Math.round(friendlyPenalty * 0.5)),
       confidence: 'medium',
       reasonTags: tags,
       legacyFailed,
@@ -531,10 +588,35 @@ function evaluateHeGrenade(throwObj, behavior, spatial, legacyFailed) {
     poppedMidair: throwObj?.popped_midair ?? null,
   });
 
+  if (throwObj?.nuke_door_break === true && (dmg === null || dmg <= 0) && kills === 0 && !smokeBreak) {
+    pushUnique(tags, 'nuke_door_break');
+    return makeResult({
+      utilityType: 'hegrenade',
+      tier: 'neutral_insufficient',
+      score: null,
+      confidence: 'high',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
   if (smokeBreak) {
     pushUnique(tags, 'he_smoke_break');
     if (dmg !== null && dmg >= 25) pushUnique(tags, 'he_high_dmg');
     if (kills >= 1) pushUnique(tags, 'he_kill');
+    if (throwObj?.smoke_break_followup === false && (dmg === null || dmg < 25) && kills === 0) {
+      pushUnique(tags, 'no_followup_dmg');
+      return makeResult({
+        utilityType: 'hegrenade',
+        tier: 'tactical_denial',
+        score: 52 + Math.min(10, (dmg ?? 0) * 0.4),
+        confidence: 'medium',
+        reasonTags: tags,
+        legacyFailed,
+        evidence,
+      });
+    }
     return makeResult({
       utilityType: 'hegrenade',
       tier: 'direct_impact',
@@ -567,6 +649,19 @@ function evaluateHeGrenade(throwObj, behavior, spatial, legacyFailed) {
       tier: 'neutral_insufficient',
       score: null,
       confidence: 'none',
+      reasonTags: tags,
+      legacyFailed,
+      evidence,
+    });
+  }
+
+  if (throwObj?.coordinated_he_exec === true && (dmg === null || dmg < 10) && kills === 0 && !smokeBreak) {
+    pushUnique(tags, 'coordinated_he_exec');
+    return makeResult({
+      utilityType: 'hegrenade',
+      tier: 'neutral_insufficient',
+      score: null,
+      confidence: 'medium',
       reasonTags: tags,
       legacyFailed,
       evidence,

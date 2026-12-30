@@ -700,3 +700,59 @@ export function classifyPointTacticalContext(mapName, point, options = {}) {
     sightlines: findMatchingSightlines(ctx.mapName, rp, { ...options, space: 'radar', tactics: ctx.tactics }),
   };
 }
+
+function orientation2D(ax, ay, bx, by, cx, cy) {
+  return (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+}
+
+export function segmentsIntersect2D(a1, a2, b1, b2) {
+  const ax = finiteOrNull(a1?.radar_x ?? a1?.x);
+  const ay = finiteOrNull(a1?.radar_y ?? a1?.y);
+  const bx = finiteOrNull(a2?.radar_x ?? a2?.x);
+  const by = finiteOrNull(a2?.radar_y ?? a2?.y);
+  const cx = finiteOrNull(b1?.radar_x ?? b1?.x);
+  const cy = finiteOrNull(b1?.radar_y ?? b1?.y);
+  const dx = finiteOrNull(b2?.radar_x ?? b2?.x);
+  const dy = finiteOrNull(b2?.radar_y ?? b2?.y);
+  if (
+    ax === null || ay === null || bx === null || by === null ||
+    cx === null || cy === null || dx === null || dy === null
+  ) {
+    return false;
+  }
+  const o1 = orientation2D(ax, ay, bx, by, cx, cy);
+  const o2 = orientation2D(ax, ay, bx, by, dx, dy);
+  const o3 = orientation2D(cx, cy, dx, dy, ax, ay);
+  const o4 = orientation2D(cx, cy, dx, dy, bx, by);
+  const eps = 1e-6;
+  if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)) &&
+      ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))) {
+    return true;
+  }
+  return false;
+}
+
+export function isSegmentBlockedByWall(mapName, pointA, pointB, options = {}) {
+  const ctx = getTacticsAndMeta(mapName, options);
+  const walls = Array.isArray(ctx?.tactics?.occlusion_walls) ? ctx.tactics.occlusion_walls : [];
+  if (!ctx || walls.length === 0) return false;
+  const rpA = toRadarPointWithLevel(ctx.mapName, pointA, { space: options.space || 'auto' });
+  const rpB = toRadarPointWithLevel(ctx.mapName, pointB, { space: options.space || 'auto' });
+  if (!rpA || !rpB) return false;
+  const kind = options.kind === 'utility' ? 'utility' : 'sight';
+  const refLevel = normalizeExplicitLevel(options.level) || rpA.level || rpB.level;
+  const isMulti = isMultiLevelMap(ctx.mapName);
+
+  for (const w of walls) {
+    if (!w || !w.from || !w.to) continue;
+    if (kind === 'utility' && w.blocks_utility === false) continue;
+    if (kind === 'sight' && w.blocks_sight === false) continue;
+    if (!areLevelsCompatible(refLevel, w.level, { isMultiLevel: isMulti, allowUnknownLevel: true })) {
+      continue;
+    }
+    if (segmentsIntersect2D(rpA, rpB, w.from, w.to)) {
+      return true;
+    }
+  }
+  return false;
+}

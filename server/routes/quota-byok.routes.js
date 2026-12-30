@@ -5,6 +5,7 @@ import { checkAiRateLimit, checkPublicRouteRateLimit } from '../middleware/rate-
 import {
   resolveUserQuotaKey,
   getUserQuotaSnapshot,
+  syncQuotaRecordBonusState,
 } from '../services/quota.js';
 import {
   maskGeminiApiKey,
@@ -31,6 +32,10 @@ export function registerQuotaByokRoutes(app, { requirePlayerAuth }) {
     try {
       const auth = await requirePlayerAuth(req);
       const qUid = resolveUserQuotaKey(auth);
+      const vault = await hydrateUserVaultIntoSession(qUid).catch(() => null);
+      if (vault && typeof vault.bonusDemoParses === 'number') {
+        syncQuotaRecordBonusState(qUid, vault.bonusDemoParses);
+      }
       const byok = getUserByokMeta(qUid);
       const quota = getUserQuotaSnapshot({ uid: qUid, byokActive: byok.enabled });
       res.json({ ok: true, quota, byok });

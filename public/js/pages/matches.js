@@ -28,7 +28,7 @@ import {
   updatePersonalMatch,
   upsertDriveLineup,
 } from '../core/drive.js';
-import { getMergedMatches, getState, removeMatch, subscribe, upsertMatch } from '../core/state.js';
+import { getMergedMatches, getState, removeMatch, setQuota, subscribe, upsertMatch } from '../core/state.js';
 import {
   esc,
   fmtDigits,
@@ -93,6 +93,13 @@ import {
   sortFrequentTeammates,
   sortScoreboardRows,
 } from './matches/matches-data.js';
+import {
+  buildMatchAuditItems,
+  computeAuditCompletionStats,
+  loadAuditDraft,
+  resolveAuditMatchKey,
+  saveAuditDraft,
+} from './matches/matches-audit.js';
 import {
   renderAimMechanicsSectionHtml,
   renderArchiveHtml,
@@ -366,7 +373,52 @@ export async function mount(ctx) {
     sbSort: { key: 'score', dir: 'desc' },
     playerBans: { status: 'idle', byId: {}, message: '' },
     bansFetchedForMatchId: '',
+    auditItems: [],
+    auditDraft: { reviews: {}, missed: [] },
+    auditMatchKey: '',
+    auditFilterSection: 'all',
+    auditFilterStatus: 'all',
+    auditBonusQuota: 0,
+    auditAlreadyAwarded: false,
+    auditSubmitting: false,
+    auditLastResult: null,
     hydrating: true,
+  };
+
+  const ensureAuditState = () => {
+    const m = localState.activeMatch;
+    if (!m) return;
+    const nextKey = resolveAuditMatchKey(m, localState.overviewDoc);
+    if (nextKey !== localState.auditMatchKey) {
+      localState.auditMatchKey = nextKey;
+      localState.auditDraft = loadAuditDraft(nextKey);
+      localState.auditLastResult = null;
+    }
+    const player = getActivePlayer();
+    const metrics = extractMatchDetailMetrics(m, localState.overviewDoc, player);
+    localState.auditItems = buildMatchAuditItems({
+      overviewDoc: localState.overviewDoc,
+      deepDoc: localState.deepDoc,
+      mistakesResult: localState.mistakesResult,
+      focusPlayer: metrics.focusPlayer || player || null,
+      locale: getLocale(),
+    });
+  };
+
+  const loadAuditStatus = async () => {
+    if (!isAuthenticated() || !localState.activeMatch) return;
+    ensureAuditState();
+    try {
+      const qs = localState.auditMatchKey ? `?matchKey=${encodeURIComponent(localState.auditMatchKey)}` : '';
+      const res = await get(`/api/personal/audit/status${qs}`);
+      if (disposed || !res || typeof res !== 'object') return;
+      localState.auditBonusQuota = Math.max(0, Math.floor(Number(res.bonusDemoParses ?? 0)));
+      localState.auditAlreadyAwarded = Boolean(res.alreadyAudited);
+      if (res.quota) setQuota(res.quota);
+      render();
+    } catch {
+      // Non-fatal: tab still usable offline while drafting
+    }
   };
 
   const resolveMatchRecordById = (targetId) => {
@@ -1093,6 +1145,9 @@ export async function mount(ctx) {
       if (ov) {
         void maybeLoadPlayerBans(ov, String(m.id || ''));
       }
+      if (localState.activeTab === 'audit') {
+        ensureAuditState();
+      }
     } finally {
       localState.demoLoading = false;
       render();
@@ -1308,6 +1363,9 @@ export async function mount(ctx) {
       }
     } finally {
       localState.mistakesLoading = false;
+      if (localState.activeTab === 'audit') {
+        ensureAuditState();
+      }
       render();
       if (localState.highlightedMistake && !disposed) {
         const hlCard = container.querySelector('[data-mistake-card].is-highlighted');
@@ -1399,6 +1457,11 @@ export async function mount(ctx) {
       }
       if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
         void loadMistakes();
+      }
+      if (localState.activeTab === 'audit') {
+        ensureAuditState();
+        if (!localState.mistakesResult) void loadMistakes();
+        void loadAuditStatus();
       }
     } else if (!matchId && localState.archiveView === 'teammates' && localState.teammates.status === 'idle') {
       void scanFrequentTeammates();
@@ -1543,8 +1606,136 @@ export async function mount(ctx) {
         if (nextTab === 'mistakes' && !localState.mistakesResult) {
           void loadMistakes();
         }
+        if (nextTab === 'audit') {
+          ensureAuditState();
+          if (!localState.mistakesResult) void loadMistakes();
+          void loadAuditStatus();
+          render();
+        }
       }
       return;
+    }
+
+    const auditSetBtn = target.closest('[data-audit-set-status]');
+    if (auditSetBtn && localState.activeMatch) {
+      const nextStatus = auditSetBtn.getAttribute('data-audit-set-status');
+      const itemId = String(auditSetBtn.getAttribute('data-audit-id') || '');
+      if (itemId && (nextStatus === 'ok' || nextStatus === 'bad')) {
+        ensureAuditState();
+        const prev = localState.auditDraft.reviews?.[itemId] || { status: '', note: '' };
+        localState.auditDraft.reviews[itemId] = {
+          status: prev.status === nextStatus ? '' : nextStatus,
+          note: String(prev.note || ''),
+        };
+        saveAuditDraft(localState.auditMatchKey, localState.auditDraft);
+        render();
+      }
+      return;
+    }
+
+    const auditRemoveMissed = target.closest('[data-audit-remove-missed]');
+    if (auditRemoveMissed && localState.activeMatch) {
+      const idx = Number(auditRemoveMissed.getAttribute('data-audit-remove-missed'));
+      if (Number.isInteger(idx) && idx >= 0 && Array.isArray(localState.auditDraft?.missed)) {
+        localState.auditDraft.missed.splice(idx, 1);
+        saveAuditDraft(localState.auditMatchKey, localState.auditDraft);
+        render();
+      }
+      return;
+    }
+
+    const auditActBtn = target.closest('[data-audit-action]');
+    if (auditActBtn && localState.activeMatch) {
+      const auditAct = auditActBtn.getAttribute('data-audit-action');
+      const isFa = getLocale() === 'fa';
+      if (auditAct === 'add-missed') {
+        const roundEl = container.querySelector('[data-audit-missed-round]');
+        const clockEl = container.querySelector('[data-audit-missed-clock]');
+        const noteEl = container.querySelector('[data-audit-missed-note]');
+        const note = String(noteEl?.value || '').trim();
+        if (!note) {
+          toast(isFa ? 'ابتدا توضیح رویداد جاافتاده را بنویسید.' : 'Enter a note for the missed event first.', 'warn');
+          return;
+        }
+        if (!Array.isArray(localState.auditDraft.missed)) localState.auditDraft.missed = [];
+        localState.auditDraft.missed.push({
+          round: roundEl?.value ? Number(roundEl.value) : null,
+          clock: String(clockEl?.value || '').trim(),
+          note: note.slice(0, 400),
+        });
+        saveAuditDraft(localState.auditMatchKey, localState.auditDraft);
+        render();
+        return;
+      }
+      if (auditAct === 'submit') {
+        if (localState.auditSubmitting) return;
+        ensureAuditState();
+        const stats = computeAuditCompletionStats(localState.auditItems, localState.auditDraft);
+        if (!stats.canSubmit) {
+          toast(
+            stats.remaining > 0
+              ? (isFa ? 'همهٔ موارد را ابتدا «درست» یا «غلط» بزنید.' : 'Mark every item as Correct or Wrong first.')
+              : (isFa ? 'برای همهٔ موارد «غلط» نوشتن توضیح الزامی است.' : 'Add an explanation for every Wrong item first.'),
+            'warn'
+          );
+          return;
+        }
+        const m = localState.activeMatch;
+        const player = getActivePlayer();
+        const metrics = extractMatchDetailMetrics(m, localState.overviewDoc, player);
+        const payload = {
+          matchKey: localState.auditMatchKey,
+          mapName: m.mapName || localState.overviewDoc?.match?.map_name || 'cs2_map',
+          focusPlayer: String(metrics.focusPlayer?.name || player?.name || ''),
+          matchDate: String(m.date || '').slice(0, 32),
+          score: `${m.team1Score ?? ''}-${m.team2Score ?? ''}`,
+          items: localState.auditItems.map((it) => {
+            const rev = localState.auditDraft.reviews?.[it.id] || {};
+            return {
+              id: it.id,
+              section: it.section,
+              round: it.round,
+              clock: it.clock,
+              code: it.code,
+              actor: it.actor,
+              isSelf: Boolean(it.isSelf),
+              polarity: it.polarity,
+              title: it.title,
+              subtitle: it.subtitle,
+              facts: Array.isArray(it.facts) ? it.facts : [],
+              status: rev.status,
+              note: String(rev.note || '').trim(),
+            };
+          }),
+          missed: Array.isArray(localState.auditDraft.missed) ? localState.auditDraft.missed : [],
+        };
+        localState.auditSubmitting = true;
+        render();
+        try {
+          const res = await post('/api/personal/audit/submit', payload);
+          localState.auditLastResult = res;
+          if (res?.bonus) {
+            localState.auditBonusQuota = Math.max(0, Math.floor(Number(res.bonus.bonusDemoParses ?? localState.auditBonusQuota)));
+            localState.auditAlreadyAwarded = Boolean(res.bonus.alreadyAudited || res.bonus.granted);
+          }
+          if (res?.quota) setQuota(res.quota);
+          toast(
+            res?.bonus?.granted
+              ? (isFa ? 'بازرسی ارسال شد و +۱ سهمیهٔ دائمی آپلود دمو دریافت کردید!' : 'Audit submitted! +1 permanent bonus demo upload added.')
+              : (isFa ? 'نسخهٔ جدید بازرسی با موفقیت ارسال شد.' : 'Updated audit submitted successfully.'),
+            'success'
+          );
+        } catch (err) {
+          toast(
+            err?.message || (isFa ? 'ارسال بازرسی انجام نشد.' : 'Could not submit audit.'),
+            'danger'
+          );
+        } finally {
+          localState.auditSubmitting = false;
+          render();
+        }
+        return;
+      }
     }
 
     const mistakeTodoBtn = target.closest('[data-mistake-todo]');
@@ -2040,6 +2231,12 @@ export async function mount(ctx) {
     } else if (target.matches?.('[data-scout-sort]')) {
       localState.scouting.sort = target.value || 'games';
       render();
+    } else if (target.matches?.('[data-audit-filter="section"]')) {
+      localState.auditFilterSection = target.value || 'all';
+      render();
+    } else if (target.matches?.('[data-audit-filter="status"]')) {
+      localState.auditFilterStatus = target.value || 'all';
+      render();
     }
   };
 
@@ -2066,6 +2263,47 @@ export async function mount(ctx) {
         try {
           if (typeof selStart === 'number') nextInput.setSelectionRange(selStart, selStart);
         } catch {}
+      }
+    } else if (target?.matches?.('[data-audit-note]')) {
+      const itemId = String(target.getAttribute('data-audit-note') || '');
+      if (itemId) {
+        if (!localState.auditDraft.reviews) localState.auditDraft.reviews = {};
+        const prev = localState.auditDraft.reviews[itemId] || { status: '', note: '' };
+        const nextNote = String(target.value || '');
+        localState.auditDraft.reviews[itemId] = { status: prev.status || '', note: nextNote };
+        saveAuditDraft(localState.auditMatchKey, localState.auditDraft);
+        const needsNote = prev.status === 'bad' && !nextNote.trim();
+        const card = target.closest('[data-audit-item]');
+        if (card) card.classList.toggle('is-missing-note', needsNote);
+        target.classList.toggle('is-required-error', needsNote);
+        const wrap = target.parentElement;
+        if (wrap) {
+          const oldMsg = wrap.querySelector('.audit-req-msg');
+          if (needsNote && !oldMsg) {
+            const msgEl = document.createElement('span');
+            msgEl.className = 'audit-req-msg';
+            msgEl.textContent = getLocale() === 'fa'
+              ? 'برای ثبت گزینهٔ «غلط» نوشتن توضیح الزامی است.'
+              : 'An explanation is required when marked Wrong.';
+            wrap.appendChild(msgEl);
+          } else if (!needsNote && oldMsg) {
+            oldMsg.remove();
+          }
+        }
+        const stats = computeAuditCompletionStats(localState.auditItems, localState.auditDraft);
+        const submitBtn = container.querySelector('[data-audit-action="submit"]');
+        if (submitBtn) submitBtn.disabled = !(stats.canSubmit && !localState.auditSubmitting);
+        const hintEl = container.querySelector('.audit-submit-row > span');
+        if (hintEl) {
+          const isFa = getLocale() === 'fa';
+          hintEl.classList.toggle('audit-hint-ready', stats.canSubmit);
+          hintEl.classList.toggle('text-muted', !stats.canSubmit);
+          hintEl.textContent = stats.remaining > 0
+            ? (isFa ? `${fmtDigits(stats.remaining)} مورد هنوز «درست» یا «غلط» نخورده است.` : `${stats.remaining} item(s) still need Correct or Wrong selected.`)
+            : stats.missingBadNotes > 0
+              ? (isFa ? `برای ${fmtDigits(stats.missingBadNotes)} مورد «غلط» توضیح بنویسید تا دکمهٔ ارسال فعال شود.` : `Add a note for all ${stats.missingBadNotes} Wrong item(s) to enable submission.`)
+              : (isFa ? 'بازرسی کامل است و آمادهٔ ارسال برای ادمین.' : 'Audit complete and ready to submit.');
+        }
       }
     }
   };

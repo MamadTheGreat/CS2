@@ -54,7 +54,7 @@ export const MISTAKE_DEFINITIONS = Object.freeze({
     suggestion_key: 'mistakeSuggestLateRetakeNoTime',
   }),
   REPEATED_ZONE_DEATH: Object.freeze({
-    severity: 'medium',
+    severity: 'low',
     category: 'positioning',
     suggestion_key: 'mistakeSuggestRepeatedZoneDeath',
   }),
@@ -180,6 +180,8 @@ function sanitizeRadarPos(pos) {
   const out = { x: round1(x), y: round1(y) };
   if (pos.layer === 'upper' || pos.layer === 'lower' || pos.layer === null) {
     out.layer = pos.layer;
+  } else if (pos.level === 'upper' || pos.level === 'lower') {
+    out.layer = pos.level;
   }
   return out;
 }
@@ -750,19 +752,30 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
       if (victimId) deadInRound.add(victimId);
       const vicTeamId = victimId ? (playerTeamMap.get(victimId) || null) : null;
       const vicSide = resolveSideForPlayerInRound(dr, victimId, kEv.data?.victim_side, playerTeamMap);
-      const callout = normalizeCallout(kEv.victim_area_callout || kEv.area_callout);
-      const radarPos = kEv.victim_radar_position || kEv.radar_position || null;
+      const isNonPlayerDeath = !killerId
+        || killerId === victimId
+        || kEv.data?.elimination_kind === 'self_elimination'
+        || kEv.data?.elimination_kind === 'disconnect'
+        || kEv.data?.credits_player_kill_stat === false
+        || normalizeToken(kEv.weapon_id) === 'world';
+      const callout = normalizeCallout(kEv.victim_area_callout || kEv.target_area_callout || kEv.area_callout);
+      const rawVicRadar = kEv.victim_radar_position || kEv.target_radar_position || kEv.radar_position || null;
+      const radarPos = rawVicRadar && rawVicRadar.x == null && rawVicRadar.radar_x != null
+        ? { x: rawVicRadar.radar_x, y: rawVicRadar.radar_y, layer: rawVicRadar.level ?? rawVicRadar.layer ?? null }
+        : rawVicRadar;
+      const vicLevel = rawVicRadar?.level || rawVicRadar?.layer || 'all';
       const kEventId = kEv.event_id ? String(kEv.event_id) : null;
 
-      // Zone stats for REPEATED_ZONE_DEATH
-      if (victimId && callout) {
+      // Zone stats for REPEATED_ZONE_DEATH (skip disconnects/suicides; separate upper vs lower levels on Nuke/Vertigo)
+      if (!isNonPlayerDeath && victimId && callout) {
         hasAnyCalloutDeaths = true;
-        const zKey = `${victimId}||${callout.toLowerCase()}`;
+        const zKey = `${victimId}||${callout.toLowerCase()}||${vicLevel}`;
         let zRec = zoneStatsByPlayer.get(zKey);
         if (!zRec) {
           zRec = {
             pid: victimId,
             callout,
+            level: vicLevel,
             kills: 0,
             deaths: 0,
             deathEventIds: [],
@@ -782,10 +795,12 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         if (kTick != null) zRec.lastTick = kTick;
         if (radarPos && !zRec.radarPos) zRec.radarPos = radarPos;
       }
-      if (killerId && killerId !== victimId) {
+      if (!isNonPlayerDeath && killerId && killerId !== victimId) {
         const killerCallout = normalizeCallout(kEv.attacker_area_callout || kEv.area_callout);
+        const rawAttRadar = kEv.attacker_radar_position || kEv.radar_position || null;
+        const attLevel = rawAttRadar?.level || rawAttRadar?.layer || 'all';
         if (killerCallout) {
-          const zkKey = `${killerId}||${killerCallout.toLowerCase()}`;
+          const zkKey = `${killerId}||${killerCallout.toLowerCase()}||${attLevel}`;
           let zkRec = zoneStatsByPlayer.get(zkKey);
           if (!zkRec) {
             zkRec = {
@@ -807,9 +822,9 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         }
       }
 
-      // Skip post-round deaths (after official/live round end) for positioning/utility mistakes
+      // Skip post-round deaths and non-player deaths (disconnect/suicide/world) for positioning/utility mistakes
       const isPostRound = roundEndTick != null && kTick != null && kTick > roundEndTick;
-      if (!victimId || isPostRound) continue;
+      if (!victimId || isPostRound || isNonPlayerDeath) continue;
 
       // 1) CAUGHT_WITH_UTILITY
       const explicitVictimWeapon = kEv.data?.victim_active_weapon
@@ -866,11 +881,21 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
         const elapsedTicks = kTick - liveStartTick;
         if (elapsedTicks >= 0 && elapsedTicks < earlyDeathMaxTicks) {
           let wasTraded = kEv.data?.is_trade === true || kEv.is_trade === true;
+          let lateTradeSec = null;
+          let teammateDiedFirst = false;
           if (!wasTraded && killerId) {
             for (const otherKill of killEvents) {
               const oTick = finiteNum(otherKill.tick);
-              if (oTick == null || oTick < kTick || oTick > kTick + tradeWindowTicks) continue;
-              if (getEventVictimId(otherKill) !== killerId) continue;
+              if (oTick == null) continue;
+              const otherVic = getEventVictimId(otherKill);
+              if (oTick < kTick && oTick >= kTick - tradeWindowTicks && otherVic && otherVic !== victimId) {
+                const otherVicSide = resolveSideForPlayerInRound(dr, otherVic, otherKill.data?.victim_side, playerTeamMap);
+                if (isSameTeamByLookup(otherVic, otherVicSide, victimId, vicSide, playerTeamMap)) {
+                  teammateDiedFirst = true;
+                }
+              }
+              if (oTick < kTick || oTick > kTick + tradeWindowTicks) continue;
+              if (otherVic !== killerId) continue;
               const traderId = getEventActorId(otherKill);
               if (!traderId || traderId === victimId) continue;
               if (isSameTeamByLookup(traderId, otherKill.data?.attacker_side || otherKill.side, victimId, vicSide, playerTeamMap)) {
@@ -878,10 +903,26 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
                 break;
               }
             }
+            if (!wasTraded) {
+              for (const otherKill of killEvents) {
+                const oTick = finiteNum(otherKill.tick);
+                if (oTick == null || oTick <= kTick + tradeWindowTicks) continue;
+                if (getEventVictimId(otherKill) !== killerId) continue;
+                const traderId = getEventActorId(otherKill);
+                if (!traderId || traderId === victimId) continue;
+                if (isSameTeamByLookup(traderId, otherKill.data?.attacker_side || otherKill.side, victimId, vicSide, playerTeamMap)) {
+                  lateTradeSec = round1((oTick - kTick) / tickRate);
+                  break;
+                }
+              }
+            }
           }
           if (!wasTraded) {
             const tags = [];
             let sev = MISTAKE_DEFINITIONS.UNTRADED_EARLY_DEATH.severity;
+            const aliveMatesCount = finiteNum(kEv.data?.alive_teammates_count);
+            const smokeBlocked = kEv.data?.smoke_blocked_support === true;
+            const wallBlocked = kEv.data?.wall_blocked_support === true;
             if (vicBuyTier === 'eco' || vicBuyTier === 'pistol') {
               sev = 'low';
               tags.push(`${vicBuyTier}_round`);
@@ -891,8 +932,43 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
             } else if (deathTradeable === true) {
               sev = 'medium';
               tags.push('tradeable_window_missed');
+            } else if (aliveMatesCount === 0 || (teammateDiedFirst && deathTradeable !== true)) {
+              sev = 'low';
+              tags.push('teammate_died_first');
             } else if (deathTradeable === false && (vicManDiff == null || vicManDiff >= 0)) {
               tags.push('isolated_death');
+            }
+            if (lateTradeSec != null && !tags.includes('late_trade_outside_window')) {
+              tags.push('late_trade_outside_window');
+            }
+            if (smokeBlocked && !tags.includes('smoke_blocked_support')) {
+              tags.push('smoke_blocked_support');
+            }
+            if (wallBlocked && !tags.includes('wall_blocked_support')) {
+              tags.push('wall_blocked_support');
+            }
+            const nearestM = finiteNum(kEv.data?.teammate_nearest_m);
+            const elapsedSec = round1(elapsedTicks / tickRate);
+            let detailText = `Died ${elapsedSec}s into the round without a trade within 5s.`;
+            if (tags.includes('tradeable_window_missed')) {
+              if (wallBlocked) {
+                detailText = nearestM != null
+                  ? `Died ${elapsedSec}s into the round; nearest teammate was ${round1(nearestM)}m away, separated by a solid wall or angle blocking the trade.`
+                  : `Died ${elapsedSec}s into the round; a solid wall or angle separated nearby teammate support.`;
+              } else {
+                detailText = nearestM != null
+                  ? `Died ${elapsedSec}s into the round; nearest teammate was ${round1(nearestM)}m away (trade window missed — angles or timing may have blocked the refrag).`
+                  : `Died ${elapsedSec}s into the round while a teammate was nearby (trade window missed — angles or timing may have blocked the refrag).`;
+              }
+            } else if (tags.includes('teammate_died_first')) {
+              detailText = `Died ${elapsedSec}s into the round after teammates fell or with no surviving support to trade.`;
+            } else if (tags.includes('isolated_death')) {
+              detailText = nearestM != null
+                ? `Died ${elapsedSec}s into the round isolated from teammates (nearest ${round1(nearestM)}m away) without a trade.`
+                : `Died ${elapsedSec}s into the round isolated from teammates without a trade.`;
+            }
+            if (lateTradeSec != null) {
+              detailText += ` Attacker was later eliminated ${lateTradeSec}s after your death.`;
             }
             pushMistake({
               code: 'UNTRADED_EARLY_DEATH',
@@ -908,7 +984,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
               event_ids: kEventId ? [kEventId] : [],
               weapon_id: kEv.weapon_id || null,
               metric_value: round2(elapsedTicks / tickRate),
-              detail: `Died ${round1(elapsedTicks / tickRate)}s into the round without a trade within 5s.`,
+              detail: detailText,
               round_context: buildCtx({ teamId: vicTeamId, side: vicSide, tick: kTick, manDiff: vicManDiff, tradeableWindow: deathTradeable, tags }),
             });
           }
@@ -1233,23 +1309,43 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
       ...smokeList.map((i) => i.smokeEventId),
     ].filter(Boolean);
     const parts = [];
-    if (hitMidair) parts.push(`${midairList.length} mid-air molotovs`);
-    if (hitHeFlash) parts.push(`${heFlashList.length} ineffective HE/flashes`);
-    if (hitSmoke) parts.push(`${smokeList.length} molotov(s) thrown into active smoke`);
+    const clusterTags = [];
+    if (hitMidair) {
+      parts.push(`${midairList.length} mid-air molotovs`);
+      clusterTags.push('midair_molotov_cluster');
+    }
+    if (hitHeFlash) {
+      parts.push(`${heFlashList.length} ineffective HE/flashes`);
+      clusterTags.push('he_flash_cluster');
+    }
+    if (hitSmoke) {
+      parts.push(`${smokeList.length} molotov(s) thrown into active smoke`);
+      clusterTags.push('molotov_in_smoke_cluster');
+    }
+    const roundNums = Array.from(new Set(chosen.map((i) => i.roundNumber).filter((v) => v != null))).sort((a, b) => a - b);
+    const roundSpan = roundNums.length ? ` across rounds ${roundNums.join(', ')}` : '';
     pushMistake({
       code: 'WASTED_UTILITY_CLUSTER',
       player_id: pid,
       team_id: first.teamId,
       side: first.side,
-      round_id: first.roundId,
-      round_number: first.roundNumber,
-      area_callout: first.callout,
-      radar_position: first.radarPos,
-      tick: first.tick,
+      round_id: null,
+      round_number: null,
+      area_callout: null,
+      radar_position: null,
+      tick: null,
       event_ids: allEvIds,
-      weapon_id: first.weaponId,
+      weapon_id: hitSmoke ? 'molotov' : (hitMidair ? 'molotov' : (first.weaponId || null)),
       metric_value: (hitMidair ? midairList.length : 0) + (hitHeFlash ? heFlashList.length : 0) + (hitSmoke ? smokeList.length : 0),
-      detail: `Wasted utility cluster: ${parts.join(', ')}.`,
+      detail: `Match-level wasted utility cluster: ${parts.join(', ')}${roundSpan}.`,
+      round_context: sanitizeRoundContext({
+        buy_tier: null,
+        man_diff: null,
+        phase: null,
+        time_left_sec: null,
+        tradeable_window: null,
+        context_tags: clusterTags,
+      }),
     });
   }
 
@@ -1293,7 +1389,7 @@ export function detectMatchMistakes(deepDoc, overviewDoc = null, options = {}) {
       event_ids: zRec.deathEventIds,
       weapon_id: null,
       metric_value: zRec.deaths,
-      detail: `Died ${zRec.deaths} times at ${zRec.callout} (${round1(winPct)}% duel win rate).`,
+      detail: `Died ${zRec.deaths} times at ${zRec.callout}${zRec.level === 'upper' || zRec.level === 'lower' ? ` (${zRec.level})` : ''} (${round1(winPct)}% duel win rate).`,
     });
   }
 

@@ -5,7 +5,7 @@ import { scoreForMatch } from '../../core/drive.js';
 import { fmtDate, fmtDigits } from '../../core/ui.js';
 import { formatMapLabel, normalizeMapSlug } from '../../core/maps-meta.js';
 
-export const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'mistakes', 'recap'];
+export const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'mistakes', 'recap', 'audit'];
 export const MISTAKE_SEVERITIES = ['all', 'high', 'medium', 'low'];
 
 export function normalizeModeKey(rawMode) {
@@ -202,9 +202,15 @@ const UTILITY_MODEL_C_REASON_FALLBACKS = {
     he_high_dmg: 'دمیج بالای HE',
     he_kill: 'کیل با HE',
     he_chip_dmg: 'دمیج جزئی HE',
+    nuke_door_break: 'باز کردن در (Squeaky)',
+    coordinated_he_exec: 'اجرای هماهنگ HE',
+    post_plant_cover: 'اسموک کاور پس از پلنت',
+    redundant_smoke: 'اسموک تکراری',
+    no_followup_dmg: 'بدون دمیج پیرو',
+    insufficient_flash_blind: 'فلش خیلی کوتاه',
     decoy_dmg: 'دمیج دکوی',
     decoy_bait: 'فریب با دکوی',
-    decoy_unverifiable: 'اثر دکوی غیرقابل تأیید',
+    decoy_unverifiable: 'دیکوی (حواس‌پرتی / خنثی)',
     unsupported_utility_type: 'نوع نارنجک پشتیبانی‌نشده',
   },
   en: {
@@ -248,9 +254,15 @@ const UTILITY_MODEL_C_REASON_FALLBACKS = {
     he_high_dmg: 'High HE damage',
     he_kill: 'HE kill',
     he_chip_dmg: 'HE chip damage',
+    nuke_door_break: 'Door break HE',
+    coordinated_he_exec: 'Coordinated HE exec',
+    post_plant_cover: 'Post-plant cover smoke',
+    redundant_smoke: 'Redundant smoke',
+    no_followup_dmg: 'No follow-up damage',
+    insufficient_flash_blind: 'Too brief to flash',
     decoy_dmg: 'Decoy damage',
     decoy_bait: 'Decoy bait',
-    decoy_unverifiable: 'Unverifiable decoy',
+    decoy_unverifiable: 'Decoy (distraction / neutral)',
     unsupported_utility_type: 'Unsupported grenade type',
   },
 };
@@ -1195,8 +1207,8 @@ const MISTAKE_FALLBACK_COPY = {
       suggestion: 'زمان باقی‌ماندهٔ بمب و داشتن کیت را بسنجید و در صورت نبود زمان، سلاح را سیو کنید.',
     },
     REPEATED_ZONE_DEATH: {
-      title: 'مرگ تکراری در یک زون',
-      suggestion: 'زاویهٔ دفاع/پیک در این کال‌آوت را تغییر دهید یا با فلش هم‌تیمی وارد درگیری شوید.',
+      title: 'نکتهٔ موقعیتی: مرگ تکراری در یک زون',
+      suggestion: 'اگر در این زون ثابت بازی می‌کنید، هر چند راند زاویه یا زمان‌بندی دفاع/پیک را متنوع کنید.',
     },
   },
   en: {
@@ -1229,8 +1241,8 @@ const MISTAKE_FALLBACK_COPY = {
       suggestion: 'Track the 40s bomb timer and kit status early; save gear when a retake is mathematically lost.',
     },
     REPEATED_ZONE_DEATH: {
-      title: 'Repeated Deaths in Same Zone',
-      suggestion: 'Switch angles, vary your timing, or ask for a support flash before re-contesting this callout.',
+      title: 'Positional Note: Repeated Deaths in Same Zone',
+      suggestion: 'If you anchor this spot, vary your angle or peek timing every few rounds.',
     },
   },
 };
@@ -1239,6 +1251,116 @@ export function getMistakeCopyFallback(code, locale = 'en') {
   const lang = locale === 'fa' ? 'fa' : 'en';
   const map = MISTAKE_FALLBACK_COPY[lang];
   return map[code] || { title: String(code || 'Mistake'), suggestion: '' };
+}
+
+export function getMistakeContextualCopy(mistake, locale = 'en') {
+  const lang = locale === 'fa' ? 'fa' : 'en';
+  const isFa = lang === 'fa';
+  const code = String(mistake?.code || '').trim().toUpperCase();
+  const tags = Array.isArray(mistake?.round_context?.context_tags)
+    ? mistake.round_context.context_tags.map((s) => String(s || '').trim().toLowerCase())
+    : [];
+  const base = getMistakeCopyFallback(code, lang);
+  if (!tags.length) return { ...base, variantKey: null };
+
+  if (code === 'UNTRADED_EARLY_DEATH') {
+    if (tags.includes('tradeable_window_missed')) {
+      if (tags.includes('wall_blocked_support')) {
+        return {
+          variantKey: 'wallBlockedSupport',
+          title: isFa
+            ? 'مرگ زودهنگام (دیوار مانع ترید هم‌تیمی)'
+            : 'Early Death (Wall Blocked Trade)',
+          suggestion: isFa
+            ? 'هم‌تیمی روی رادار نزدیک بود اما دیوار یا زاویه خط دید ترید را بسته بود؛ چیدمان زاویهٔ پشتیبانی را مرور کنید.'
+            : 'A teammate appeared nearby on radar, but a wall or angle blocked the trade sightline; review support spacing.',
+        };
+      }
+      return {
+        variantKey: 'tradeableWindowMissed',
+        title: isFa
+          ? 'مرگ زودهنگام (پنجرهٔ ترید از دست رفت)'
+          : 'Early Death (Missed Trade Window)',
+        suggestion: isFa
+          ? 'هم‌تیمی در فاصلهٔ نزدیک بود اما ترید ثبت نشد؛ زاویهٔ دید، دیوارها یا زمان‌بندی پیک هم‌زمان را مرور کنید.'
+          : 'A teammate was nearby but no refrag landed; review sightlines, walls, and peek timing together.',
+      };
+    }
+    if (tags.includes('teammate_died_first')) {
+      return {
+        variantKey: 'teammateDiedFirst',
+        title: isFa
+          ? 'مرگ زودهنگام (پس از سقوط هم‌تیمی)'
+          : 'Early Death (After Teammate Fell)',
+        suggestion: isFa
+          ? 'پس از از دست دادن هم‌تیمی، ریسک درگیری تنها را کم کنید و به دنبال ری‌پوزیشن یا انتظار برای پشتیبانی باشید.'
+          : 'After losing a teammate early, reduce solo duel risk and reposition toward surviving support.',
+      };
+    }
+    if (tags.includes('isolated_death')) {
+      return {
+        variantKey: 'isolatedDeath',
+        title: isFa
+          ? 'مرگ زودهنگام تنها و بدون ترید'
+          : 'Isolated Early Death (No Trade)',
+        suggestion: isFa
+          ? 'آغاز راند را با فاصلهٔ ترید از هم‌تیمی بازی کنید تا در صورت پیک اولیه جبران شود.'
+          : 'Play early-round peeks at trade distance with a teammate to avoid giving free openers.',
+      };
+    }
+    if (tags.includes('late_trade_outside_window')) {
+      return {
+        variantKey: 'lateTradeOutsideWindow',
+        title: isFa
+          ? 'مرگ زودهنگام (ترید دیرتر از ۵ ثانیه)'
+          : 'Early Death (Late Trade >5s)',
+        suggestion: isFa
+          ? 'حریف دیرتر حذف شد، اما پنجرهٔ ترید ۵ ثانیه‌ای از دست رفت؛ زمان‌بندی همراهی با هم‌تیمی را نزدیک‌تر کنید.'
+          : 'The attacker fell later, but outside the 5s trade window; tighten spacing and peek timing with teammates.',
+      };
+    }
+  }
+
+  if (code === 'WASTED_UTILITY_CLUSTER') {
+    const hasHeFlash = tags.includes('he_flash_cluster');
+    const hasMidair = tags.includes('midair_molotov_cluster');
+    const hasSmokeMoly = tags.includes('molotov_in_smoke_cluster');
+    if (hasHeFlash && !hasSmokeMoly && !hasMidair) {
+      return {
+        variantKey: 'heFlashCluster',
+        title: isFa
+          ? 'الگوی کل بازی: هدررفت HE / فلش'
+          : 'Match Pattern: Ineffective HE / Flash Cluster',
+        suggestion: isFa
+          ? 'چند نارنجک HE یا فلش در راندهای مختلف بی‌اثر بودند؛ زمان‌بندی و لاین‌آپ پرتاب‌ها را بر اساس موقعیت حریف مرور کنید.'
+          : 'Multiple HE/flash throws across rounds had low impact; review throw timing and lineups against enemy positions.',
+      };
+    }
+    if (hasMidair && !hasSmokeMoly && !hasHeFlash) {
+      return {
+        variantKey: 'midairMolotovCluster',
+        title: isFa
+          ? 'الگوی کل بازی: انفجار مولوتف در هوا'
+          : 'Match Pattern: Mid-Air Molotov Cluster',
+        suggestion: isFa
+          ? 'چند مولوتف پیش از رسیدن به زمین منفجر شدند؛ فاصلهٔ هدف و زاویهٔ پرتاب را کوتاه‌تر کنید.'
+          : 'Multiple molotovs detonated mid-air before hitting ground; adjust throw distance and bounce angles.',
+      };
+    }
+    if (hasSmokeMoly && !hasHeFlash && !hasMidair) {
+      return {
+        variantKey: 'molotovInSmokeCluster',
+        title: isFa
+          ? 'الگوی کل بازی: مولوتف داخل اسموک فعال'
+          : 'Match Pattern: Molotov Thrown Into Active Smoke',
+        suggestion: isFa
+          ? 'پیش از پرتاب مولوتف، وجود اسموک فعال در مقصد را چک کنید تا آتش خاموش نشود.'
+          : 'Check for active smokes at the landing zone before throwing molotovs so they are not extinguished.',
+      };
+    }
+  }
+
+  return { ...base, variantKey: null };
 }
 
 export function extractMatchMistakesState(mistakesResult = null, focusPlayer = null, overviewDoc = null, deepDoc = null) {

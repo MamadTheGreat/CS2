@@ -11,7 +11,12 @@ import {
   checkAndConsumeUserQuota,
   getUserQuotaSnapshot,
   refundUserQuota,
+  syncQuotaRecordBonusState,
 } from '../quota.js';
+import {
+  consumeUserVaultBonusDemoQuota,
+  refundUserVaultBonusDemoQuota,
+} from '../user-vault.js';
 import {
   DEMO_URL_IDLE_TIMEOUT_MS,
   DEMO_URL_TOTAL_TIMEOUT_MS,
@@ -332,7 +337,23 @@ export function refundDemoJobQuotaOnce(job) {
   if (!qm || qm.adminBypass || qm.refunded) return false;
   if (qm.charged === false) return false;
   qm.refunded = true;
-  return refundUserQuota({ uid: qm.uid, kind: qm.kind || 'demoParses', dateUtc: qm.dateUtc || '' });
+  const usedBonus = Boolean(qm.usedBonus);
+  const refunded = refundUserQuota({
+    uid: qm.uid,
+    kind: qm.kind || 'demoParses',
+    dateUtc: qm.dateUtc || '',
+    usedBonus,
+  });
+  if (usedBonus && refunded && qm.uid) {
+    refundUserVaultBonusDemoQuota(qm.uid, 1)
+      .then((res) => {
+        if (res && typeof res.bonusDemoParses === 'number') {
+          syncQuotaRecordBonusState(qm.uid, res.bonusDemoParses);
+        }
+      })
+      .catch(() => {});
+  }
+  return refunded;
 }
 
 export function chargeDemoJobQuotaOnce(job) {
@@ -350,7 +371,17 @@ export function chargeDemoJobQuotaOnce(job) {
     });
     qm.charged = true;
     qm.refunded = false;
+    qm.usedBonus = Boolean(res.usedBonus);
     qm.dateUtc = res.dateUtc || qm.dateUtc || '';
+    if (res.usedBonus && qm.uid) {
+      consumeUserVaultBonusDemoQuota(qm.uid, 1)
+        .then((vRes) => {
+          if (vRes && typeof vRes.bonusDemoParses === 'number') {
+            syncQuotaRecordBonusState(qm.uid, vRes.bonusDemoParses);
+          }
+        })
+        .catch(() => {});
+    }
     return res.snapshot;
   } catch {
     return getUserQuotaSnapshot({ uid: qm.uid, isAdminBypass: Boolean(qm.adminBypass) });

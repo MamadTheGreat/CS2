@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -2796, "pos_y": 3328, "scale": 5.22, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Calibrated against real Anubis premier demo smoke & HE landings. Includes declarative mid HE barrage rule and 2D solid wall occlusion segments.",
   "choke_points": [
     {
       "id": "anubis_a_main",
@@ -68,6 +68,54 @@
       "typical_utility": ["smokegrenade", "molotov_inc", "hegrenade"],
       "control_side": "BOTH",
       "tags": ["split_lane", "mid_control"]
+    },
+    {
+      "id": "anubis_b_main_door",
+      "name": "B Main Smoke Doorway",
+      "callout": "B Main",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 232, "y": 580 },
+      "radius": 46,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["rush_lane", "ct_default_smoke"]
+    },
+    {
+      "id": "anubis_a_main_rugs",
+      "name": "A Main Rugs / Entrance Choke",
+      "callout": "A Main",
+      "site": "A",
+      "level": "shared",
+      "center": { "x": 865, "y": 412 },
+      "radius": 58,
+      "typical_utility": ["smokegrenade", "molotov_inc", "flashbang"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "ct_default_smoke"]
+    },
+    {
+      "id": "anubis_b_ct_entry",
+      "name": "B Site CT / Heaven Entrance",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 304, "y": 272 },
+      "radius": 40,
+      "typical_utility": ["smokegrenade"],
+      "control_side": "BOTH",
+      "tags": ["post_plant_cover", "retake_lane"]
+    },
+    {
+      "id": "anubis_b_pillar_entry",
+      "name": "B Site Main / Pillar Approach",
+      "callout": "B Site",
+      "site": "B",
+      "level": "shared",
+      "center": { "x": 268, "y": 503 },
+      "radius": 38,
+      "typical_utility": ["smokegrenade", "molotov_inc"],
+      "control_side": "BOTH",
+      "tags": ["exec_lane", "site_control"]
     }
   ],
   "bombsite_entrances": [
@@ -266,6 +314,53 @@
       ],
       "choke_ids": ["anubis_connector", "anubis_canal"],
       "avg_travel_sec": 8.2
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "anubis_wall_mid_a_main",
+      "name": "East Mid vs A Main Solid Divider",
+      "level": "shared",
+      "from": { "x": 655, "y": 420 },
+      "to": { "x": 655, "y": 640 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_b_main_canal",
+      "name": "West Canal vs B Main Solid Divider",
+      "level": "shared",
+      "from": { "x": 355, "y": 560 },
+      "to": { "x": 355, "y": 690 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_a_site_heaven_side",
+      "name": "A Site East Pillar Block",
+      "level": "shared",
+      "from": { "x": 790, "y": 310 },
+      "to": { "x": 850, "y": 340 },
+      "blocks_utility": false,
+      "blocks_sight": true
+    }
+  ],
+  "map_specific_rules": [
+    {
+      "id": "anubis_t_mid_he_exec",
+      "rule_type": "coordinated_he_exec",
+      "side": "T",
+      "label_tag": "coordinated_he_exec",
+      "radar_bounds": {
+        "x_min": 460,
+        "x_max": 580,
+        "y_min": 435,
+        "y_max": 615
+      },
+      "min_count": 3,
+      "window_sec": 4.0,
+      "max_round_elapsed_sec": 20,
+      "notes": "Early-round coordinated T-side Mid/Canal HE barrage unique to de_anubis."
     }
   ]
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v179';
+const CACHE_NAME = 'cs2-lobby-pwa-v182';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -54,6 +54,7 @@ const CORE_ASSETS = [
   '/js/pages/lineups.js',
   '/js/pages/maps.js',
   '/js/pages/matches.js',
+  '/js/pages/matches/matches-audit.js',
   '/js/pages/matches/matches-data.js',
   '/js/pages/matches/matches-views.js',
   '/js/pages/sample.js',

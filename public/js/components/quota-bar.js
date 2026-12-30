@@ -56,10 +56,13 @@ export function normalizeQuotaSnapshot(quota, byok = null) {
     buckets[kind] = { kind, used: count, limit, remaining, unlimited, pct, exhausted, warn };
   }
 
+  const bonusDemoParses = toSafeInt(q?.bonusDemoParses, 0);
+
   return {
     available: Boolean(q),
     byokActive,
     adminBypass,
+    bonusDemoParses,
     resetTime,
     resetAtUtc: String(q?.resetAtUtc || ''),
     buckets,
@@ -134,20 +137,24 @@ export function renderQuotaBarHtml(
 
   let label = '';
   let stateClass = '';
+  const hasBonusDemo = safeKind === 'demoParses' && snap.bonusDemoParses > 0;
+  const bonusNote = hasBonusDemo
+    ? ` · ${t('quota.bonusDemoLabel', { count: fmtNum(snap.bonusDemoParses) }, `Bonus quota (permanent): +${snap.bonusDemoParses}`)}`
+    : '';
   if (bucket.unlimited) {
     label = `${getBucketLabel(safeKind)}: ${t('quota.unlimitedLabel', {}, 'Unlimited')}`;
     stateClass = 'quota-inline--ok';
   } else if (bucket.exhausted) {
-    stateClass = 'quota-inline--limit';
+    stateClass = hasBonusDemo ? 'quota-inline--ok' : 'quota-inline--limit';
     if (safeKind === 'aiChats') {
       label = t('quota.chatBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily chat limit reached (resets ${snap.resetTime} UTC)`);
     } else if (safeKind === 'demoParses') {
-      label = t('quota.demoBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily demo parse limit reached (resets ${snap.resetTime} UTC)`);
+      label = t('quota.demoBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily demo parse limit reached (resets ${snap.resetTime} UTC)`) + bonusNote;
     } else {
       label = `${getBucketLabel(safeKind)}: ${fmtNum(0)}/${fmtNum(bucket.limit)} · ${t('quota.resetLabel', { time: fmtDigits(snap.resetTime) }, `Resets: ${snap.resetTime} UTC`)}`;
     }
   } else {
-    if (bucket.warn) stateClass = 'quota-inline--warn';
+    if (bucket.warn && !hasBonusDemo) stateClass = 'quota-inline--warn';
     if (safeKind === 'aiChats') {
       label = t(
         'quota.chatBarLabel',
@@ -159,7 +166,7 @@ export function renderQuotaBarHtml(
         'quota.demoBarLabel',
         { rem: fmtNum(bucket.remaining), limit: fmtNum(bucket.limit) },
         `Demo parses today: ${bucket.remaining}/${bucket.limit}`
-      );
+      ) + bonusNote;
     } else {
       label = `${getBucketLabel(safeKind)}: ${t(
         'quota.remainingShort',
@@ -232,6 +239,9 @@ export function renderQuotaCardHtml(quota, byok = null, { showByokHint = true } 
         </div>
         <div class="quota-row__foot">
           <span class="text-xs text-muted">${esc(remText)}</span>
+          ${kind === 'demoParses' && snap.bonusDemoParses > 0
+            ? `<span class="text-xs" style="color:var(--acid,#b4f71e)">${esc(t('quota.bonusDemoLabel', { count: fmtNum(snap.bonusDemoParses) }, `Bonus quota (permanent): +${snap.bonusDemoParses}`))}</span>`
+            : ''}
         </div>
       </div>`;
   }).join('');

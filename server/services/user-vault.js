@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DRIVE_AUDIT_FOLDER_ID,
   DRIVE_DEMO_FOLDER_ID,
   DRIVE_FOLDER_ID,
   DRIVE_FILES_URL,
@@ -442,7 +443,12 @@ export function isReservedClubDriveFolderId(rawId) {
   if (!val) return false;
   const clubDemoId = String(DRIVE_DEMO_FOLDER_ID || '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV').trim();
   const clubDataId = String(DRIVE_FOLDER_ID || '').trim();
-  return Boolean((clubDemoId && val === clubDemoId) || (clubDataId && val === clubDataId));
+  const auditId = String(DRIVE_AUDIT_FOLDER_ID || '').trim();
+  return Boolean(
+    (clubDemoId && val === clubDemoId) ||
+    (clubDataId && val === clubDataId) ||
+    (auditId && val === auditId)
+  );
 }
 
 export function sanitizeVaultDriveFolderId(raw) {
@@ -455,6 +461,26 @@ export function sanitizeVaultDriveFolderId(raw) {
     throw createError('این پوشه برای ذخیرهٔ شخصی مجاز نیست؛ لطفاً در گوگل درایو یک پوشهٔ «CS2 Data» مجزا انتخاب یا ایجاد کنید.', 400);
   }
   return val;
+}
+
+function normalizeBonusDemoParses(raw) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(1000, n);
+}
+
+function normalizeAuditedMatchKeys(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const k = String(item || '').trim().replace(/[^a-zA-Z0-9_:.-]/g, '').slice(0, 128);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(k);
+    if (out.length >= 500) break;
+  }
+  return out;
 }
 
 export function toPublicUserVaultView(entry, { storage = cachedStorage, clubFolderConflict = false } = {}) {
@@ -470,6 +496,8 @@ export function toPublicUserVaultView(entry, { storage = cachedStorage, clubFold
     personalDriveFolderName: safeFolderId ? clean(src.personalDriveFolderName || '', 80) : '',
     clubFolderConflict: conflict,
     hasPersonalAiKey: Boolean(src.personalAiKey && String(src.personalAiKey).trim()),
+    bonusDemoParses: normalizeBonusDemoParses(src.bonusDemoParses),
+    auditedMatchesCount: normalizeAuditedMatchKeys(src.auditedMatchKeys).length,
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
     storage: normalizedStorage,
   };
@@ -507,6 +535,8 @@ export async function updateUserVaultRecord(qUid, patch = {}) {
       personalAiKey: existing.personalAiKey || '',
       personalAiKeyLastTestOk: existing.personalAiKeyLastTestOk !== false,
       personalAiKeyLastTestedAt: existing.personalAiKeyLastTestedAt || '',
+      bonusDemoParses: normalizeBonusDemoParses(existing.bonusDemoParses),
+      auditedMatchKeys: normalizeAuditedMatchKeys(existing.auditedMatchKeys),
       updatedAt: nowIso,
     };
 
@@ -518,6 +548,12 @@ export async function updateUserVaultRecord(qUid, patch = {}) {
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'personalDriveFolderName')) {
       next.personalDriveFolderName = clean(patch.personalDriveFolderName || '', 80);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'bonusDemoParses')) {
+      next.bonusDemoParses = normalizeBonusDemoParses(patch.bonusDemoParses);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'auditedMatchKeys')) {
+      next.auditedMatchKeys = normalizeAuditedMatchKeys(patch.auditedMatchKeys);
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'personalAiKey')) {
       const rawKey = String(patch.personalAiKey || '').trim();
@@ -545,7 +581,9 @@ export async function updateUserVaultRecord(qUid, patch = {}) {
     if (
       !next.steamId64 &&
       !next.personalDriveFolderId &&
-      !next.personalAiKey
+      !next.personalAiKey &&
+      !next.bonusDemoParses &&
+      (!next.auditedMatchKeys || !next.auditedMatchKeys.length)
     ) {
       delete updatedEntries[slotKey];
     } else {
@@ -579,6 +617,131 @@ export async function removeUserVaultByokKey(qUid) {
     personalAiKey: '',
     personalAiKeyLastTestOk: false,
     personalAiKeyLastTestedAt: '',
+  });
+}
+
+export async function grantUserVaultAuditBonusQuota(qUid, rawMatchKey) {
+  const safeUid = String(qUid || '').trim().slice(0, 128);
+  const matchKey = String(rawMatchKey || '').trim().replace(/[^a-zA-Z0-9_:.-]/g, '').slice(0, 128);
+  if (!safeUid || safeUid === 'anon') {
+    throw createError('احراز هویت برای دریافت سهمیهٔ هدیه الزامی است.', 401);
+  }
+  if (!matchKey || matchKey.length < 3) {
+    throw createError('شناسهٔ مسابقه برای ثبت بازرسی نامعتبر است.', 400);
+  }
+  return enqueueVaultWrite(async () => {
+    const { doc } = await loadVaultDoc({ forceRefresh: true });
+    const slotKey = deriveVaultSlotKey(safeUid);
+    const existing = doc.entries?.[slotKey] ? decryptUserVaultPayload(doc.entries[slotKey], safeUid) || {} : {};
+    const auditedKeys = normalizeAuditedMatchKeys(existing.auditedMatchKeys);
+    const currentBonus = normalizeBonusDemoParses(existing.bonusDemoParses);
+    if (auditedKeys.includes(matchKey)) {
+      return {
+        granted: false,
+        alreadyAudited: true,
+        bonusDemoParses: currentBonus,
+        auditedMatchKeys: auditedKeys,
+      };
+    }
+    const nextBonus = Math.min(1000, currentBonus + 1);
+    const nextAudited = normalizeAuditedMatchKeys([...auditedKeys, matchKey]);
+    const nowIso = new Date().toISOString();
+    const existingFolderReserved = isReservedClubDriveFolderId(existing.personalDriveFolderId);
+    const next = {
+      steamId64: existing.steamId64 || '',
+      personalDriveFolderId: existingFolderReserved ? '' : (existing.personalDriveFolderId || ''),
+      personalDriveFolderName: existingFolderReserved ? '' : (existing.personalDriveFolderName || ''),
+      personalAiKey: existing.personalAiKey || '',
+      personalAiKeyLastTestOk: existing.personalAiKeyLastTestOk !== false,
+      personalAiKeyLastTestedAt: existing.personalAiKeyLastTestedAt || '',
+      bonusDemoParses: nextBonus,
+      auditedMatchKeys: nextAudited,
+      updatedAt: nowIso,
+    };
+    const updatedEntries = { ...(doc.entries || {}) };
+    updatedEntries[slotKey] = encryptUserVaultPayload(next, safeUid);
+    await saveVaultDoc({
+      version: 1,
+      updatedAt: nowIso,
+      entries: updatedEntries,
+    });
+    return {
+      granted: true,
+      alreadyAudited: false,
+      bonusDemoParses: nextBonus,
+      auditedMatchKeys: nextAudited,
+    };
+  });
+}
+
+export async function consumeUserVaultBonusDemoQuota(qUid, amount = 1) {
+  const safeUid = String(qUid || '').trim().slice(0, 128);
+  if (!safeUid || safeUid === 'anon') return { consumed: false, bonusDemoParses: 0 };
+  const dec = Math.max(1, Math.floor(Number(amount) || 1));
+  return enqueueVaultWrite(async () => {
+    const { doc } = await loadVaultDoc({ forceRefresh: true });
+    const slotKey = deriveVaultSlotKey(safeUid);
+    const existing = doc.entries?.[slotKey] ? decryptUserVaultPayload(doc.entries[slotKey], safeUid) || {} : {};
+    const currentBonus = normalizeBonusDemoParses(existing.bonusDemoParses);
+    if (currentBonus <= 0) {
+      return { consumed: false, bonusDemoParses: 0 };
+    }
+    const nextBonus = Math.max(0, currentBonus - dec);
+    const nowIso = new Date().toISOString();
+    const existingFolderReserved = isReservedClubDriveFolderId(existing.personalDriveFolderId);
+    const next = {
+      steamId64: existing.steamId64 || '',
+      personalDriveFolderId: existingFolderReserved ? '' : (existing.personalDriveFolderId || ''),
+      personalDriveFolderName: existingFolderReserved ? '' : (existing.personalDriveFolderName || ''),
+      personalAiKey: existing.personalAiKey || '',
+      personalAiKeyLastTestOk: existing.personalAiKeyLastTestOk !== false,
+      personalAiKeyLastTestedAt: existing.personalAiKeyLastTestedAt || '',
+      bonusDemoParses: nextBonus,
+      auditedMatchKeys: normalizeAuditedMatchKeys(existing.auditedMatchKeys),
+      updatedAt: nowIso,
+    };
+    const updatedEntries = { ...(doc.entries || {}) };
+    updatedEntries[slotKey] = encryptUserVaultPayload(next, safeUid);
+    await saveVaultDoc({
+      version: 1,
+      updatedAt: nowIso,
+      entries: updatedEntries,
+    });
+    return { consumed: true, bonusDemoParses: nextBonus };
+  });
+}
+
+export async function refundUserVaultBonusDemoQuota(qUid, amount = 1) {
+  const safeUid = String(qUid || '').trim().slice(0, 128);
+  if (!safeUid || safeUid === 'anon') return { refunded: false, bonusDemoParses: 0 };
+  const inc = Math.max(1, Math.floor(Number(amount) || 1));
+  return enqueueVaultWrite(async () => {
+    const { doc } = await loadVaultDoc({ forceRefresh: true });
+    const slotKey = deriveVaultSlotKey(safeUid);
+    const existing = doc.entries?.[slotKey] ? decryptUserVaultPayload(doc.entries[slotKey], safeUid) || {} : {};
+    const currentBonus = normalizeBonusDemoParses(existing.bonusDemoParses);
+    const nextBonus = Math.min(1000, currentBonus + inc);
+    const nowIso = new Date().toISOString();
+    const existingFolderReserved = isReservedClubDriveFolderId(existing.personalDriveFolderId);
+    const next = {
+      steamId64: existing.steamId64 || '',
+      personalDriveFolderId: existingFolderReserved ? '' : (existing.personalDriveFolderId || ''),
+      personalDriveFolderName: existingFolderReserved ? '' : (existing.personalDriveFolderName || ''),
+      personalAiKey: existing.personalAiKey || '',
+      personalAiKeyLastTestOk: existing.personalAiKeyLastTestOk !== false,
+      personalAiKeyLastTestedAt: existing.personalAiKeyLastTestedAt || '',
+      bonusDemoParses: nextBonus,
+      auditedMatchKeys: normalizeAuditedMatchKeys(existing.auditedMatchKeys),
+      updatedAt: nowIso,
+    };
+    const updatedEntries = { ...(doc.entries || {}) };
+    updatedEntries[slotKey] = encryptUserVaultPayload(next, safeUid);
+    await saveVaultDoc({
+      version: 1,
+      updatedAt: nowIso,
+      entries: updatedEntries,
+    });
+    return { refunded: true, bonusDemoParses: nextBonus };
   });
 }
 

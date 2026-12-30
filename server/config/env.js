@@ -100,6 +100,10 @@ export const DRIVE_DEMO_FOLDER_ID = normalizeGoogleResourceId(
   process.env.GOOGLE_DRIVE_DEMO_FOLDER_ID,
   '1Z0TQT8QzL2oflGgl1qwqFGE-8EVmLEjV'
 );
+export const DRIVE_AUDIT_FOLDER_ID = normalizeGoogleResourceId(
+  process.env.GOOGLE_DRIVE_AUDIT_FOLDER_ID,
+  '16SuqkXq2pLqBnGGDl8uClxfm179CyXWy'
+);
 
 export const SHEETS_BASE = `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}`;
 export const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';

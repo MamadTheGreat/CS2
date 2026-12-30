@@ -33,6 +33,7 @@ import {
   formatTurningPointReason,
   formatUtilityModelCReasonTag,
   formatUtilityModelCTier,
+  getMistakeContextualCopy,
   getMistakeCopyFallback,
   getMistakeStableId,
   hasDemoArchive,
@@ -42,6 +43,7 @@ import {
   sortFrequentTeammates,
   sortScoreboardRows,
 } from './matches-data.js';
+import { renderAuditTabHtml } from './matches-audit.js';
 import { renderHitboxSvgHtml } from '../../components/hitbox-svg.js';
 import { renderSwingChartHtml } from '../../components/swing-chart.js';
 import { renderPersonalOpponentScoutingHtml } from '../../components/opponent-scouting.js';
@@ -636,9 +638,15 @@ export function renderMistakesSectionHtml(
     ? filteredEntries
         .map(({ m, mid }) => {
           const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
-          const fallbackCopy = getMistakeCopyFallback(m.code, locale);
-          const itemTitle = trMistake(locale, `mistakes.codes.${m.code}.title`, null, fallbackCopy.title);
-          const itemTip = trMistake(locale, `mistakes.codes.${m.code}.suggestion`, null, fallbackCopy.suggestion);
+          const ctxCopy = getMistakeContextualCopy(m, locale);
+          const titleKey = ctxCopy.variantKey
+            ? `mistakes.codes.${m.code}.variants.${ctxCopy.variantKey}.title`
+            : `mistakes.codes.${m.code}.title`;
+          const tipKey = ctxCopy.variantKey
+            ? `mistakes.codes.${m.code}.variants.${ctxCopy.variantKey}.suggestion`
+            : `mistakes.codes.${m.code}.suggestion`;
+          const itemTitle = trMistake(locale, titleKey, null, ctxCopy.title);
+          const itemTip = trMistake(locale, tipKey, null, ctxCopy.suggestion);
           const catLabel = trMistake(locale, `mistakes.category.${m.category}`, null, catFallback[m.category] || m.category || '');
           const roundText =
             m.round_number != null
@@ -2703,8 +2711,13 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
     });
   }
 
+  if (tab === 'audit') {
+    return renderAuditTabHtml(localState, match, metrics, locale);
+  }
+
   // tab === 'recap'
   const recap = localState.recap || buildLocalFallbackRecap(match, locale);
+
   const tpList = Array.isArray(recap.turningPoints) ? recap.turningPoints : [];
   return `
     <section class="card stack stack--sm">
@@ -2774,6 +2787,7 @@ export function renderDetailHtml(localState, locale = getLocale()) {
     weapons: trAim(locale, 'aimMechanics.tabLabel', null, isFa ? 'سلاح‌ها و ایم' : 'Weapons & Aim'),
     mistakes: trMistake(locale, 'mistakes.tabLabel', null, isFa ? 'اشتباهات راندی' : 'Mistakes'),
     recap: isFa ? 'خلاصه بازی' : 'Match Recap',
+    audit: t('audit.tabLabel', {}, isFa ? 'بازرسی رویدادهای بازی' : 'Event Audit'),
   };
 
   const driveBanner =

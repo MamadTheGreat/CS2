@@ -258,13 +258,22 @@ function buildUtilityCandidates(dr, boundaries, tickRate, roundOutcomeReason) {
     const side = ut.side === 'CT' || ut.side === 'T' ? ut.side : null;
 
     if (tier === 'tactical_denial') {
+      if (
+        confidence === 'low' ||
+        reasonTags.includes('preventive_cover') ||
+        reasonTags.includes('redundant_smoke') ||
+        reasonTags.includes('nuke_door_break') ||
+        reasonTags.includes('no_followup_dmg')
+      ) continue;
       const hasDelay = delaySec !== null && delaySec >= 3;
-      const hasChoke = reasonTags.includes('choke_denied') || reasonTags.includes('enemy_retreated') || reasonTags.includes('enemy_halted');
-      // Only elevate strong tactical denials to avoid flooding moments with routine smokes.
-      if (!hasDelay && !hasChoke && (utilScore === null || utilScore < 65)) continue;
+      const hasReaction =
+        reasonTags.includes('enemy_retreated') ||
+        reasonTags.includes('enemy_halted') ||
+        reasonTags.includes('enemy_rerouted');
+      // Only elevate tactical denials with verified enemy reaction or measurable delay (avoid passive smokes).
+      if (!hasDelay && !hasReaction) continue;
       let score = utilScore !== null ? Math.max(58, Math.min(90, utilScore)) : 62;
       if (hasDelay && delaySec >= 5) score = Math.min(90, score + 8);
-      if (confidence === 'low') score -= 8;
 
       out.push({
         round_number: rn,

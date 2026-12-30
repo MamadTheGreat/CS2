@@ -12,6 +12,7 @@ const DEFAULT_QUOTA_STORE_PATH = path.resolve(
 );
 const QUOTA_STORE_PATH = String(process.env.QUOTA_STORE_PATH || '').trim() || DEFAULT_QUOTA_STORE_PATH;
 const quotaMemoryMap = new Map();
+const bonusQuotaMap = new Map();
 let quotaStoreLoaded = false;
 
 export function getQuotaLimits() {
@@ -69,6 +70,9 @@ export function ensureQuotaStoreLoaded() {
     const today = getUtcDateKey();
     for (const [k, v] of Object.entries(parsed)) {
       if (!k || !v || typeof v !== 'object') continue;
+      if (Number.isFinite(Number(v.bonusDemoParses)) && Number(v.bonusDemoParses) > 0) {
+        bonusQuotaMap.set(k, Math.max(0, Math.min(1000, Math.floor(Number(v.bonusDemoParses)))));
+      }
       if (String(v.dateUtc || '') !== today) continue;
       quotaMemoryMap.set(k, normalizeUserQuotaRecord(v, today));
     }
@@ -87,7 +91,17 @@ export function persistQuotaStoreSafe() {
     const today = getUtcDateKey();
     const out = {};
     for (const [k, v] of quotaMemoryMap.entries()) {
-      if (v && v.dateUtc === today) out[k] = v;
+      if (v && v.dateUtc === today) {
+        const bonusVal = Math.max(0, Math.min(1000, Math.floor(Number(bonusQuotaMap.get(k)) || 0)));
+        out[k] = bonusVal > 0 ? { ...v, bonusDemoParses: bonusVal } : v;
+      }
+    }
+    for (const [k, bVal] of bonusQuotaMap.entries()) {
+      if (out[k]) continue;
+      const safeBonus = Math.max(0, Math.min(1000, Math.floor(Number(bVal) || 0)));
+      if (safeBonus > 0) {
+        out[k] = { dateUtc: '', bonusDemoParses: safeBonus };
+      }
     }
     const tmpPath = `${QUOTA_STORE_PATH}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
@@ -139,6 +153,26 @@ export function syncQuotaRecordByokState(uid, active, maskedKey = '') {
   }
 }
 
+export function syncQuotaRecordBonusState(uid, bonusDemoParses = 0) {
+  ensureQuotaStoreLoaded();
+  const safeUid = String(uid || '').trim().slice(0, 128);
+  if (!safeUid || safeUid === 'anon') return 0;
+  const clamped = Math.max(0, Math.min(1000, Math.floor(Number(bonusDemoParses) || 0)));
+  const prev = bonusQuotaMap.get(safeUid) || 0;
+  if (clamped > 0) bonusQuotaMap.set(safeUid, clamped);
+  else bonusQuotaMap.delete(safeUid);
+  if (prev !== clamped) {
+    persistQuotaStoreSafe();
+  }
+  return clamped;
+}
+
+export function getUserBonusDemoQuota(uid = '') {
+  ensureQuotaStoreLoaded();
+  const safeUid = String(uid || 'anon').trim().slice(0, 128) || 'anon';
+  return Math.max(0, Math.min(1000, Math.floor(Number(bonusQuotaMap.get(safeUid)) || 0)));
+}
+
 export function getUserQuotaSnapshot({
   uid = '',
   byokActive = false,
@@ -157,6 +191,7 @@ export function getUserQuotaSnapshot({
     quotaMemoryMap.set(safeUid, rec);
   }
   const hasByok = ignoreSavedByok ? Boolean(byokActive) : Boolean(byokActive || rec.byokEnabled);
+  const bonusDemoParses = getUserBonusDemoQuota(safeUid);
   const used = {
     aiChats: rec.aiChats,
     aiAnalyses: rec.aiAnalyses,
@@ -173,6 +208,8 @@ export function getUserQuotaSnapshot({
     limits,
     used,
     remaining,
+    bonusDemoParses,
+    totalDemoParsesAvailable: isAdminBypass ? null : Math.max(0, remaining.demoParses + bonusDemoParses),
     byokEnabled: hasByok,
     byokMaskedLast4: rec.byokMaskedLast4 || '',
     adminBypass: Boolean(isAdminBypass),
@@ -231,20 +268,34 @@ export function checkAndConsumeUserQuota({
   const byokBypassed = Boolean(byokEligible && hasByok);
   const adminBypass = Boolean(isAdminBypass);
 
+  const bonusAvailable = safeKind === 'demoParses' ? getUserBonusDemoQuota(safeUid) : 0;
+  let usedBonus = false;
+
   if (!adminBypass && !byokBypassed && rec[safeKind] >= limit) {
-    const snapshot = getUserQuotaSnapshot({ uid: safeUid, byokActive: hasByok, isAdminBypass: false, now });
-    const err = createError(formatQuotaExceededMessage(locale, safeKind, limit, resetAtUtc, byokEligible), 429);
-    err.code = 'DAILY_QUOTA_EXCEEDED';
-    err.quotaKind = safeKind;
-    err.quota = snapshot;
-    throw err;
+    if (safeKind === 'demoParses' && bonusAvailable > 0) {
+      usedBonus = true;
+    } else {
+      const snapshot = getUserQuotaSnapshot({ uid: safeUid, byokActive: hasByok, isAdminBypass: false, now });
+      const err = createError(formatQuotaExceededMessage(locale, safeKind, limit, resetAtUtc, byokEligible), 429);
+      err.code = 'DAILY_QUOTA_EXCEEDED';
+      err.quotaKind = safeKind;
+      err.quota = snapshot;
+      throw err;
+    }
   }
 
   if (!dryRun && !adminBypass && !byokBypassed) {
-    rec[safeKind] += 1;
-    rec.updatedAt = (now instanceof Date ? now : new Date(now)).toISOString();
-    quotaMemoryMap.set(safeUid, rec);
-    persistQuotaStoreSafe();
+    if (usedBonus) {
+      const nextBonus = Math.max(0, bonusAvailable - 1);
+      if (nextBonus > 0) bonusQuotaMap.set(safeUid, nextBonus);
+      else bonusQuotaMap.delete(safeUid);
+      persistQuotaStoreSafe();
+    } else {
+      rec[safeKind] += 1;
+      rec.updatedAt = (now instanceof Date ? now : new Date(now)).toISOString();
+      quotaMemoryMap.set(safeUid, rec);
+      persistQuotaStoreSafe();
+    }
   }
 
   const snapshot = getUserQuotaSnapshot({ uid: safeUid, byokActive: hasByok, isAdminBypass: adminBypass, now });
@@ -256,22 +307,30 @@ export function checkAndConsumeUserQuota({
     limit,
     used: rec[safeKind],
     remaining: adminBypass || byokBypassed ? null : Math.max(0, limit - rec[safeKind]),
+    bonusDemoParses: snapshot.bonusDemoParses,
+    usedBonus,
     byokBypassed,
     adminBypass,
     snapshot,
   };
 }
 
-export function refundUserQuota({ uid = '', kind = 'aiChats', dateUtc = '', amount = 1 } = {}) {
+export function refundUserQuota({ uid = '', kind = 'aiChats', dateUtc = '', amount = 1, usedBonus = false } = {}) {
   ensureQuotaStoreLoaded();
   const safeKind = ['aiChats', 'aiAnalyses', 'demoParses'].includes(kind) ? kind : 'aiChats';
   const safeUid = String(uid || 'anon').trim().slice(0, 128) || 'anon';
+  const inc = Math.max(1, Math.floor(Number(amount) || 1));
+  if (usedBonus && safeKind === 'demoParses') {
+    const nextBonus = Math.min(1000, getUserBonusDemoQuota(safeUid) + inc);
+    bonusQuotaMap.set(safeUid, nextBonus);
+    persistQuotaStoreSafe();
+    return true;
+  }
   const rec = quotaMemoryMap.get(safeUid);
   if (!rec) return false;
   const targetDay = dateUtc || getUtcDateKey();
   if (rec.dateUtc !== targetDay) return false;
-  const dec = Math.max(1, Math.floor(Number(amount) || 1));
-  const nextVal = Math.max(0, rec[safeKind] - dec);
+  const nextVal = Math.max(0, rec[safeKind] - inc);
   if (nextVal === rec[safeKind]) return false;
   rec[safeKind] = nextVal;
   rec.updatedAt = new Date().toISOString();
@@ -284,7 +343,7 @@ export function deleteUserQuotaRecord(uid = '') {
   ensureQuotaStoreLoaded();
   const safeUid = String(uid || '').trim().slice(0, 128);
   if (!safeUid || safeUid === 'anon') return false;
-  const existed = quotaMemoryMap.delete(safeUid);
+  const existed = quotaMemoryMap.delete(safeUid) | bonusQuotaMap.delete(safeUid);
   if (existed) persistQuotaStoreSafe();
-  return existed;
+  return Boolean(existed);
 }

@@ -33,6 +33,12 @@ import {
 import {
   extractCriticalMoments,
 } from './critical_moments.mjs';
+import {
+  analyzeRoundDeathContexts,
+} from './tactical_behavior.mjs';
+import {
+  loadMapTactics,
+} from './tactical_geometry.mjs';
 
 const require = createRequire(import.meta.url);
 const demoparser2 = require('@laihoe/demoparser2');
@@ -7774,6 +7780,49 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const endCallout = resolveAndCountCallout(endPos);
     const startRadarPos = resolveRadarQuiet(startPos);
     const endRadarPos = resolveAndCountRadar(endPos);
+    const grpThrowTick = Math.max(0, Math.round(num(grp.startTick ?? trajectory.origin[0])));
+    const trajEndTick = Math.max(0, trajectory.origin[0] + trajectory.deltas.reduce((s, d) => s + Math.max(0, d[0]), 0));
+    const grpNormType = normalizeUtilityType(grp.type);
+    const grpEntStr = grp.entityId != null && String(grp.entityId).trim() !== '' && String(grp.entityId).trim() !== '0'
+      ? String(grp.entityId).trim()
+      : null;
+    // Match the real detonation event tick so smoke fade/expire or HE despawn ticks never masquerade as detonate_tick.
+    let matchedDet = null;
+    let matchedDetScore = Infinity;
+    for (const det of detonateRowsForRecovery) {
+      const dRn = det.round_num != null ? det.round_num : roundForRow(det);
+      if (dRn != null && grp.rn != null && dRn !== grp.rn) continue;
+      if (normalizeUtilityType(det.type) !== grpNormType) continue;
+      const dTick = Math.max(0, Math.round(num(det.tick)));
+      if (dTick < grpThrowTick - Math.round(tickRate * 0.5) || dTick > trajEndTick + Math.round(tickRate * 1.5)) continue;
+      const dEntStr = det.entity_id != null && String(det.entity_id).trim() !== '' && String(det.entity_id).trim() !== '0'
+        ? String(det.entity_id).trim()
+        : null;
+      const dSid = sidStr(det.thrower_steamid);
+      if (grpEntStr && dEntStr && grpEntStr === dEntStr) {
+        const dtScore = Math.abs(dTick - grpThrowTick);
+        if (dtScore < matchedDetScore) {
+          matchedDet = det;
+          matchedDetScore = dtScore;
+        }
+        continue;
+      }
+      if (matchedDet && grpEntStr && matchedDet.entity_id != null && String(matchedDet.entity_id).trim() === grpEntStr) continue;
+      if (grp.sid && dSid && grp.sid === dSid) {
+        const dt = dTick - grpThrowTick;
+        if (dt >= 0 && dt <= Math.round(tickRate * 6.5) && dt < matchedDetScore) {
+          matchedDet = det;
+          matchedDetScore = dt;
+        }
+      }
+    }
+    const realDetonateTick = matchedDet
+      ? Math.max(grpThrowTick, Math.round(num(matchedDet.tick)))
+      : (grpNormType === 'smokegrenade' && (trajEndTick - grpThrowTick) > Math.round(tickRate * 8)
+        ? grpThrowTick + Math.round(tickRate * 2.0)
+        : (grpNormType === 'hegrenade' && (trajEndTick - grpThrowTick) > Math.round(tickRate * 4.5)
+          ? grpThrowTick + Math.round(tickRate * 1.7)
+          : trajEndTick));
     const list = utilityByRound.get(grp.rn) || [];
     list.push({
       throw_id: `r${grp.rn}:u${list.length + 1}`,
@@ -7781,8 +7830,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       entity_id: grp.entityId ?? null,
       player_id: grp.sid ? `steam:${grp.sid}` : null,
       utility_type: String(grp.type || 'unknown'),
-      throw_tick: Math.max(0, Math.round(num(grp.startTick ?? trajectory.origin[0]))),
-      detonate_tick: Math.max(0, trajectory.origin[0] + trajectory.deltas.reduce((s, d) => s + Math.max(0, d[0]), 0)),
+      throw_tick: grpThrowTick,
+      detonate_tick: realDetonateTick,
       start_position: startPos,
       end_position: endPos,
       ...(startCallout !== null ? { start_area_callout: startCallout } : {}),
@@ -10639,14 +10688,87 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
 
       const smokeEventsInRound = dr.events.filter((e) => e.type === 'smoke' && e.position && e.tick != null);
       const flashAssistKillsInRound = dr.events.filter((e) => e.type === 'kill' && e.data?.assistedflash && e.data?.assister_steamid && e.tick != null);
+      const damageEventsInRound = dr.events.filter((e) => (e.type === 'damage' || e.type === 'kill') && e.tick != null);
       const smokeLifetimeTicks = Math.round(tickRate * 18);
       const flashAssistWindowTicks = Math.round(tickRate * 3.5);
+      const smokeBreakFollowupTicks = Math.round(tickRate * 4.0);
+      const roundMapTactics = loadMapTactics(mapNameRaw);
+      const mapSpecificRules = Array.isArray(roundMapTactics?.map_specific_rules) ? roundMapTactics.map_specific_rules : [];
+      const roundLiveStartTick = dr.boundaries?.live_start_tick ?? dr.boundaries?.start_tick ?? null;
+      const firstPlantEv = dr.events.find((e) => {
+        if (e.tick == null) return false;
+        if (e.type === 'bomb_planted') return true;
+        if (e.type === 'bomb') {
+          const evAct = String(e.data?.event || e.data?.action || '');
+          return /plant/i.test(evAct) && !/begin|abort/i.test(evAct);
+        }
+        return false;
+      });
+      const firstPlantTick = firstPlantEv ? num(firstPlantEv.tick) : null;
+      const pointInBounds = (pt, b) => {
+        if (!pt || !b) return false;
+        const x = pt.x != null ? num(pt.x) : null;
+        const y = pt.y != null ? num(pt.y) : null;
+        if (x == null || y == null) return false;
+        if (b.x_min != null && x < b.x_min) return false;
+        if (b.x_max != null && x > b.x_max) return false;
+        if (b.y_min != null && y < b.y_min) return false;
+        if (b.y_max != null && y > b.y_max) return false;
+        if (b.z_min != null || b.z_max != null) {
+          const z = pt.z != null ? num(pt.z) : null;
+          if (z != null) {
+            if (b.z_min != null && z < b.z_min) return false;
+            if (b.z_max != null && z > b.z_max) return false;
+          }
+        }
+        return true;
+      };
+      const heMetaForCoordRules = rThrows.map((ut) => {
+        if (normalizeUtilityType(ut.utility_type) !== 'hegrenade' || !ut.end_position || ut.detonate_tick == null) return null;
+        const dt = num(ut.detonate_tick);
+        const side = ut.side || (ut.player_id ? roundPlayerSides[ut.player_id] : null) || null;
+        const worldPt = { x: num(ut.end_position.x), y: num(ut.end_position.y), z: ut.end_position.z != null ? num(ut.end_position.z) : null };
+        const radPt = worldToRadarPixel(mapNameRaw, worldPt.x, worldPt.y);
+        const radarPt = radPt ? { x: radPt.px, y: radPt.py } : null;
+        return { detTick: dt, side, worldPt, radarPt };
+      });
+      const activeFriendlySmokes = [];
       const evalThrows = rThrows.map((ut, idx) => {
         const uNorm = normalizeUtilityType(ut.utility_type);
         const throwId = ut.throw_id ?? `ut_${dr.round_number}_${idx}`;
         const detTick = ut.detonate_tick != null ? num(ut.detonate_tick) : null;
+        const throwerSide = ut.side || (ut.player_id ? roundPlayerSides[ut.player_id] : null) || null;
         let flashAssists = 0;
         let smokeBreak = null;
+        let smokeBreakFollowup = null;
+        let nukeDoorBreak = false;
+        let coordinatedHeExec = false;
+        let postPlantSmoke = false;
+        let redundantSmoke = false;
+
+        if (uNorm === 'smokegrenade' && ut.end_position && detTick != null) {
+          if (throwerSide === 'T' && firstPlantTick != null && detTick >= firstPlantTick) {
+            postPlantSmoke = true;
+          }
+          for (const prevSm of activeFriendlySmokes) {
+            if (throwerSide && prevSm.side && prevSm.side !== throwerSide) continue;
+            if (detTick < prevSm.tick || detTick > prevSm.endTick) continue;
+            const dxy = Math.hypot(num(ut.end_position.x) - prevSm.x, num(ut.end_position.y) - prevSm.y);
+            const dzOk = prevSm.z == null || ut.end_position.z == null ? true : Math.abs(num(ut.end_position.z) - prevSm.z) <= 130;
+            if (dzOk && dxy <= 210) {
+              redundantSmoke = true;
+              break;
+            }
+          }
+          activeFriendlySmokes.push({
+            side: throwerSide,
+            tick: detTick,
+            endTick: detTick + smokeLifetimeTicks,
+            x: num(ut.end_position.x),
+            y: num(ut.end_position.y),
+            z: ut.end_position.z != null ? num(ut.end_position.z) : null,
+          });
+        }
         if (uNorm === 'flashbang' && ut.player_id && detTick != null && flashAssistKillsInRound.length) {
           const throwerSid = ut.player_id.replace(/^steam:/, '');
           for (const kEv of flashAssistKillsInRound) {
@@ -10656,19 +10778,70 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             }
           }
         }
-        if (uNorm === 'hegrenade' && ut.end_position && detTick != null && smokeEventsInRound.length) {
-          smokeBreak = false;
-          for (const sEv of smokeEventsInRound) {
-            if (detTick < sEv.tick || detTick > sEv.tick + smokeLifetimeTicks) continue;
-            const dx = num(ut.end_position.x) - num(sEv.position.x);
-            const dy = num(ut.end_position.y) - num(sEv.position.y);
-            const zA = ut.end_position.z;
-            const zB = sEv.position.z;
-            const dzOk = (zA == null || zB == null) ? true : Math.abs(num(zA) - num(zB)) <= 130;
-            if (dzOk && Math.hypot(dx, dy) <= 220) {
-              smokeBreak = true;
-              break;
+        if (uNorm === 'hegrenade' && ut.end_position && detTick != null) {
+          const ex = num(ut.end_position.x);
+          const ey = num(ut.end_position.y);
+          const ez = ut.end_position.z != null ? num(ut.end_position.z) : null;
+          const heDmg = Number(ut.damage_dealt ?? 0);
+          const heSide = throwerSide;
+          const heMeta = heMetaForCoordRules[idx];
+          for (const rule of mapSpecificRules) {
+            if (!rule || (rule.side && rule.side !== 'ANY' && heSide !== rule.side)) continue;
+            if (rule.rule_type === 'door_break_he' && heDmg <= 0) {
+              const matchedWorld = rule.world_bounds && heMeta && pointInBounds(heMeta.worldPt, rule.world_bounds);
+              const matchedRadar = rule.radar_bounds && heMeta?.radarPt && pointInBounds(heMeta.radarPt, rule.radar_bounds);
+              if (matchedWorld || matchedRadar) {
+                nukeDoorBreak = true;
+              }
+            } else if (rule.rule_type === 'coordinated_he_exec' && heMeta) {
+              const elapsedSec = roundLiveStartTick != null && tickRate > 0 ? (detTick - roundLiveStartTick) / tickRate : null;
+              if (rule.max_round_elapsed_sec != null && (elapsedSec == null || elapsedSec > rule.max_round_elapsed_sec)) continue;
+              const inSelfBounds = (rule.world_bounds && pointInBounds(heMeta.worldPt, rule.world_bounds))
+                || (rule.radar_bounds && heMeta.radarPt && pointInBounds(heMeta.radarPt, rule.radar_bounds));
+              if (!inSelfBounds) continue;
+              const winTicks = Math.round((rule.window_sec ?? 4.0) * tickRate);
+              const minCount = rule.min_count ?? 3;
+              let matchedCount = 0;
+              for (const other of heMetaForCoordRules) {
+                if (!other) continue;
+                if (rule.side && rule.side !== 'ANY' && other.side !== rule.side) continue;
+                if (Math.abs(other.detTick - detTick) > winTicks) continue;
+                const otherInBounds = (rule.world_bounds && pointInBounds(other.worldPt, rule.world_bounds))
+                  || (rule.radar_bounds && other.radarPt && pointInBounds(other.radarPt, rule.radar_bounds));
+                if (otherInBounds) matchedCount += 1;
+              }
+              if (matchedCount >= minCount) {
+                coordinatedHeExec = true;
+              }
             }
+          }
+          if (smokeEventsInRound.length) {
+            smokeBreak = false;
+            for (const sEv of smokeEventsInRound) {
+              const sEnd = sEv.end_tick != null ? num(sEv.end_tick) : (sEv.tick + smokeLifetimeTicks);
+              if (detTick < sEv.tick + Math.round(tickRate * 0.4) || detTick > sEnd) continue;
+              const dx = ex - num(sEv.position.x);
+              const dy = ey - num(sEv.position.y);
+              const zA = ez;
+              const zB = sEv.position.z;
+              const dzOk = (zA == null || zB == null) ? true : Math.abs(num(zA) - num(zB)) <= 130;
+              if (dzOk && Math.hypot(dx, dy) <= 170) {
+                smokeBreak = true;
+                smokeBreakFollowup = damageEventsInRound.some((ev) => {
+                  if (ev.tick < detTick || ev.tick > detTick + smokeBreakFollowupTicks) return false;
+                  const evSide = ev.side || (ev.actor_id ? roundPlayerSides[ev.actor_id] : null);
+                  if (heSide && evSide && evSide !== heSide) return false;
+                  const evPos = ev.target_position || ev.position;
+                  if (!evPos || evPos.x == null || evPos.y == null) return false;
+                  return Math.hypot(num(evPos.x) - num(sEv.position.x), num(evPos.y) - num(sEv.position.y)) <= 650;
+                });
+                break;
+              }
+            }
+          }
+          if (nukeDoorBreak && smokeBreak === true && !smokeBreakFollowup) {
+            smokeBreak = false;
+            smokeBreakFollowup = null;
           }
         }
         return {
@@ -10676,6 +10849,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           throw_id: throwId,
           ...(flashAssists > 0 ? { flash_assists: flashAssists } : {}),
           ...(smokeBreak !== null ? { smoke_break: smokeBreak } : {}),
+          ...(smokeBreakFollowup !== null ? { smoke_break_followup: smokeBreakFollowup } : {}),
+          ...(nukeDoorBreak ? { nuke_door_break: true } : {}),
+          ...(coordinatedHeExec ? { coordinated_he_exec: true } : {}),
+          ...(postPlantSmoke ? { post_plant: true } : {}),
+          ...(redundantSmoke ? { redundant_smoke: true } : {}),
         };
       });
 
@@ -10717,6 +10895,89 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         }
       }
       roundModelCSummary = finalizeModelCSummary(roundModelCAcc);
+    }
+
+    // Populate positional death support context (tradeable_window, nearest teammate distance) on real kills
+    const roundKillEvents = dr.events.filter((e) => (
+      e.type === 'kill'
+      && e.tick != null
+      && e.data?.elimination_kind !== 'self_elimination'
+      && e.data?.elimination_kind !== 'disconnect'
+      && e.data?.credits_player_kill_stat !== false
+      && String(e.weapon_id || '').toLowerCase() !== 'world'
+      && Array.isArray(e.target_ids)
+      && e.target_ids.length > 0
+      && e.actor_id !== e.target_ids[0]
+    ));
+    if (roundKillEvents.length > 0) {
+      const rawSnapRowsForDeaths = replayRowsByRound.get(dr.round_number);
+      if (Array.isArray(rawSnapRowsForDeaths) && rawSnapRowsForDeaths.length > 0) {
+        const deathPlayerSides = {};
+        for (const [, pInfo] of playerInfo.entries()) {
+          const pid = pInfo?.player_id;
+          if (!pid) continue;
+          const rSide = resolveRoundPlayerSide(pid, null);
+          if (rSide === 'CT' || rSide === 'T') deathPlayerSides[pid] = rSide;
+        }
+        const deathPlayerTicks = rawSnapRowsForDeaths.map((sr) => {
+          if (!sr) return null;
+          const sid = sidStr(sr.steamid ?? (typeof sr.player_id === 'string' ? sr.player_id.replace(/^steam:/, '') : ''));
+          const pid = typeof sr.player_id === 'string' && sr.player_id.trim()
+            ? sr.player_id.trim()
+            : (sid ? `steam:${sid}` : '');
+          if (!pid) return null;
+          const aliveRaw = sr.alive ?? sr.is_alive;
+          const alive = typeof aliveRaw === 'boolean'
+            ? aliveRaw
+            : (aliveRaw === 0 || aliveRaw === 1 ? Boolean(aliveRaw) : true);
+          return {
+            tick: sr.tick,
+            player_id: pid,
+            side: deathPlayerSides[pid] || null,
+            alive,
+            x: sr.x ?? sr.X,
+            y: sr.y ?? sr.Y,
+            z: sr.z ?? sr.Z,
+          };
+        }).filter(Boolean);
+        const smokeLifeTicks = Math.round(tickRate * 18);
+        const activeSmokesForDeaths = dr.events
+          .filter((e) => e.type === 'smoke' && e.position && e.tick != null)
+          .map((se) => ({
+            bloom_tick: se.tick,
+            end_tick: se.end_tick != null ? num(se.end_tick) : (se.tick + smokeLifeTicks),
+            position: se.position,
+          }));
+        const deathInputs = roundKillEvents.map((kEv) => ({
+          event_id: kEv.event_id,
+          tick: kEv.tick,
+          victim_id: kEv.target_ids[0],
+          victim_side: kEv.data?.victim_side || deathPlayerSides[kEv.target_ids[0]] || null,
+          victim_position: kEv.target_position || kEv.position || null,
+          attacker_position: kEv.target_position ? (kEv.position || null) : null,
+          is_traded: kEv.data?.is_trade === true,
+        }));
+        const deathCtxResults = analyzeRoundDeathContexts({
+          mapName: mapNameRaw,
+          deaths: deathInputs,
+          activeSmokes: activeSmokesForDeaths,
+          playerTicks: deathPlayerTicks,
+          playerSides: deathPlayerSides,
+          tickRate,
+          options: { space: 'world' },
+        });
+        const deathCtxById = new Map(deathCtxResults.map((r) => [String(r.death_id), r]));
+        for (const kEv of roundKillEvents) {
+          const ctx = deathCtxById.get(String(kEv.event_id));
+          if (!ctx || !kEv.data) continue;
+          if (typeof ctx.tradeable_window === 'boolean') kEv.data.tradeable_window = ctx.tradeable_window;
+          if (ctx.teammate_nearest_m != null) kEv.data.teammate_nearest_m = ctx.teammate_nearest_m;
+          if (typeof ctx.crossfire_support === 'boolean') kEv.data.crossfire_support = ctx.crossfire_support;
+          if (typeof ctx.smoke_blocked_support === 'boolean') kEv.data.smoke_blocked_support = ctx.smoke_blocked_support;
+          if (typeof ctx.wall_blocked_support === 'boolean') kEv.data.wall_blocked_support = ctx.wall_blocked_support;
+          if (ctx.alive_teammates_count != null) kEv.data.alive_teammates_count = ctx.alive_teammates_count;
+        }
+      }
     }
 
     dr.utility_summary = {

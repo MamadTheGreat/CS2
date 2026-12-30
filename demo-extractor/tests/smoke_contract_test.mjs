@@ -8079,13 +8079,16 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
   }
   const recordsValid41 = res41.mistakes.every((m) => {
     const schemaErrs = validateAgainstSchema(overviewSchema, overviewSchema.$defs.mistakeRecord, m);
+    const isMatchLevel = m.code === 'WASTED_UTILITY_CLUSTER';
+    const scopeOk = isMatchLevel
+      ? (m.round_number === null && m.area_callout === null)
+      : (m.round_number >= 1 && Boolean(m.area_callout));
     return (
       schemaErrs.length === 0 &&
       Array.isArray(m.event_ids) &&
       m.event_ids.length > 0 &&
       m.event_ids.every((id) => validEventIds41.has(id)) &&
-      m.round_number >= 1 &&
-      Boolean(m.area_callout)
+      scopeOk
     );
   });
   const sumErrs41 = validateAgainstSchema(overviewSchema, overviewSchema.$defs.mistakesSummary, res41.summary);

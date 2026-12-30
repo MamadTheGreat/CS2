@@ -23,6 +23,7 @@ import {
   computeSameDeckDistance,
   findNearestChokePoint,
   findNearestSameDeckTeammate,
+  isSegmentBlockedByWall,
   isSegmentObscuredBySmoke,
   isSmokeBlockingSightline,
   loadMapTactics,
@@ -257,6 +258,24 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
   }
 
   const first = postSamples[0];
+  // If a solid calibrated wall sits between grenade center and the enemy at detonation,
+  // exclude this sample unless the enemy clearly approaches into unoccluded sight later.
+  const wallBlockedAtStart = isSegmentBlockedByWall(mapName, centerPt, { x: first.x, y: first.y, level: centerPt.level }, {
+    level: centerPt.level,
+    kind: 'utility',
+    space: 'auto',
+  });
+  if (wallBlockedAtStart) {
+    const anyUnblockedNear = postSamples.some((s) => (
+      s.dist_m <= effectRadiusM * 2.0 &&
+      !isSegmentBlockedByWall(mapName, centerPt, { x: s.x, y: s.y, level: centerPt.level }, {
+        level: centerPt.level,
+        kind: 'utility',
+        space: 'auto',
+      })
+    ));
+    if (!anyUnblockedNear) return null;
+  }
   const last = postSamples[postSamples.length - 1];
   const minPostDistM = Math.min(...postSamples.map((m) => m.dist_m));
   const maxPostDistM = Math.max(...postSamples.map((m) => m.dist_m));
@@ -772,6 +791,7 @@ export function analyzeDeathSupportContext({
   let sameDeckCount = 0;
   let tradeableCount = 0;
   let smokeBlockedSupport = false;
+  let wallBlockedSupport = false;
   const crossfireMateIds = [];
 
   for (const mate of mateCandidates) {
@@ -801,6 +821,11 @@ export function analyzeDeathSupportContext({
     const hasAngleOrStack = (sepAngle !== null && sepAngle >= crossfireMinAngleDeg) || dVictim.distance_m <= 7.0;
     if (!hasAngleOrStack) continue;
 
+    const wallBlocked = isSegmentBlockedByWall(normMap, matePt, attackerPt, {
+      level: victimPt.level,
+      kind: 'sight',
+      space: 'auto',
+    });
     const smokeBlocked = smokes.some((sm) => {
       const smCenter = sm?.center || sm?.position || sm;
       return isSegmentObscuredBySmoke(normMap, matePt, attackerPt, smCenter, {
@@ -809,7 +834,9 @@ export function analyzeDeathSupportContext({
       });
     });
 
-    if (smokeBlocked) {
+    if (wallBlocked) {
+      wallBlockedSupport = true;
+    } else if (smokeBlocked) {
       smokeBlockedSupport = true;
     } else {
       crossfireMateIds.push(String(mate.player_id ?? mate.steamid ?? mate.id ?? crossfireMateIds.length));
@@ -843,6 +870,7 @@ export function analyzeDeathSupportContext({
     crossfire_support: crossfireSupport,
     crossfire_teammate_ids: crossfireMateIds,
     smoke_blocked_support: smokeBlockedSupport,
+    wall_blocked_support: wallBlockedSupport,
     is_clutch_forced_solo: false,
     support_classification: classification,
   };
