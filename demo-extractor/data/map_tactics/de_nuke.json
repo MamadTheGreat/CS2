@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": true,
   "radar_meta": { "pos_x": -3453, "pos_y": 2887, "scale": 7, "z_threshold": -495 },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Multi-level map (z_threshold = -495). Stacked upper (A Site) and lower (B Site) geometry is explicitly labeled 'upper' or 'lower' using MAP_CALLOUT_ZONES.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Multi-level map (z_threshold = -495). Stacked upper (A Site) and lower (B Site) geometry is explicitly labeled 'upper' or 'lower' with deck-scoped occlusion_walls and height_band.",
   "choke_points": [
     {
       "id": "nuke_upper_hut",
@@ -287,7 +287,8 @@
       "from": { "x": 455, "y": 598 },
       "to": { "x": 690, "y": 598 },
       "blocks_utility": true,
-      "blocks_sight": true
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
     },
     {
       "id": "nuke_wall_lobby_a_site",
@@ -296,7 +297,8 @@
       "from": { "x": 546, "y": 540 },
       "to": { "x": 546, "y": 576 },
       "blocks_utility": true,
-      "blocks_sight": true
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
     },
     {
       "id": "nuke_wall_a_site_ramp",
@@ -305,12 +307,154 @@
       "from": { "x": 560, "y": 468 },
       "to": { "x": 660, "y": 468 },
       "blocks_utility": true,
-      "blocks_sight": true
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -220 }
+    },
+    {
+      "id": "nuke_wall_garage_east_exterior",
+      "name": "Garage / Secret East Exterior Wall",
+      "level": "upper",
+      "from": { "x": 692, "y": 605 },
+      "to": { "x": 692, "y": 660 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
+    },
+    {
+      "id": "nuke_wall_mini_outside_facade",
+      "name": "Mini / Main South Facade vs Yard",
+      "level": "upper",
+      "from": { "x": 572, "y": 626 },
+      "to": { "x": 632, "y": 626 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
+    },
+    {
+      "id": "nuke_wall_hell_heaven_deck",
+      "name": "Heaven / Hell East Wall vs CT Spawn Corridor",
+      "level": "upper",
+      "from": { "x": 706, "y": 528 },
+      "to": { "x": 706, "y": 572 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -200 }
+    },
+    {
+      "id": "nuke_wall_trophy_radio_partition",
+      "name": "Trophy / Radio West Interior Partition",
+      "level": "upper",
+      "from": { "x": 442, "y": 456 },
+      "to": { "x": 498, "y": 456 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -280 }
+    },
+    {
+      "id": "nuke_wall_hut_lobby_north",
+      "name": "Hut North Wall vs Trophy",
+      "level": "upper",
+      "from": { "x": 512, "y": 500 },
+      "to": { "x": 552, "y": 500 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -280 }
+    },
+    {
+      "id": "nuke_wall_b_control_north",
+      "name": "Lower B Site vs Control Room North Solid Wall",
+      "level": "lower",
+      "from": { "x": 536, "y": 480 },
+      "to": { "x": 536, "y": 530 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_b_control_south",
+      "name": "Lower B Site vs Control Room South Solid Wall",
+      "level": "lower",
+      "from": { "x": 536, "y": 565 },
+      "to": { "x": 536, "y": 606 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_control_decon_divider",
+      "name": "Control Room / Decon / Dark Partition",
+      "level": "lower",
+      "from": { "x": 478, "y": 582 },
+      "to": { "x": 524, "y": 582 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_decon_b_south",
+      "name": "Decon / Vents vs B Site South Concrete Wall",
+      "level": "lower",
+      "from": { "x": 524, "y": 616 },
+      "to": { "x": 586, "y": 616 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_b_dark_east_wall",
+      "name": "B Site East Wall vs Dark / Secret Hall",
+      "level": "lower",
+      "from": { "x": 624, "y": 500 },
+      "to": { "x": 624, "y": 562 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_ramp_lower_west",
+      "name": "Ramp Lower West Concrete Divider",
+      "level": "lower",
+      "from": { "x": 558, "y": 458 },
+      "to": { "x": 592, "y": 458 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_ramp_lower_east",
+      "name": "Ramp Lower / B Site East Concrete Divider",
+      "level": "lower",
+      "from": { "x": 630, "y": 456 },
+      "to": { "x": 672, "y": 456 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_secret_west_corridor",
+      "name": "Secret Hallway West Solid Wall vs Lower Tunnels",
+      "level": "lower",
+      "from": { "x": 640, "y": 618 },
+      "to": { "x": 640, "y": 676 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
+    },
+    {
+      "id": "nuke_wall_vents_south_tunnel",
+      "name": "Vents / South Tunnel Concrete Wall",
+      "level": "lower",
+      "from": { "x": 506, "y": 660 },
+      "to": { "x": 624, "y": 660 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -920, "z_max": -496 }
     }
   ],
   "map_specific_rules": [
     {
       "id": "nuke_squeaky_door_break",
+      "map_key": "de_nuke",
       "rule_type": "door_break_he",
       "side": "T",
       "label_tag": "nuke_door_break",

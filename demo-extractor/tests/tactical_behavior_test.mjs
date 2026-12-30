@@ -24,6 +24,7 @@ import {
   analyzeRoundUtilityWindows,
   analyzeUtilityBehaviorWindow,
   normalizeUtilityFamily,
+  occlusionWallsBlockSegment,
 } from '../tactical_behavior.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -288,6 +289,7 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   assert.equal(rCross.smoke_blocked_support, false);
   assert.equal(rCross.support_classification, 'crossfire_supported');
   assert.deepEqual(rCross.crossfire_teammate_ids, ['ct2']);
+  assert.deepEqual(rCross.nearby_teammate_ids, ['ct2']);
   assert.ok(rCross.teammate_nearest_m > 6.5 && rCross.teammate_nearest_m < 7.5);
   pass('3.2.2: Clear-line crossfire teammate detected accurately', `nearest=${rCross.teammate_nearest_m}m`);
 
@@ -312,11 +314,24 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   assert.equal(rIso.crossfire_support, false);
   assert.equal(rIso.is_clutch_forced_solo, false);
   assert.equal(rIso.support_classification, 'isolated_untradeable');
+  assert.deepEqual(rIso.nearby_teammate_ids, []);
+
+  // Max 4 nearby teammates sorted by distance ascending within 25m
+  const fiveCloseMates = [
+    { steamid: 'ct_far', side: 'CT', alive: true, x: -700, y: 0, z: 0 },   // ~17.8m
+    { steamid: 'ct_m1', side: 'CT', alive: true, x: -100, y: 0, z: 0 },    // ~2.5m
+    { steamid: 'ct_m3', side: 'CT', alive: true, x: -350, y: 0, z: 0 },    // ~8.9m
+    { steamid: 'ct_m2', side: 'CT', alive: true, x: -200, y: 0, z: 0 },    // ~5.1m
+    { steamid: 'ct_m4', side: 'CT', alive: true, x: -500, y: 0, z: 0 },    // ~12.7m
+  ];
+  const rFive = analyzeDeathSupportContext({ mapName: 'de_mirage', deathEvent: deathBase, teammates: fiveCloseMates });
+  assert.deepEqual(rFive.nearby_teammate_ids, ['ct_m1', 'ct_m2', 'ct_m3', 'ct_m4']);
 
   const rClutch = analyzeDeathSupportContext({ mapName: 'de_mirage', deathEvent: deathBase, teammates: [] });
   assert.equal(rClutch.is_clutch_forced_solo, true);
   assert.equal(rClutch.alive_teammates_count, 0);
   assert.equal(rClutch.support_classification, 'clutch_solo');
+  assert.deepEqual(rClutch.nearby_teammate_ids, []);
 
   const rTraded = analyzeDeathSupportContext({ mapName: 'de_mirage', deathEvent: { ...deathBase, is_traded: true }, teammates: [farMate] });
   assert.equal(rTraded.support_classification, 'traded');
@@ -336,6 +351,7 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   assert.equal(rNukeDeath.teammate_nearest_m, null);
   assert.equal(rNukeDeath.tradeable_window, false);
   assert.equal(rNukeDeath.support_classification, 'isolated_untradeable');
+  assert.deepEqual(rNukeDeath.nearby_teammate_ids, []);
   pass('3.2.2: Multi-level Nuke excludes lower-deck teammate from tradeable support');
 
   // 13. Strict null-safety (missing attacker_position / missing snapshots)
@@ -489,6 +505,174 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   assert.equal(rRotNoSnap.has_positional_evidence, false);
   assert.equal(rRotNoSnap.insufficient_reason, 'no_snapshots');
   pass('3.2.3: Null-safe guards for missing trigger tick and snapshots');
+
+  // -------------------------------------------------------------------------
+  // v7.0 Action 2.1.1 — Triple Verification Gates against False tactical_denial
+  // -------------------------------------------------------------------------
+
+  // 20. Gate 1: occlusionWallsBlockSegment & wall-blocked enemy exclusion (Anubis + Nuke upper/lower)
+  const anubisMidPt = { x: -2796 + 610 * 5.22, y: 3328 - 520 * 5.22, z: 0 };
+  const anubisAMainBehindWallPt = { x: -2796 + 685 * 5.22, y: 3328 - 520 * 5.22, z: 0 };
+  assert.equal(
+    occlusionWallsBlockSegment('de_anubis', anubisMidPt, anubisAMainBehindWallPt, { space: 'world' }),
+    true,
+    'Anubis East Mid vs A Main solid divider must block segment'
+  );
+  assert.equal(
+    occlusionWallsBlockSegment('de_nuke', { x: 467, y: -648, z: -768 }, { x: 82, y: -648, z: -768 }, { space: 'world' }),
+    true,
+    'Nuke lower B vs Control Room solid divider must block segment'
+  );
+  assert.equal(
+    occlusionWallsBlockSegment('de_nuke', { x: 467, y: -648, z: -400 }, { x: 467, y: -648, z: -768 }, { space: 'world' }),
+    true,
+    'Nuke upper vs lower vertical separation must be treated as blocked'
+  );
+
+  const anubisMidSmoke = {
+    throw_id: 'ut_anubis_wall_smoke',
+    player_id: 'steam:ct1',
+    utility_type: 'smokegrenade',
+    side: 'CT',
+    detonate_tick: 1000,
+    end_position: anubisMidPt,
+  };
+  const walledEnemySnaps = makeSnapshots([
+    [-1.0, [{ steamid: 't1', side: 'T', x: anubisAMainBehindWallPt.x, y: anubisAMainBehindWallPt.y, z: 0 }]],
+    [0.0,  [{ steamid: 't1', side: 'T', x: anubisAMainBehindWallPt.x, y: anubisAMainBehindWallPt.y, z: 0 }]],
+    [2.0,  [{ steamid: 't1', side: 'T', x: anubisAMainBehindWallPt.x + 20, y: anubisAMainBehindWallPt.y, z: 0 }]],
+    [4.5,  [{ steamid: 't1', side: 'T', x: anubisAMainBehindWallPt.x + 180, y: anubisAMainBehindWallPt.y, z: 0 }]],
+  ]);
+  const rWallBlocked = analyzeUtilityBehaviorWindow({
+    mapName: 'de_anubis',
+    utilityThrow: anubisMidSmoke,
+    snapshots: walledEnemySnaps,
+    tickRate: TICK_RATE,
+  });
+  assert.equal(rWallBlocked.has_positional_evidence, true);
+  assert.equal(rWallBlocked.enemy_nearby_count, 0, 'Enemy across solid Anubis divider wall must be excluded');
+  assert.equal(rWallBlocked.enemy_halted, false);
+  assert.equal(rWallBlocked.enemy_retreated, false);
+  pass('2.1.1 Gate 1: Occlusion wall & Nuke upper/lower guard block false halted/retreated');
+
+  // 21. Gate 2a: Pre-detonation stationary defender/camper excluded from enemy_halted
+  const camperSnaps = makeSnapshots([
+    [-3.2, [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1320, z: 120 }]],
+    [-2.0, [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1325, z: 120 }]],
+    [-0.5, [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1322, z: 120 }]],
+    [0.0,  [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1324, z: 120 }]],
+    [2.0,  [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1326, z: 120 }]],
+    [4.5,  [{ steamid: 'ct_hold', side: 'CT', x: 671, y: 1325, z: 120 }]],
+  ]);
+  const tMoloBanana = {
+    throw_id: 'ut_t_molo_camper',
+    player_id: 'steam:t1',
+    utility_type: 'molotov',
+    side: 'T',
+    detonate_tick: 1000,
+    end_position: { x: 671, y: 1600, z: 120 },
+  };
+  const rCamper = analyzeUtilityBehaviorWindow({
+    mapName: 'de_inferno',
+    utilityThrow: tMoloBanana,
+    snapshots: camperSnaps,
+    tickRate: TICK_RATE,
+  });
+  assert.equal(rCamper.has_positional_evidence, true);
+  assert.equal(rCamper.enemy_nearby_count, 1);
+  assert.equal(rCamper.per_enemy[0]?.was_pre_camping, true, 'Defender stationary for 3.2s pre-detonation must be flagged was_pre_camping');
+  assert.equal(rCamper.enemy_halted, false, 'Stationary pre-detonation camper must NOT count as enemy_halted');
+  assert.equal(rCamper.push_delayed_sec, null);
+  pass('2.1.1 Gate 2a: Pre-detonation stationary camper excluded from enemy_halted');
+
+  // 22. Gate 2b: Enemy already rotating away toward opposite bombsite excluded from enemy_retreated
+  const preRotatingAwaySnaps = makeSnapshots([
+    [-3.0, [{ steamid: 't1', side: 'T', x: 260, y: -1647, z: 0 }]],
+    [-1.5, [{ steamid: 't1', side: 'T', x: 420, y: -1647, z: 0 }]],
+    [0.0,  [{ steamid: 't1', side: 'T', x: 540, y: -1647, z: 0 }]],
+    [2.5,  [{ steamid: 't1', side: 'T', x: 660, y: -1647, z: 0 }]],
+    [5.0,  [{ steamid: 't1', side: 'T', x: 760, y: -1647, z: 0 }]],
+  ]);
+  const rPreRotate = analyzeUtilityBehaviorWindow({
+    mapName: 'de_mirage',
+    utilityThrow: smokeRamp,
+    snapshots: preRotatingAwaySnaps,
+    tickRate: TICK_RATE,
+  });
+  assert.equal(rPreRotate.has_positional_evidence, true);
+  assert.equal(rPreRotate.enemy_retreated, false, 'Enemy already rotating away before detonation must NOT credit enemy_retreated');
+  assert.equal(rPreRotate.enemy_halted, false);
+  assert.equal(rPreRotate.enemy_rerouted, false);
+  pass('2.1.1 Gate 2b: Pre-detonation rotating-away trajectory excluded from enemy_retreated');
+
+  // 23. Gate 3a: throw_snapshot.is_post_wipe_noise suppresses denial signals & confidence
+  const postWipeFlagThrow = {
+    ...smokeRamp,
+    throw_id: 'ut_post_wipe_flag',
+    throw_snapshot: { is_post_wipe_noise: true },
+  };
+  const rWipeFlag = analyzeUtilityBehaviorWindow({
+    mapName: 'de_mirage',
+    utilityThrow: postWipeFlagThrow,
+    snapshots: retreatSnaps,
+    tickRate: TICK_RATE,
+  });
+  assert.equal(rWipeFlag.is_post_wipe_noise, true);
+  assert.equal(rWipeFlag.suppression_reason, 'post_wipe_noise');
+  assert.equal(rWipeFlag.enemy_halted, false);
+  assert.equal(rWipeFlag.enemy_retreated, false);
+  assert.equal(rWipeFlag.enemy_rerouted, false);
+  assert.equal(rWipeFlag.push_delayed_sec, null);
+  assert.notEqual(rWipeFlag.confidence, 'high');
+  pass('2.1.1 Gate 3a: Explicit throw_snapshot.is_post_wipe_noise suppresses denial verdict');
+
+  // 24. Gate 3b: Track-based thrower-team wipe + site overrun in [0..4s] suppresses denial
+  const wipeOverrunSnaps = makeSnapshots([
+    [-1.0, [
+      { steamid: 'ct1', side: 'CT', alive: true, x: -160, y: -1647, z: 0 },
+      { steamid: 'ct2', side: 'CT', alive: true, x: -200, y: -1620, z: 0 },
+      { steamid: 't1',  side: 'T',  alive: true, x: 240,  y: -1647, z: 0 },
+      { steamid: 't2',  side: 'T',  alive: true, x: 300,  y: -1647, z: 0 },
+    ]],
+    [0.0, [
+      { steamid: 'ct1', side: 'CT', alive: true, x: -160, y: -1647, z: 0 },
+      { steamid: 'ct2', side: 'CT', alive: true, x: -200, y: -1620, z: 0 },
+      { steamid: 't1',  side: 'T',  alive: true, x: 160,  y: -1647, z: 0 },
+      { steamid: 't2',  side: 'T',  alive: true, x: 240,  y: -1647, z: 0 }, // t2 waits behind initially
+    ]],
+    [1.2, [
+      { steamid: 'ct1', side: 'CT', alive: false, x: -160, y: -1647, z: 0 },
+      { steamid: 'ct2', side: 'CT', alive: true,  x: -200, y: -1620, z: 0 },
+      { steamid: 't1',  side: 'T',  alive: true,  x: -20,  y: -1647, z: 0 }, // pushes through smoke
+      { steamid: 't2',  side: 'T',  alive: true,  x: 245,  y: -1647, z: 0 },
+    ]],
+    [2.5, [
+      { steamid: 'ct1', side: 'CT', alive: false, x: -160, y: -1647, z: 0 },
+      { steamid: 'ct2', side: 'CT', alive: false, x: -200, y: -1620, z: 0 },
+      { steamid: 't1',  side: 'T',  alive: true,  x: -260, y: -1647, z: 0 },
+      { steamid: 't2',  side: 'T',  alive: true,  x: 250,  y: -1647, z: 0 },
+    ]],
+    [4.0, [
+      { steamid: 'ct1', side: 'CT', alive: false, x: -160, y: -1647, z: 0 },
+      { steamid: 'ct2', side: 'CT', alive: false, x: -200, y: -1620, z: 0 },
+      { steamid: 't1',  side: 'T',  alive: true,  x: -360, y: -1647, z: 0 },
+      { steamid: 't2',  side: 'T',  alive: true,  x: 255,  y: -1647, z: 0 },
+    ]],
+  ]);
+  const rWipeTrack = analyzeUtilityBehaviorWindow({
+    mapName: 'de_mirage',
+    utilityThrow: smokeRamp,
+    snapshots: wipeOverrunSnaps,
+    tickRate: TICK_RATE,
+  });
+  assert.equal(rWipeTrack.is_post_wipe_noise, true);
+  assert.equal(rWipeTrack.suppression_reason, 'post_wipe_noise');
+  assert.equal(rWipeTrack.pushed_through_smoke, true);
+  assert.equal(rWipeTrack.enemy_halted, false);
+  assert.equal(rWipeTrack.enemy_retreated, false);
+  assert.equal(rWipeTrack.push_delayed_sec, null);
+  assert.equal(rWipeTrack.confidence, 'low');
+  pass('2.1.1 Gate 3b: Track-based team wipe + push-through overrun suppresses denial signals');
 
   if (!quiet) {
     console.log('===========================================================');

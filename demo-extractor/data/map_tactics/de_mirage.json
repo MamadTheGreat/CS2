@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -3230, "pos_y": 1713, "scale": 5, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and calibrated occlusion_walls aligned to de_mirage radar.",
   "choke_points": [
     {
       "id": "mirage_a_ramp",
@@ -330,6 +330,89 @@
       ],
       "choke_ids": ["mirage_connector", "mirage_catwalk"],
       "avg_travel_sec": 8.6
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "mirage_wall_b_apts_catwalk",
+      "name": "B Apartments East vs Catwalk Solid Wall",
+      "level": "shared",
+      "from": { "x": 425, "y": 290 },
+      "to": { "x": 510, "y": 290 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_mid_b_cat_block",
+      "name": "Catwalk / Short vs Window Solid Block",
+      "level": "shared",
+      "from": { "x": 520, "y": 345 },
+      "to": { "x": 565, "y": 345 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_connector_a_ramp",
+      "name": "Connector vs A Ramp Solid Block",
+      "level": "shared",
+      "from": { "x": 495, "y": 580 },
+      "to": { "x": 560, "y": 580 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_a_ramp_mid",
+      "name": "A Ramp vs Top Mid Solid Building",
+      "level": "shared",
+      "from": { "x": 620, "y": 555 },
+      "to": { "x": 700, "y": 555 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_market_mid_west",
+      "name": "Market vs Underpass / Mid Solid Wall",
+      "level": "shared",
+      "from": { "x": 340, "y": 460 },
+      "to": { "x": 340, "y": 530 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_ct_market_south",
+      "name": "CT Spawn vs Market Solid Divider",
+      "level": "shared",
+      "from": { "x": 355, "y": 625 },
+      "to": { "x": 405, "y": 625 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_palace_a_ramp",
+      "name": "Palace vs A Ramp South Divider",
+      "level": "shared",
+      "from": { "x": 670, "y": 705 },
+      "to": { "x": 730, "y": 705 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_b_site_back_wall",
+      "name": "B Site West Solid Wall",
+      "level": "shared",
+      "from": { "x": 175, "y": 260 },
+      "to": { "x": 175, "y": 325 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "mirage_wall_top_mid_palace",
+      "name": "Top Mid East vs A Main / Palace Building",
+      "level": "shared",
+      "from": { "x": 775, "y": 440 },
+      "to": { "x": 775, "y": 520 },
+      "blocks_utility": true,
+      "blocks_sight": true
     }
   ]
 }

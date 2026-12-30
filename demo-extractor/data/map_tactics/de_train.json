@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": true,
   "radar_meta": { "pos_x": -2308, "pos_y": 2078, "scale": 4.082, "z_threshold": -50 },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Multi-level map (z_threshold = -50). Stacked B Upper and B Lower geometry is explicitly labeled 'upper' or 'lower' using MAP_CALLOUT_ZONES.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Multi-level map (z_threshold = -50). Stacked B Upper/Lower and Brown Halls Upper/Lower geometry is explicitly labeled with deck-scoped occlusion_walls and height_band.",
   "choke_points": [
     {
       "id": "train_a_main",
@@ -278,6 +278,108 @@
       ],
       "choke_ids": ["train_b_lower"],
       "avg_travel_sec": 6.8
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "train_wall_a_main_t_main",
+      "name": "A Main vs T Main North Divider",
+      "level": "upper",
+      "from": { "x": 325, "y": 395 },
+      "to": { "x": 390, "y": 395 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_a_site_popdog",
+      "name": "A Site vs Popdog Solid Building",
+      "level": "upper",
+      "from": { "x": 455, "y": 575 },
+      "to": { "x": 560, "y": 575 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_ivy_electric_east",
+      "name": "Ivy vs Electric Solid Block",
+      "level": "upper",
+      "from": { "x": 770, "y": 460 },
+      "to": { "x": 855, "y": 460 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_connector_a_south",
+      "name": "Connector vs A Site South Wall",
+      "level": "upper",
+      "from": { "x": 620, "y": 590 },
+      "to": { "x": 685, "y": 590 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_b_upper_brown_west",
+      "name": "B Upper vs Brown Halls Upper Divider",
+      "level": "upper",
+      "from": { "x": 310, "y": 745 },
+      "to": { "x": 310, "y": 825 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_t_alley_a_north",
+      "name": "T Alley vs A Site North Concrete Wall",
+      "level": "upper",
+      "from": { "x": 495, "y": 250 },
+      "to": { "x": 655, "y": 250 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -50, "z_max": 260 }
+    },
+    {
+      "id": "train_wall_b_lower_brown_west",
+      "name": "B Lower vs Brown Halls Lower Divider",
+      "level": "lower",
+      "from": { "x": 310, "y": 745 },
+      "to": { "x": 310, "y": 825 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -320, "z_max": -51 }
+    },
+    {
+      "id": "train_wall_b_lower_popdog_north",
+      "name": "B Lower vs Popdog Lower Concrete Wall",
+      "level": "lower",
+      "from": { "x": 370, "y": 740 },
+      "to": { "x": 445, "y": 740 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -320, "z_max": -51 }
+    },
+    {
+      "id": "train_wall_b_lower_south_ramp",
+      "name": "B Lower vs B Ramp South Concrete Wall",
+      "level": "lower",
+      "from": { "x": 340, "y": 915 },
+      "to": { "x": 445, "y": 915 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -320, "z_max": -51 }
+    },
+    {
+      "id": "train_wall_b_site_lower_back",
+      "name": "B Site Lower Back Concrete Wall",
+      "level": "lower",
+      "from": { "x": 720, "y": 875 },
+      "to": { "x": 820, "y": 875 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -320, "z_max": -51 }
     }
   ]
 }

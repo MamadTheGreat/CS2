@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -2476, "pos_y": 3239, "scale": 4.4, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and calibrated occlusion_walls aligned to de_dust2 radar.",
   "choke_points": [
     {
       "id": "dust2_long_doors",
@@ -268,6 +268,80 @@
       ],
       "choke_ids": ["dust2_mid_doors", "dust2_b_doors"],
       "avg_travel_sec": 9.1
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "dust2_wall_b_tunnels_mid",
+      "name": "B Tunnels vs Mid Solid Wall",
+      "level": "shared",
+      "from": { "x": 345, "y": 315 },
+      "to": { "x": 390, "y": 315 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_mid_short_cat",
+      "name": "Mid vs Catwalk / Short Solid Block",
+      "level": "shared",
+      "from": { "x": 530, "y": 330 },
+      "to": { "x": 575, "y": 330 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_cat_long_house",
+      "name": "Short A vs Long A Solid Void",
+      "level": "shared",
+      "from": { "x": 700, "y": 315 },
+      "to": { "x": 765, "y": 315 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_long_doors_mid",
+      "name": "Long Doors vs Mid Solid Building",
+      "level": "shared",
+      "from": { "x": 580, "y": 480 },
+      "to": { "x": 580, "y": 565 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_b_site_ct_mid",
+      "name": "B Site vs Mid Doors North Solid Wall",
+      "level": "shared",
+      "from": { "x": 372, "y": 148 },
+      "to": { "x": 372, "y": 195 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_a_site_ct_ramp",
+      "name": "A Site vs CT Spawn North Corner Wall",
+      "level": "shared",
+      "from": { "x": 708, "y": 130 },
+      "to": { "x": 708, "y": 175 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_tunnels_south_mid",
+      "name": "Lower Tunnels vs Mid South Building",
+      "level": "shared",
+      "from": { "x": 280, "y": 535 },
+      "to": { "x": 385, "y": 535 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "dust2_wall_long_pit_east",
+      "name": "Outside Long vs A Long South Building",
+      "level": "shared",
+      "from": { "x": 710, "y": 620 },
+      "to": { "x": 710, "y": 675 },
+      "blocks_utility": true,
+      "blocks_sight": true
     }
   ]
 }

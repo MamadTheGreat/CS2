@@ -2075,7 +2075,7 @@ console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels &
     expectedMaps.every((m) => SUPPORTED_CALLOUT_MAPS.includes(m) && isMapSupportedForCallouts(m)) &&
     sampleMismatches.length === 0 &&
     allZonesInRadar,
-    'All 9 CS2 maps registered, famous callouts accurate & all 148 zone centers inside official 1024x1024 radar bounds',
+    'All 9 CS2 maps registered, famous callouts accurate & all 171 zone centers inside official 1024x1024 radar bounds',
     `mismatches=${JSON.stringify(sampleMismatches)}, allZonesInRadar=${allZonesInRadar}`,
     `9 maps, ${samples.length} landmark checks exact`
   );
@@ -2088,16 +2088,25 @@ console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels &
   const vertUpper = resolveAreaCallout('de_vertigo', -1300, -100, 11850);
   const vertLower = resolveAreaCallout('de_vertigo', -1300, -100, 11500);
   const vertNoZ = resolveAreaCallout('de_vertigo', -1300, -100, null);
+  const vertBLobbyUp = resolveAreaCallout('de_vertigo', -2200, -1100, 11850);
+  const vertBLobbyLow = resolveAreaCallout('de_vertigo', -2200, -1100, 11520);
+  const vertBLobbyNoZ = resolveAreaCallout('de_vertigo', -2200, -1100, null);
   const trainUpper = resolveAreaCallout('de_train', -580, -1400, 40);
   const trainLower = resolveAreaCallout('de_train', -580, -1400, -180);
+  const trainNoZ = resolveAreaCallout('de_train', -580, -1400, null);
+  const trainHallUp = resolveAreaCallout('de_train', -1050, 0, 40);
+  const trainHallLow = resolveAreaCallout('de_train', -1050, 0, -180);
+  const trainHallNoZ = resolveAreaCallout('de_train', -1050, 0, null);
 
   assert(
     nukeUpper === 'A Site' && nukeLower === 'B Site' && nukeNoZ === null && nukeHut === 'Hut' &&
     vertUpper === 'Mid' && vertLower === 'Lower Mid' && vertNoZ === null &&
-    trainUpper === 'B Upper' && trainLower === 'B Lower',
+    vertBLobbyUp === 'B Lobby' && vertBLobbyLow === 'B Main' && vertBLobbyNoZ === null &&
+    trainUpper === 'B Upper' && trainLower === 'B Lower' && trainNoZ === null &&
+    trainHallUp === 'Brown Halls Upper' && trainHallLow === 'Brown Halls Lower' && trainHallNoZ === null,
     'Stacked multi-level z separation on de_nuke, de_vertigo & de_train (returns null when z missing)',
-    `nuke=${nukeUpper}/${nukeLower}/${nukeNoZ}/${nukeHut}, vert=${vertUpper}/${vertLower}/${vertNoZ}, train=${trainUpper}/${trainLower}`,
-    'Nuke A/B/null/Hut, Vertigo Mid/Lower Mid/null, Train B Upper/B Lower'
+    `nuke=${nukeUpper}/${nukeLower}/${nukeNoZ}/${nukeHut}, vert=${vertUpper}/${vertLower}/${vertNoZ}/${vertBLobbyUp}/${vertBLobbyLow}/${vertBLobbyNoZ}, train=${trainUpper}/${trainLower}/${trainNoZ}/${trainHallUp}/${trainHallLow}/${trainHallNoZ}`,
+    'Nuke A/B/null/Hut, Vertigo Mid/Lower/B Lobby/B Main/null, Train B & Brown Halls Upper/Lower/null'
   );
 
   // 12C: Aliases/workshop normalization, resolveCalloutFromEvent ({x,y,z}/{pos_x}/{x_q}), and out-of-bounds/invalid null guards
@@ -2164,6 +2173,40 @@ console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels &
     resolveAreaCallout('de_ancient', -1800, -900, 0) === 'Ruins',
     resolveAreaCallout('de_ancient', -1200, -1500, 0) === 'Water',
     resolveAreaCallout('de_ancient', -833, 824, 0) === 'Donut',
+    resolveAreaCallout('de_overpass', -1600, 500, 300) === 'Heaven',
+    resolveAreaCallout('de_overpass', -1600, -100, 120) === 'Graffiti',
+    resolveAreaCallout('de_overpass', -1150, 520, 160) === 'ABC',
+    resolveAreaCallout('de_overpass', -1400, -480, 40) === 'Short',
+    resolveAreaCallout('de_overpass', -3000, -900, 320) === 'Party',
+    resolveAreaCallout('de_overpass', -3900, -1800, 280) === 'Park',
+    resolveAreaCallout('de_overpass', -450, 100, 60) === 'Construction',
+    resolveAreaCallout('de_overpass', -1500, -2000, 120) === 'T Tunnels',
+    resolveAreaCallout('de_overpass', -1400, -3200, 180) === 'T Spawn',
+    resolveAreaCallout('de_train', 0, 1400, -120) === 'T Alley',
+    resolveAreaCallout('de_train', -700, 750, -120) === 'T Main',
+    resolveAreaCallout('de_train', 1100, -100, -120) === 'Electric',
+    resolveAreaCallout('de_train', 850, -800, -120) === 'CT Connector',
+    resolveAreaCallout('de_train', 1200, -1500, -120) === 'Back B',
+    resolveAreaCallout('de_train', 0, -1720, -120) === 'B Ramp',
+    resolveAreaCallout('de_vertigo', -850, 500, 11850) === 'Elevator',
+    resolveAreaCallout('de_vertigo', -400, -100, 11850) === 'Headshot',
+    resolveAreaCallout('de_vertigo', -300, -1150, 11850) === 'Crane',
+    resolveAreaCallout('de_vertigo', -2300, 0, 11850) === 'B Stairs',
+    resolveAreaCallout('de_vertigo', -2200, -1100, 11850) === 'B Lobby',
+    resolveAreaCallout('de_vertigo', -2200, -1100, 11520) === 'B Main',
+    resolveAreaCallout('de_vertigo', -360, -620, 11520) === 'Lower A Ramp',
+    // 9-map lineup from_callout exact-match lock (54/54)
+    expectedMaps.every((mk) => {
+      const slug = mk.replace(/^de_/, '');
+      const luPath = path.join(ROOT_DIR, 'public', 'data', 'lineups', `${slug}.json`);
+      const lu = JSON.parse(fs.readFileSync(luPath, 'utf8'));
+      return lu.lineups.every((l) => {
+        const pm = String(l.practice_cmd || '').match(/setpos\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/);
+        if (!pm) return false;
+        const r = resolveAreaCalloutDetailed(mk, Number(pm[1]), Number(pm[2]), Number(pm[3]));
+        return r.area_callout === l.from_callout && r.callout_precision === 'exact';
+      });
+    }),
   ].every(Boolean);
 
   assert(
@@ -3014,15 +3057,15 @@ console.log('\n17) Action 3.1.2 — Interactive 2D Tactical Radar Component (9 M
 
   assert(
     mapsMeta.length === 9 &&
-    totalZonesVerified === 148 &&
+    totalZonesVerified === 171 &&
     CS2RadarMap.normalizeMapKey('Dust II') === 'de_dust2' &&
     CS2RadarMap.normalizeMapKey('de_vertigo') === 'de_vertigo' &&
     allRectsValid &&
     allSvgsRendered &&
     renderElapsedMs < 250,
-    'All 9 competitive CS2 maps normalize, align 148 callouts inside [0,1024], and render LTR SVG fast',
+    'All 9 competitive CS2 maps normalize, align 171 callouts inside [0,1024], and render LTR SVG fast',
     `maps=${mapsMeta.length}, zones=${totalZonesVerified}, rectOk=${allRectsValid}, svgOk=${allSvgsRendered}, ms=${renderElapsedMs}`,
-    '9 maps, 148 zones, fast SVG render (<250ms)'
+    '9 maps, 171 zones, fast SVG render (<250ms)'
   );
 
   // 17B: Multi-level deck separation (de_nuke, de_train, de_vertigo)
@@ -3037,9 +3080,13 @@ console.log('\n17) Action 3.1.2 — Interactive 2D Tactical Radar Component (9 M
     nukeUpper.includes('A Site') && !nukeUpper.includes('B Site') &&
     nukeLower.includes('B Site') && !nukeLower.includes('A Site') &&
     trainUpper.includes('B Upper') && !trainUpper.includes('B Lower') &&
+    trainUpper.includes('Brown Halls Upper') && !trainUpper.includes('Brown Halls Lower') &&
     trainLower.includes('B Lower') && !trainLower.includes('B Upper') &&
+    trainLower.includes('Brown Halls Lower') && !trainLower.includes('Brown Halls Upper') &&
     vertUpper.includes('A Site') && !vertUpper.includes('Lower Mid') &&
-    vertLower.includes('Lower Mid') && !vertLower.includes('A Site'),
+    vertUpper.includes('B Lobby') && !vertUpper.includes('B Main') &&
+    vertLower.includes('Lower Mid') && !vertLower.includes('A Site') &&
+    vertLower.includes('B Main') && !vertLower.includes('B Lobby'),
     'Multi-level decks (Nuke, Train, Vertigo) separate upper vs lower callouts accurately',
     `nuke=${nukeUpper.length}/${nukeLower.length}, train=${trainUpper.length}/${trainLower.length}, vert=${vertUpper.length}/${vertLower.length}`,
     'upper/lower decks isolated on all 3 vertical maps'
@@ -5760,17 +5807,17 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     utilDpErrs430.length === 0 &&
     ovBytes430 < 40960 &&
     midairMol?.popped_midair === true && midairMol?.failed === true &&
-    zeroDmgInc?.popped_midair === false && zeroDmgInc?.failed === true &&
+    zeroDmgInc?.popped_midair === false && zeroDmgInc?.utility_impact_tier === 'neutral_insufficient' && zeroDmgInc?.failed === null && zeroDmgInc?.effective === null &&
     okHe?.failed === false && failHe?.failed === true &&
     okFlash?.failed === false && failFlash?.failed === true &&
-    p101Summary430?.utility_summary?.failed_throws?.total === 4 &&
-    matchUtilSummary430?.failed_throws?.total === 4 &&
+    p101Summary430?.utility_summary?.failed_throws?.total === 3 &&
+    matchUtilSummary430?.failed_throws?.total === 3 &&
     p101UtilHs430.some((h) => h.utility_type === 'molotov' && h.failed === true) &&
     p101UtilHs430.some((h) => h.utility_type === 'hegrenade' && !h.failed) &&
     p101UtilHs430.some((h) => h.utility_type === 'hegrenade' && h.failed === true),
-    'Extractor detects mid-air molotov, 0-dmg molotov/HE, and 0-blind flashbang as failed utility with typed radar hotspots & schema parity',
+    'Extractor detects mid-air molotov, 0-dmg HE, and 0-blind flashbang as failed utility while keeping snapshot-less 0-dmg incgrenade neutral_insufficient (failed=null) with Model C parity',
     `ovErrs=${utilOvErrs430.length}, dpErrs=${utilDpErrs430.length}, failed=${p101Summary430?.utility_summary?.failed_throws?.total}, bins=${p101UtilHs430.length}, bytes=${ovBytes430}`,
-    'Per-type + failed utility extraction & schema parity verified'
+    'Per-type + Model C reconciled utility extraction & schema parity verified'
   );
 
   // 30B: CS2RadarMap separates utility subtypes & failed markers (single + multi-match) and renders subtype subbar + X glyphs
@@ -5803,13 +5850,13 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
 
   assert(
     singleUtilDs430.counts.utility === 7 &&
-    singleUtilDs430.counts.utilityFailed === 4 &&
+    singleUtilDs430.counts.utilityFailed === 3 &&
     singleUtilDs430.counts.utilityByType.smokegrenade === 1 &&
     singleUtilDs430.counts.utilityByType.flashbang === 2 &&
     singleUtilDs430.counts.utilityByType.molotov_inc === 2 &&
     singleUtilDs430.counts.utilityByType.hegrenade === 2 &&
     multiUtilDs430.counts.utility === 14 &&
-    multiUtilDs430.counts.utilityFailed === 8 &&
+    multiUtilDs430.counts.utilityFailed === 6 &&
     multiUtilDs430.counts.utilityByType.molotov_inc === 4 &&
     utilSvgAll430.includes('cs2-radar-util-subbar') &&
     utilSvgAll430.includes('data-util-subtype="molotov_inc"') &&
@@ -27424,7 +27471,9 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
       p101Fm?.best_flash_throw?.enemy_blind_duration_sec === 3.55 &&
       flashA?.enemies_blinded === 2 &&
       flashB?.enemies_blinded === 0 &&
-      flashB?.failed === true &&
+      flashB?.utility_impact_tier === 'neutral_insufficient' &&
+      flashB?.failed === null &&
+      flashB?.effective === null &&
       flashD?.enemies_blinded === 0 &&
       flashD?.enemy_blind_duration_sec === 0 &&
       p102Fm?.enemy_blind_count === 0 &&

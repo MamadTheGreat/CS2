@@ -3,7 +3,7 @@
   "$id": "https://cs2-studio-2.ai.studio/schemas/cs2-ai-overview-1.2.0.json",
   "title": "CS2 AI Match Overview",
   "description": "Compact factual source for match-level questions (v1.2.0, backward-compatible with v1.1.0). Generated for one demo and paired with exactly one cs2-ai-deep document using the same match_id and source SHA-256.",
-  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections (utility_summary, tactical_metrics, side_splits, economy_breakdown, weapon_stats, area_callout), v4.0 optional analytics extensions (aim_mechanics, hitgroup_breakdown, flash_metrics, mistakes), v5.0 optional extensions (time_to_first_shot_ms, ttd_confidence, ttd_source_breakdown, match_rating, round_swing, replay_asset), and v6.0 optional extensions (Model C model_c_summary) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
+  "$comment": "This is a validation contract, not a match report. The generator must run semantic checks in addition to JSON Schema validation. Null means unknown or unavailable; never replace it with zero. Do not include full event timelines here. Link important moments to event_id values in the deep document. All v1.2.0 sections, v4.0 extensions, v5.0 extensions, v6.0 extensions, and v7.0 optional extensions (unused_utility_on_death summaries, advantage_thrown/fast_collapse round outcome reasons, verdict_engine_version, verdicts_summary) are optional and null-safe at schema level to preserve backward compatibility with previous documents.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -144,6 +144,7 @@
         },
         "deep_file_name": { "type": "string" },
         "deep_file_sha256": { "type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$" },
+        "verdict_engine_version": { "$ref": "#/$defs/nullableString" },
         "replay_asset": {
           "oneOf": [
             { "type": "null" },
@@ -312,17 +313,10 @@
         "total_utility_damage": { "type": ["number", "null"], "minimum": 0 },
         "team_utility_damage": { "type": ["number", "null"], "minimum": 0 },
         "unused_utility_on_death": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "status": { "$ref": "#/$defs/metricStatus" },
-            "deaths_checked": { "$ref": "#/$defs/nullableInt" },
-            "total_unused_count": { "$ref": "#/$defs/nullableInt" },
-            "total_unused_value": { "$ref": "#/$defs/nullableInt" },
-            "avg_unused_per_death": { "type": ["number", "null"], "minimum": 0 },
-            "by_type": { "$ref": "#/$defs/utilityThrowCounts" },
-            "limitation": { "$ref": "#/$defs/nullableString" }
-          }
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/unusedUtilityOnDeath" }
+          ]
         },
         "model_c_summary": {
           "oneOf": [
@@ -331,6 +325,19 @@
           ]
         },
         "deduplication_method": { "$ref": "#/$defs/nullableString" },
+        "limitation": { "$ref": "#/$defs/nullableString" }
+      }
+    },
+    "unusedUtilityOnDeath": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "$ref": "#/$defs/metricStatus" },
+        "deaths_checked": { "$ref": "#/$defs/nullableInt" },
+        "total_unused_count": { "$ref": "#/$defs/nullableInt" },
+        "total_unused_value": { "$ref": "#/$defs/nullableInt" },
+        "avg_unused_per_death": { "type": ["number", "null"], "minimum": 0 },
+        "by_type": { "$ref": "#/$defs/utilityThrowCounts" },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }
     },
@@ -1166,6 +1173,13 @@
                   "molotov_damage": { "type": ["number", "null"], "minimum": 0 },
                   "total_utility_damage": { "type": ["number", "null"], "minimum": 0 },
                   "total_unused_on_death": { "$ref": "#/$defs/nullableInt" },
+                  "total_unused_value_on_death": { "$ref": "#/$defs/nullableInt" },
+                  "unused_utility_on_death": {
+                    "oneOf": [
+                      { "type": "null" },
+                      { "$ref": "#/$defs/unusedUtilityOnDeath" }
+                    ]
+                  },
                   "model_c_summary": {
                     "oneOf": [
                       { "type": "null" },
@@ -1181,6 +1195,12 @@
                 { "$ref": "#/$defs/flashMetrics" }
               ]
             },
+            "unused_utility_on_death": {
+              "oneOf": [
+                { "type": "null" },
+                { "$ref": "#/$defs/unusedUtilityOnDeath" }
+              ]
+            },
             "model_c_summary": {
               "oneOf": [
                 { "type": "null" },
@@ -1190,6 +1210,13 @@
             "deduplication_method": { "$ref": "#/$defs/nullableString" },
             "limitation": { "$ref": "#/$defs/nullableString" }
           }
+        },
+        "verdict_engine_version": { "$ref": "#/$defs/nullableString" },
+        "verdicts_summary": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/verdictsSummary" }
+          ]
         },
         "team_metrics": {
           "type": "array",
@@ -1214,6 +1241,8 @@
         "time_expired",
         "eco_upset",
         "clutch_win",
+        "advantage_thrown",
+        "fast_collapse",
         "retake_success",
         "retake_denied",
         "site_execute_success",
@@ -1222,7 +1251,7 @@
         "untraded_isolation",
         null
       ],
-      "description": "v6.0 deterministic tactical reason explaining why the round was won or lost; null on knife rounds or insufficient evidence."
+      "description": "v6.0/v7.0 deterministic tactical reason explaining why the round was won or lost; null on knife rounds or insufficient evidence."
     },
     "roundOverview": {
       "type": "object",
@@ -1367,6 +1396,51 @@
             { "$ref": "#/$defs/utilityTierCounts" }
           ]
         }
+      }
+    },
+    "verdictsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "string", "enum": ["available", "limited", "unavailable"] },
+        "total": { "$ref": "#/$defs/nullableInt" },
+        "total_mistakes": { "$ref": "#/$defs/nullableInt" },
+        "good_plays_total": { "$ref": "#/$defs/nullableInt" },
+        "high": { "$ref": "#/$defs/nullableInt" },
+        "medium": { "$ref": "#/$defs/nullableInt" },
+        "low": { "$ref": "#/$defs/nullableInt" },
+        "by_confidence": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "high": { "$ref": "#/$defs/nullableInt" },
+                "medium": { "$ref": "#/$defs/nullableInt" },
+                "low": { "$ref": "#/$defs/nullableInt" }
+              }
+            }
+          ]
+        },
+        "by_scope": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "player": { "$ref": "#/$defs/nullableInt" },
+                "team": { "$ref": "#/$defs/nullableInt" }
+              }
+            }
+          ]
+        },
+        "by_code": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "limitation": { "$ref": "#/$defs/nullableString" }
       }
     }
   }

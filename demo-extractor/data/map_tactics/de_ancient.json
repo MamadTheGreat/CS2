@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -2953, "pos_y": 2164, "scale": 5, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and calibrated occlusion_walls aligned to de_ancient radar.",
   "choke_points": [
     {
       "id": "ancient_a_main",
@@ -266,6 +266,80 @@
       ],
       "choke_ids": ["ancient_cave"],
       "avg_travel_sec": 8.1
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "ancient_wall_a_main_donut",
+      "name": "A Main vs Donut / Mid Solid Divider",
+      "level": "shared",
+      "from": { "x": 495, "y": 335 },
+      "to": { "x": 495, "y": 415 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_donut_house",
+      "name": "Donut vs House Solid Block",
+      "level": "shared",
+      "from": { "x": 575, "y": 140 },
+      "to": { "x": 575, "y": 200 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_mid_cave_east",
+      "name": "Mid vs Cave / B Ramp Solid Divider",
+      "level": "shared",
+      "from": { "x": 715, "y": 340 },
+      "to": { "x": 715, "y": 435 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_b_site_temple_north",
+      "name": "CT / Temple North Solid Void",
+      "level": "shared",
+      "from": { "x": 420, "y": 120 },
+      "to": { "x": 420, "y": 170 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_a_site_west_ruins",
+      "name": "A Site vs West Alley Solid Wall",
+      "level": "shared",
+      "from": { "x": 245, "y": 360 },
+      "to": { "x": 245, "y": 420 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_elbow_b_long",
+      "name": "Elbow / Mid South vs T Spawn Solid Block",
+      "level": "shared",
+      "from": { "x": 450, "y": 625 },
+      "to": { "x": 580, "y": 625 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_b_ramp_east_wall",
+      "name": "B Ramp East Solid Exterior Wall",
+      "level": "shared",
+      "from": { "x": 860, "y": 440 },
+      "to": { "x": 860, "y": 520 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "ancient_wall_mid_b_lower",
+      "name": "Mid South vs B Alley Solid Wall",
+      "level": "shared",
+      "from": { "x": 620, "y": 635 },
+      "to": { "x": 700, "y": 635 },
+      "blocks_utility": true,
+      "blocks_sight": true
     }
   ]
 }

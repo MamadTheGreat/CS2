@@ -732,22 +732,78 @@ export function segmentsIntersect2D(a1, a2, b1, b2) {
   return false;
 }
 
+function extractWallZBand(wall) {
+  if (!wall || typeof wall !== 'object') return null;
+  if (wall.height_band && typeof wall.height_band === 'object') {
+    const zMin = finiteOrNull(wall.height_band.z_min);
+    const zMax = finiteOrNull(wall.height_band.z_max);
+    if (zMin !== null && zMax !== null) {
+      return zMin <= zMax ? [zMin, zMax] : [zMax, zMin];
+    }
+  }
+  if (Array.isArray(wall.z_range) && wall.z_range.length === 2) {
+    const a = finiteOrNull(wall.z_range[0]);
+    const b = finiteOrNull(wall.z_range[1]);
+    if (a !== null && b !== null) {
+      return a <= b ? [a, b] : [b, a];
+    }
+  }
+  return null;
+}
+
+function segmentOverlapsZBand(zA, zB, band) {
+  if (!band) return true;
+  if (zA === null && zB === null) return true;
+  const [minZ, maxZ] = band;
+  if (zA !== null && zB !== null) {
+    const segMin = Math.min(zA, zB);
+    const segMax = Math.max(zA, zB);
+    return segMax >= minZ && segMin <= maxZ;
+  }
+  const singleZ = zA !== null ? zA : zB;
+  return singleZ >= minZ && singleZ <= maxZ;
+}
+
 export function isSegmentBlockedByWall(mapName, pointA, pointB, options = {}) {
   const ctx = getTacticsAndMeta(mapName, options);
-  const walls = Array.isArray(ctx?.tactics?.occlusion_walls) ? ctx.tactics.occlusion_walls : [];
-  if (!ctx || walls.length === 0) return false;
+  if (!ctx) return false;
   const rpA = toRadarPointWithLevel(ctx.mapName, pointA, { space: options.space || 'auto' });
   const rpB = toRadarPointWithLevel(ctx.mapName, pointB, { space: options.space || 'auto' });
   if (!rpA || !rpB) return false;
+
+  const isMulti = ctx.isMultiLevel;
+  const explicitLevel = normalizeExplicitLevel(options.level);
+  const levelA = rpA.level || explicitLevel;
+  const levelB = rpB.level || explicitLevel;
+  const maxDz = finiteOrNull(options.maxDz) ?? SAME_DECK_MAX_DZ_U;
+
+  // Hard inter-floor concrete slab guard on multi-level maps:
+  // Upper vs lower segments are strictly blocked for both sight and utility unless
+  // caller explicitly enables ramp transition tolerance and |dz| <= maxDz.
+  if (isMulti && levelA && levelB && levelA !== 'shared' && levelB !== 'shared' && levelA !== levelB) {
+    const withinRampTolerance = Boolean(
+      options.allowRampDz && rpA.z !== null && rpB.z !== null && Math.abs(rpA.z - rpB.z) <= maxDz
+    );
+    if (!withinRampTolerance) {
+      return true;
+    }
+  }
+
+  const walls = Array.isArray(ctx.tactics?.occlusion_walls) ? ctx.tactics.occlusion_walls : [];
+  if (walls.length === 0) return false;
+
   const kind = options.kind === 'utility' ? 'utility' : 'sight';
-  const refLevel = normalizeExplicitLevel(options.level) || rpA.level || rpB.level;
-  const isMulti = isMultiLevelMap(ctx.mapName);
+  const refLevel = (levelA && levelB && levelA === levelB) ? levelA : (explicitLevel || levelA || levelB);
 
   for (const w of walls) {
     if (!w || !w.from || !w.to) continue;
     if (kind === 'utility' && w.blocks_utility === false) continue;
     if (kind === 'sight' && w.blocks_sight === false) continue;
     if (!areLevelsCompatible(refLevel, w.level, { isMultiLevel: isMulti, allowUnknownLevel: true })) {
+      continue;
+    }
+    const zBand = extractWallZBand(w);
+    if (zBand && !segmentOverlapsZBand(rpA.z, rpB.z, zBand)) {
       continue;
     }
     if (segmentsIntersect2D(rpA, rpB, w.from, w.to)) {

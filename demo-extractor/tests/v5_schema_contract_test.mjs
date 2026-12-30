@@ -328,6 +328,210 @@ export function runV5SchemaContractTests() {
     }, true);
   });
 
+  // 4. v7.0 Schema Contract (Action 1.3.1): null-safe, populated & negative checks
+  check('v7-positive-null-safe-and-populated', () => {
+    const sample = hydrateParsedFixture(
+      JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'v4_mechanics_replay_reference.parsed.json'), 'utf8'))
+    );
+    const base = buildAiPairFromParsed(sample);
+
+    // 4a. Explicitly null v7.0 optional extensions (legacy parity)
+    const ovNull = cloneJson(base.overview);
+    const dpNull = cloneJson(base.deep);
+    ovNull.provenance.verdict_engine_version = null;
+    ovNull.summary.verdict_engine_version = null;
+    ovNull.summary.verdicts_summary = null;
+    ovNull.rounds[0].round_outcome_reason = null;
+    dpNull.provenance.verdict_engine_version = null;
+    dpNull.verdict_engine_version = null;
+    dpNull.verdicts = null;
+    dpNull.rounds[0].verdicts = null;
+    dpNull.rounds[0].outcome.round_outcome_reason = null;
+    if (dpNull.rounds[0].tactical_summary) dpNull.rounds[0].tactical_summary.verdicts = null;
+    if (dpNull.rounds[0].utility_throws?.[0]) {
+      dpNull.rounds[0].utility_throws[0].throw_snapshot = null;
+      dpNull.rounds[0].utility_throws[0].failed = null;
+      dpNull.rounds[0].utility_throws[0].effective = null;
+    }
+    const killNull = dpNull.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+    if (killNull?.data) {
+      Object.assign(killNull.data, {
+        victim_active_weapon: null,
+        victim_active_weapon_category: null,
+        victim_utility_items: null,
+        victim_utility_count: null,
+        victim_utility_value: null,
+        victim_speed_2d: null,
+        victim_blinded: null,
+        victim_blinded_sec: null,
+        trade_window_status: null,
+        support_teammate_ids: null,
+      });
+    }
+    assert.deepEqual(validateAgainstSchema(ovSchema, ovSchema, ovNull), []);
+    assert.deepEqual(validateAgainstSchema(dpSchema, dpSchema, dpNull), []);
+
+    // 4b. Populated v7.0 payload
+    const ovPop = cloneJson(base.overview);
+    const dpPop = cloneJson(base.deep);
+    const samplePlayerId = ovPop.players[0].player_id;
+    const sampleTeamId = ovPop.teams[0].team_id;
+    const sampleVerdictMistake = {
+      id: 'r1_m_caught_util_1',
+      code: 'CAUGHT_WITH_UTILITY',
+      polarity: 'mistake',
+      scope: 'player',
+      confidence: 'high',
+      severity: 'high',
+      impact_score: 82.5,
+      category: 'utility',
+      round_id: dpPop.rounds[0].round_id,
+      round_number: dpPop.rounds[0].round_number,
+      tick: 10880,
+      round_elapsed_sec: 34.2,
+      player_id: samplePlayerId,
+      player_ids: [samplePlayerId],
+      team_id: sampleTeamId,
+      side: 'CT',
+      area_callout: 'A Site',
+      evidence: { active_weapon: 'smokegrenade', nearest_enemy_m: 11.4 },
+    };
+    const sampleVerdictGood = {
+      id: 'r1_g_clutch_1',
+      code: 'CLUTCH_CONVERSION',
+      polarity: 'good_play',
+      scope: 'team',
+      confidence: 'high',
+      severity: 'high',
+      impact_score: 91,
+      category: 'clutch',
+      round_id: dpPop.rounds[0].round_id,
+      round_number: dpPop.rounds[0].round_number,
+      tick: 12100,
+      round_elapsed_sec: 53.3,
+      player_id: samplePlayerId,
+      player_ids: [samplePlayerId],
+      team_id: sampleTeamId,
+      side: 'CT',
+      area_callout: 'B Site',
+      evidence: { situation: '1v2', won: true },
+    };
+    const sampleVerdictsSummary = {
+      status: 'available',
+      total: 2,
+      total_mistakes: 1,
+      good_plays_total: 1,
+      high: 2,
+      medium: 0,
+      low: 0,
+      by_confidence: { high: 2, medium: 0, low: 0 },
+      by_scope: { player: 1, team: 1 },
+      by_code: { CAUGHT_WITH_UTILITY: 1, CLUTCH_CONVERSION: 1 },
+      limitation: null,
+    };
+
+    ovPop.provenance.verdict_engine_version = '7.0.0';
+    ovPop.summary.verdict_engine_version = '7.0.0';
+    ovPop.summary.verdicts_summary = sampleVerdictsSummary;
+    ovPop.rounds[0].round_outcome_reason = 'advantage_thrown';
+
+    dpPop.provenance.verdict_engine_version = '7.0.0';
+    dpPop.verdict_engine_version = '7.0.0';
+    dpPop.rounds[0].outcome.round_outcome_reason = 'fast_collapse';
+    dpPop.rounds[0].verdicts = [sampleVerdictMistake, sampleVerdictGood];
+    if (dpPop.rounds[0].tactical_summary) {
+      dpPop.rounds[0].tactical_summary.verdicts = [sampleVerdictMistake, sampleVerdictGood];
+    }
+    dpPop.verdicts = {
+      verdict_engine_version: '7.0.0',
+      is_legacy_demo: false,
+      recommend_reupload: false,
+      reupload_reason_code: null,
+      verdicts: [sampleVerdictMistake, sampleVerdictGood],
+      mistakes: [sampleVerdictMistake],
+      good_plays: [sampleVerdictGood],
+      summary: sampleVerdictsSummary,
+    };
+    if (dpPop.rounds[0].utility_throws?.[0]) {
+      dpPop.rounds[0].utility_throws[0].throw_snapshot = {
+        thrower_alive_teammates: 4,
+        enemy_alive_count: 5,
+        round_elapsed_sec: 12.5,
+        man_state: '5v5',
+        had_post_plant: false,
+        nearest_enemy_at_detonate_m: 9.2,
+        los_blocked_by_wall: false,
+        is_post_wipe_noise: false,
+      };
+    }
+    const killPop = dpPop.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+    assert.ok(killPop?.data, 'Fixture must expose at least one kill event');
+    Object.assign(killPop.data, {
+      victim_active_weapon: 'smokegrenade',
+      victim_active_weapon_category: 'utility',
+      victim_utility_items: ['flashbang', 'smokegrenade'],
+      victim_utility_count: 2,
+      victim_utility_value: 500,
+      victim_speed_2d: 142.5,
+      victim_blinded: false,
+      trade_window_status: 'missed_close_teammate',
+      support_teammate_ids: [samplePlayerId],
+    });
+
+    assert.deepEqual(validateAgainstSchema(ovSchema, ovSchema, ovPop), []);
+    assert.deepEqual(validateAgainstSchema(dpSchema, dpSchema, dpPop), []);
+  });
+
+  check('v7-negative-invalid-payloads-rejected', () => {
+    const sample = hydrateParsedFixture(
+      JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'v4_mechanics_replay_reference.parsed.json'), 'utf8'))
+    );
+    const base = buildAiPairFromParsed(sample);
+
+    const expectReject = (label, mutate, isDeep = false) => {
+      const doc = cloneJson(isDeep ? base.deep : base.overview);
+      mutate(doc);
+      const errs = validateAgainstSchema(isDeep ? dpSchema : ovSchema, isDeep ? dpSchema : ovSchema, doc);
+      assert.ok(errs.length > 0, `Expected rejection for invalid v7 case: ${label}`);
+    };
+
+    expectReject('invalid overview round_outcome_reason enum', (ov) => {
+      ov.rounds[0].round_outcome_reason = 'lucky_timing';
+    });
+    expectReject('invalid deep round_outcome_reason enum', (dp) => {
+      dp.rounds[0].outcome.round_outcome_reason = 'lucky_timing';
+    }, true);
+    expectReject('invalid trade_window_status enum on kill.data', (dp) => {
+      const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+      k.data.trade_window_status = 'not_a_real_trade_status';
+    }, true);
+    expectReject('negative victim_utility_count on kill.data', (dp) => {
+      const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+      k.data.victim_utility_count = -2;
+    }, true);
+    expectReject('support_teammate_ids exceeding maxItems 4', (dp) => {
+      const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+      k.data.support_teammate_ids = ['p1', 'p2', 'p3', 'p4', 'p5'];
+    }, true);
+    expectReject('extra key on throw_snapshot rejected', (dp) => {
+      const th = dp.rounds.flatMap((r) => r.utility_throws || [])[0];
+      assert.ok(th, 'Fixture must have utility_throws');
+      th.throw_snapshot = { man_state: '5v5', rogue_flag: true };
+    }, true);
+    expectReject('invalid verdict polarity enum', (dp) => {
+      dp.rounds[0].verdicts = [{ code: 'TEST', polarity: 'neutral', scope: 'player', confidence: 'high' }];
+    }, true);
+    expectReject('invalid verdict scope enum', (dp) => {
+      dp.rounds[0].verdicts = [{ code: 'TEST', polarity: 'mistake', scope: 'lobby', confidence: 'high' }];
+    }, true);
+    expectReject('invalid verdict confidence enum', (dp) => {
+      dp.rounds[0].verdicts = [{ code: 'TEST', polarity: 'good_play', scope: 'team', confidence: 'certain' }];
+    }, true);
+    expectReject('extra key on verdictsSummary rejected on overview', (ov) => {
+      ov.summary.verdicts_summary = { status: 'available', total: 1, unexpected_field: 1 };
+    });
+  });
+
   return {
     passed: results.length,
     failed: 0,

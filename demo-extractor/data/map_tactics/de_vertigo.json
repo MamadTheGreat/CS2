@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": true,
   "radar_meta": { "pos_x": -3168, "pos_y": 1762, "scale": 4, "z_threshold": 11700 },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Multi-level map (z_threshold = 11700). Upper deck (sites, Mid, CT) and lower deck (Lower Mid, Lower B Stairs, T Spawn) are explicitly labeled.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Multi-level map (z_threshold = 11700). Upper and lower decks are explicitly labeled with deck-scoped occlusion_walls and height_band.",
   "choke_points": [
     {
       "id": "vertigo_a_ramp",
@@ -228,6 +228,108 @@
       ],
       "choke_ids": ["vertigo_lower_mid", "vertigo_b_stairs_lower"],
       "avg_travel_sec": 6.4
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "vertigo_wall_b_site_mid_west",
+      "name": "B Site vs Mid Upper Solid Divider",
+      "level": "upper",
+      "from": { "x": 325, "y": 360 },
+      "to": { "x": 325, "y": 420 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_mid_elevator_east",
+      "name": "Mid vs Elevator Solid Divider",
+      "level": "upper",
+      "from": { "x": 512, "y": 430 },
+      "to": { "x": 512, "y": 520 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_ct_elevator_north",
+      "name": "CT Spawn vs Elevator North Wall",
+      "level": "upper",
+      "from": { "x": 520, "y": 210 },
+      "to": { "x": 520, "y": 265 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_b_stairs_mid_upper",
+      "name": "B Stairs vs Mid Solid Partition",
+      "level": "upper",
+      "from": { "x": 325, "y": 465 },
+      "to": { "x": 325, "y": 535 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_a_site_headshot_north",
+      "name": "A Site vs Headshot North Solid Divider",
+      "level": "upper",
+      "from": { "x": 625, "y": 445 },
+      "to": { "x": 720, "y": 445 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_a_ramp_b_lobby",
+      "name": "A Ramp vs B Lobby Solid Concrete Wall",
+      "level": "upper",
+      "from": { "x": 412, "y": 650 },
+      "to": { "x": 412, "y": 740 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11700, "z_max": 12100 }
+    },
+    {
+      "id": "vertigo_wall_lower_mid_b_stairs",
+      "name": "Lower Mid vs Lower B Stairs Concrete Wall",
+      "level": "lower",
+      "from": { "x": 345, "y": 410 },
+      "to": { "x": 345, "y": 465 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11280, "z_max": 11699 }
+    },
+    {
+      "id": "vertigo_wall_lower_mid_south_t",
+      "name": "Lower Mid vs T Spawn South Solid Wall",
+      "level": "lower",
+      "from": { "x": 420, "y": 620 },
+      "to": { "x": 530, "y": 620 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11280, "z_max": 11699 }
+    },
+    {
+      "id": "vertigo_wall_lower_b_main_west",
+      "name": "Lower B Main vs Lower B Stairs South Divider",
+      "level": "lower",
+      "from": { "x": 240, "y": 600 },
+      "to": { "x": 310, "y": 600 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11280, "z_max": 11699 }
+    },
+    {
+      "id": "vertigo_wall_lower_a_ramp_east",
+      "name": "Lower A Ramp vs Lower Mid Solid Divider",
+      "level": "lower",
+      "from": { "x": 590, "y": 640 },
+      "to": { "x": 590, "y": 740 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 11280, "z_max": 11699 }
     }
   ]
 }

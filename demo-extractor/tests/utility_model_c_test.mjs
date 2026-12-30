@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAiPairFromParsed } from '../node_pipeline.mjs';
 import {
+  TACTICAL_DENIAL_SCORE_CAP,
   UTILITY_CONFIDENCE_LEVELS,
   UTILITY_IMPACT_TIERS,
   UTILITY_MODEL_VERSION,
@@ -80,7 +81,8 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
   const nukeUpperChoke = nuke.choke_points.find((c) => c.level === 'upper') || nuke.choke_points[0];
 
   // 1. Exports & constants contract
-  assert.equal(UTILITY_MODEL_VERSION, 'model_c_1.0.0');
+  assert.equal(UTILITY_MODEL_VERSION, 'model_c_2.0.0');
+  assert.equal(TACTICAL_DENIAL_SCORE_CAP, 78);
   assert.deepEqual([...UTILITY_IMPACT_TIERS], ['direct_impact', 'tactical_denial', 'neutral_insufficient', 'wasted_failed']);
   assert.deepEqual([...UTILITY_CONFIDENCE_LEVELS], ['high', 'medium', 'low', 'none']);
   pass('Exports and Model C tier/confidence constants', UTILITY_MODEL_VERSION);
@@ -190,7 +192,7 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
     pass('Molotov empty choke / empty non-choke / missing snapshots', 'null-safe verified');
   }
 
-  // 6. Smoke busy choke retreat vs pushed through (on & off choke) vs preventive sightline
+  // 6. Smoke busy choke retreat vs pushed through (on & off choke) vs preventive sightline vs empty choke
   {
     const busy = evaluateUtilityThrow({
       mapName: 'de_inferno',
@@ -206,7 +208,7 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
       options: { space: 'radar' },
     });
     assert.equal(busy.utility_impact_tier, 'tactical_denial');
-    assert.ok(busy.utility_score >= 80);
+    assert.ok(busy.utility_score >= 70 && busy.utility_score <= TACTICAL_DENIAL_SCORE_CAP);
     assert.ok(busy.reason_tags.includes('enemy_retreated'));
     assert.ok(busy.reason_tags.includes('sightline_blocked'));
 
@@ -216,9 +218,10 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
       behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1, pushed_through_smoke: true, confidence: 'medium' },
       options: { space: 'radar' },
     });
-    assert.equal(pushedOnChoke.utility_impact_tier, 'tactical_denial');
-    assert.equal(pushedOnChoke.utility_score, 54);
+    assert.equal(pushedOnChoke.utility_impact_tier, 'wasted_failed');
+    assert.equal(pushedOnChoke.utility_score, 28);
     assert.ok(pushedOnChoke.reason_tags.includes('pushed_through_smoke'));
+    assert.ok(pushedOnChoke.reason_tags.includes('smoke_pushed_uncontested'));
 
     const pushedOffChoke = evaluateUtilityThrow({
       mapName: 'de_inferno',
@@ -226,8 +229,9 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
       behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1, pushed_through_smoke: true, confidence: 'medium' },
       options: { space: 'radar' },
     });
-    assert.equal(pushedOffChoke.utility_impact_tier, 'tactical_denial');
-    assert.equal(pushedOffChoke.utility_score, 50);
+    assert.equal(pushedOffChoke.utility_impact_tier, 'wasted_failed');
+    assert.equal(pushedOffChoke.utility_score, 22);
+    assert.ok(pushedOffChoke.reason_tags.includes('smoke_pushed_uncontested'));
     assert.ok(!pushedOffChoke.reason_tags.includes('empty_zone'));
 
     const preventive = evaluateUtilityThrow({
@@ -238,7 +242,17 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
     });
     assert.equal(preventive.utility_impact_tier, 'tactical_denial');
     assert.equal(preventive.utility_confidence, 'low');
-    assert.equal(preventive.utility_score, 56);
+    assert.ok(preventive.utility_score >= 54 && preventive.utility_score <= 64);
+
+    const chokeNoSightlineNoEnemy = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 0, blocked_sightline_ids: [], confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.equal(chokeNoSightlineNoEnemy.utility_impact_tier, 'neutral_insufficient');
+    assert.equal(chokeNoSightlineNoEnemy.utility_score, null);
+    assert.equal(chokeNoSightlineNoEnemy.utility_confidence, 'low');
     pass('Smoke busy choke / pushed-through / preventive sightline', `busy=${busy.utility_score}, prev=${preventive.utility_score}`);
   }
 
@@ -478,6 +492,9 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
           if (ut.utility_impact_tier === 'neutral_insufficient') {
             assert.equal(ut.utility_score, null, `${fn}: neutral_insufficient must have null score`);
           }
+          if (ut.utility_impact_tier === 'tactical_denial' && ut.utility_score != null) {
+            assert.ok(ut.utility_score <= TACTICAL_DENIAL_SCORE_CAP, `${fn}: tactical_denial score ${ut.utility_score} exceeds cap ${TACTICAL_DENIAL_SCORE_CAP}`);
+          }
         }
         if (r.utility_summary?.model_c_summary) {
           const tc = r.utility_summary.model_c_summary.tier_counts;
@@ -521,6 +538,197 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
     expectDeepReject('extra key inside evidence', (d) => { d.rounds[firstThrowRound].utility_throws[0].evidence.sneaky = true; });
     expectOvReject('extra key inside model_c_summary', (o) => { o.summary.utility_summary.model_c_summary.extra_field = 1; });
     pass('Negative schema rejections for invalid Model C payloads', '6/6 rejected');
+  }
+
+  // 17. Model C v2 global tactical_denial <= 78 cap vs direct_impact 80..100 ceiling
+  {
+    const maxDelayMol = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'molotov', damage_dealt: 18, end_position: bananaChoke.center },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 5, enemy_halted: true, enemy_retreated: true, push_delayed_sec: 8.0, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.equal(maxDelayMol.utility_impact_tier, 'tactical_denial');
+    assert.ok(maxDelayMol.utility_score <= TACTICAL_DENIAL_SCORE_CAP);
+
+    const maxDelaySmoke = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 5, enemy_halted: true, push_delayed_sec: 8.0, blocked_sightline_ids: [infernoSightline.id], confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.equal(maxDelaySmoke.utility_impact_tier, 'tactical_denial');
+    assert.ok(maxDelaySmoke.utility_score <= TACTICAL_DENIAL_SCORE_CAP);
+    pass('Model C v2 hard tactical_denial cap <= 78 enforced across families', `mol=${maxDelayMol.utility_score}, smoke=${maxDelaySmoke.utility_score}`);
+  }
+
+  // 18. Model C v2 Anti-Hallucination E2E: Wall, Camper, Post-Wipe, Redundant Smoke & Nuke Yard Chain
+  {
+    const NUKE_YARD_SL = nuke.key_sightlines.find((s) => s.id === 'nuke_sl_outside_yard');
+    const yardLeftW = radarToWorld(nuke.radar_meta, { x: 560, y: 688 }, -400);
+    const yardRightW = radarToWorld(nuke.radar_meta, { x: 640, y: 681 }, -400);
+    const yardEnemyW = radarToWorld(nuke.radar_meta, { x: 620, y: 640 }, -400);
+    const yardTicks = [];
+    for (let t = 640; t <= 1088; t += 32) {
+      yardTicks.push({ tick: t, player_id: 'ct_yard', side: 'CT', x: yardEnemyW.x, y: yardEnemyW.y, z: -400, alive: true });
+    }
+    const yardChainActive = evaluateRoundUtilityEffectiveness({
+      mapName: 'de_nuke',
+      utilityThrows: [
+        { throw_id: 'ny1', utility_type: 'smokegrenade', side: 'T', detonate_tick: 640, end_position: yardLeftW },
+        { throw_id: 'ny2', utility_type: 'smokegrenade', side: 'T', detonate_tick: 680, end_position: yardRightW },
+      ],
+      playerTicks: yardTicks,
+      playerSides: { ct_yard: 'CT' },
+      tickRate: 64,
+      options: { space: 'world' },
+    });
+    const rNy1 = yardChainActive.by_throw_id.get('ny1');
+    assert.equal(rNy1.utility_impact_tier, 'tactical_denial');
+    assert.ok(rNy1.utility_score <= TACTICAL_DENIAL_SCORE_CAP);
+    assert.ok(rNy1.reason_tags.includes('yard_wall_chain'));
+
+    // Empty Yard smokes (0 enemies nearby) -> MUST NOT get high confidence
+    const emptyYardTicks = [
+      { tick: 640, player_id: 'ct_far', side: 'CT', x: 3000, y: 3000, z: -400, alive: true },
+      { tick: 960, player_id: 'ct_far', side: 'CT', x: 3000, y: 3000, z: -400, alive: true },
+    ];
+    const yardEmpty = evaluateRoundUtilityEffectiveness({
+      mapName: 'de_nuke',
+      utilityThrows: [{ throw_id: 'ny_empty', utility_type: 'smokegrenade', side: 'T', detonate_tick: 640, end_position: yardRightW }],
+      playerTicks: emptyYardTicks,
+      playerSides: { ct_far: 'CT' },
+      tickRate: 64,
+      options: { space: 'world' },
+    });
+    const rNyEmpty = yardEmpty.by_throw_id.get('ny_empty');
+    assert.notEqual(rNyEmpty.utility_confidence, 'high');
+    assert.ok(rNyEmpty.utility_score === null || rNyEmpty.utility_score <= 64);
+
+    // Pre-detonation stationary camper on Banana must NOT earn tactical_denial
+    const bananaW = radarToWorld(inferno.radar_meta, bananaChoke.center, 100);
+    const holdW = radarToWorld(inferno.radar_meta, { x: bananaChoke.center.x - 10, y: bananaChoke.center.y + 30 }, 100);
+    const camperTicks = [];
+    for (let t = 432; t <= 1088; t += 32) { // starts 3.25s pre-detonation
+      camperTicks.push({ tick: t, player_id: 'ct_camper', side: 'CT', x: holdW.x, y: holdW.y, z: 100, alive: true });
+    }
+    const camperBatch = evaluateRoundUtilityEffectiveness({
+      mapName: 'de_inferno',
+      utilityThrows: [{ throw_id: 'mol_camper', utility_type: 'molotov', side: 'T', detonate_tick: 640, end_position: bananaW, damage_dealt: 0 }],
+      playerTicks: camperTicks,
+      playerSides: { ct_camper: 'CT' },
+      tickRate: 64,
+      options: { space: 'world' },
+    });
+    const rCamper = camperBatch.by_throw_id.get('mol_camper');
+    assert.ok(!rCamper.reason_tags.includes('enemy_halted'));
+
+    // Post-wipe + pushed_through vs post-wipe non-pushed + redundant smoke
+    const wipePushed = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center, throw_snapshot: { is_post_wipe_noise: true } },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 2, pushed_through_smoke: true, is_post_wipe_noise: true, confidence: 'low' },
+      options: { space: 'radar' },
+    });
+    assert.equal(wipePushed.utility_impact_tier, 'wasted_failed');
+    assert.ok(wipePushed.reason_tags.includes('post_wipe_noise'));
+
+    const wipeRetreat = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center, throw_snapshot: { is_post_wipe_noise: true } },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1, enemy_retreated: false, is_post_wipe_noise: true, confidence: 'low' },
+      options: { space: 'radar' },
+    });
+    assert.equal(wipeRetreat.utility_impact_tier, 'neutral_insufficient');
+    assert.equal(wipeRetreat.utility_score, null);
+
+    const redundant = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center, redundant_smoke: true },
+      options: { space: 'radar' },
+    });
+    assert.equal(redundant.utility_impact_tier, 'wasted_failed');
+    assert.ok(redundant.reason_tags.includes('redundant_smoke'));
+    assert.ok(NUKE_YARD_SL);
+    pass('Anti-hallucination gates (Nuke Yard chain/empty, camper, post_wipe_noise, redundant_smoke)', `ny1=${rNy1.utility_score}, wipe=${wipePushed.utility_score}`);
+  }
+
+  // 19. Molotov empty_zone (>1200u = >30.48m from live enemies) classified as wasted_failed
+  {
+    const moloFarEmpty = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: {
+        utility_type: 'molotov',
+        damage_dealt: 0,
+        end_position: bananaChoke.center,
+        throw_snapshot: { nearest_enemy_at_detonate_m: 38.5 },
+      },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 0, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.equal(moloFarEmpty.utility_impact_tier, 'wasted_failed');
+    assert.ok(moloFarEmpty.reason_tags.includes('empty_zone'));
+    assert.ok(moloFarEmpty.utility_score <= 25);
+    pass('Molotov >1200u empty zone classified as wasted_failed', `score=${moloFarEmpty.utility_score}`);
+  }
+
+  // 20. Flashbang v2: >=1.5s full_blind, 0.4..0.8s neutral graze, team >= enemy rejected & heavy team penalty
+  {
+    const full15 = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 1.6, enemies_blinded: 2 },
+    });
+    assert.equal(full15.utility_impact_tier, 'direct_impact');
+    assert.ok(full15.reason_tags.includes('enemy_blinded_full'));
+
+    const brief05 = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 0.47, team_blind_duration_sec: 0 },
+    });
+    assert.equal(brief05.utility_impact_tier, 'neutral_insufficient');
+    assert.equal(brief05.utility_score, null);
+
+    const netTeamFlash = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 0.59, team_blind_duration_sec: 0.62 },
+    });
+    assert.equal(netTeamFlash.utility_impact_tier, 'wasted_failed');
+    assert.ok(netTeamFlash.reason_tags.includes('team_flash'));
+
+    const heavyTeamMid = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 0.9, team_blind_duration_sec: 2.5 },
+    });
+    assert.equal(heavyTeamMid.utility_impact_tier, 'wasted_failed');
+    assert.ok(heavyTeamMid.reason_tags.includes('team_blind_heavy'));
+    pass('Flashbang v2 1.5s threshold, 0.4..0.8s graze & heavy team-blind rejection');
+  }
+
+  // 21. HE v2: nuke_door_break, coordinated_he_exec, & 0-dmg outside blast radius
+  {
+    const doorBreak = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 0, nuke_door_break: true },
+    });
+    assert.equal(doorBreak.utility_impact_tier, 'neutral_insufficient');
+    assert.equal(doorBreak.utility_score, null);
+    assert.ok(doorBreak.reason_tags.includes('nuke_door_break'));
+
+    const coordZero = evaluateUtilityThrow({
+      mapName: 'de_anubis',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 0, coordinated_he_exec: true },
+    });
+    assert.equal(coordZero.utility_impact_tier, 'neutral_insufficient');
+    assert.ok(coordZero.reason_tags.includes('coordinated_he_exec'));
+
+    const heFarZero = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 0, throw_snapshot: { nearest_enemy_at_detonate_m: 12.5 } },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1, confidence: 'high' },
+    });
+    assert.equal(heFarZero.utility_impact_tier, 'wasted_failed');
+    assert.equal(heFarZero.utility_score, 16);
+    pass('HE v2 nuke_door_break, coordinated_he_exec & 0-dmg blast-radius gate verified');
   }
 
   return { passed: checks.length, failed: 0, checks };

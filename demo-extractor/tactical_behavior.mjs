@@ -183,6 +183,25 @@ export function buildPlayerTrackIndex({ snapshots = null, playerTicks = null, sn
   return tracks;
 }
 
+/**
+ * Checks whether two points lie on different map decks OR have a solid occlusion wall
+ * between them (v7.0 Action 2.1.1 Wall/Same-Deck Gate).
+ */
+export function occlusionWallsBlockSegment(mapName, pointA, pointB, options = {}) {
+  const norm = normalizeMapName(mapName);
+  if (!norm || !pointA || !pointB) return false;
+  const allowRampDz = Boolean(options.allowRampDz);
+  const sameDeck = computeSameDeckDistance(norm, pointA, pointB, { allowRampDz });
+  if (!sameDeck.same_deck) return true;
+  return isSegmentBlockedByWall(norm, pointA, pointB, {
+    kind: options.kind || 'utility',
+    space: options.space || 'auto',
+    allowRampDz,
+    level: options.level,
+    maxDz: options.maxDz,
+  });
+}
+
 function emptyInsufficientResult({ utilityType, windowSec, choke, blockedSightlines, reason }) {
   return {
     utility_type: utilityType,
@@ -202,6 +221,8 @@ function emptyInsufficientResult({ utilityType, windowSec, choke, blockedSightli
     push_delayed_sec: null,
     pushed_through_smoke: null,
     entered_fire: null,
+    is_post_wipe_noise: false,
+    suppression_reason: null,
     enemy_ids_affected: [],
     sample_count: 0,
     per_enemy: [],
@@ -226,29 +247,35 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
     allowRampDz,
   } = context;
 
-  // Map every sample onto same-deck distance from utility center
+  // Map every sample onto same-deck distance from utility center (preserving full radar & z/level coords)
   const mapped = [];
   for (const s of samples) {
     const d = computeSameDeckDistance(mapName, centerPt, s, { allowRampDz });
     if (!d.same_deck || d.distance_m === null) continue;
     const rp = toRadarPointWithLevel(mapName, s);
     if (!rp) continue;
+    const wallBlocked = isSegmentBlockedByWall(mapName, centerPt, rp, {
+      level: centerPt.level,
+      kind: 'utility',
+      space: 'radar',
+      allowRampDz,
+    });
     mapped.push({
       tick: s.tick,
       tSec: (s.tick - detonateTick) / tickRate,
       x: rp.x,
       y: rp.y,
+      z: rp.z,
+      radar_x: rp.radar_x,
+      radar_y: rp.radar_y,
+      level: rp.level,
       dist_m: d.distance_m,
       dist_u: d.distance_u,
+      wall_blocked: wallBlocked,
     });
   }
 
   if (mapped.length < context.minSamplesPerEnemy) {
-    return null;
-  }
-
-  const minDistAll = Math.min(...mapped.map((m) => m.dist_m));
-  if (minDistAll > nearbyRadiusM) {
     return null;
   }
 
@@ -257,40 +284,77 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
     return null;
   }
 
-  const first = postSamples[0];
-  // If a solid calibrated wall sits between grenade center and the enemy at detonation,
-  // exclude this sample unless the enemy clearly approaches into unoccluded sight later.
-  const wallBlockedAtStart = isSegmentBlockedByWall(mapName, centerPt, { x: first.x, y: first.y, level: centerPt.level }, {
-    level: centerPt.level,
-    kind: 'utility',
-    space: 'auto',
-  });
-  if (wallBlockedAtStart) {
-    const anyUnblockedNear = postSamples.some((s) => (
-      s.dist_m <= effectRadiusM * 2.0 &&
-      !isSegmentBlockedByWall(mapName, centerPt, { x: s.x, y: s.y, level: centerPt.level }, {
-        level: centerPt.level,
-        kind: 'utility',
-        space: 'auto',
-      })
-    ));
-    if (!anyUnblockedNear) return null;
-  }
-  const last = postSamples[postSamples.length - 1];
   const minPostDistM = Math.min(...postSamples.map((m) => m.dist_m));
+  if (minPostDistM > nearbyRadiusM) {
+    return null;
+  }
+
+  // Gate 1: Occlusion Wall + Same-Deck LOS check.
+  // Exclude enemies completely behind solid walls during interaction, or walled-off at detonation
+  // without ever moving into unblocked engagement distance.
+  if (postSamples.every((s) => s.wall_blocked)) {
+    return null;
+  }
+  const first = postSamples[0];
+  const hadUnblockedEarly = !first.wall_blocked || postSamples.some(
+    (s) => !s.wall_blocked && s.tSec <= 2.0 && s.dist_m <= effectRadiusM * 2.0
+  );
+  if (first.wall_blocked && !hadUnblockedEarly) {
+    return null;
+  }
+
+  const last = postSamples[postSamples.length - 1];
   const maxPostDistM = Math.max(...postSamples.map((m) => m.dist_m));
   const netDeltaM = last.dist_m - first.dist_m;
   const maxRetreatFromMinM = maxPostDistM - first.dist_m;
 
-  // Measure whether enemy was approaching during pre/early ticks
-  const preOrEarly = mapped.filter((m) => m.tSec <= 1.5);
-  let wasApproaching = first.dist_m <= effectRadiusM * 2.2;
-  if (preOrEarly.length >= 2) {
-    const earlyDrop = preOrEarly[0].dist_m - preOrEarly[preOrEarly.length - 1].dist_m;
-    if (earlyDrop >= 0.8) wasApproaching = true;
+  // Gate 2: Pre-detonation trajectory, directional approach & defender camper exclusion
+  const preSamples = mapped.filter((m) => m.tSec <= 0.05);
+  let preSpanSec = 0;
+  let prePathU = 0;
+  let preAvgSpeedU = null;
+  let preApproachDropM = 0;
+  let preAwayDeltaM = 0;
+  if (preSamples.length >= 2) {
+    const preFirst = preSamples[0];
+    const preLast = preSamples[preSamples.length - 1];
+    preSpanSec = Math.max(0, (preLast.tick - preFirst.tick) / tickRate);
+    for (let i = 1; i < preSamples.length; i++) {
+      prePathU += Math.hypot(preSamples[i].x - preSamples[i - 1].x, preSamples[i].y - preSamples[i - 1].y);
+    }
+    preAvgSpeedU = preSpanSec > 0 ? prePathU / preSpanSec : null;
+    preApproachDropM = preFirst.dist_m - preLast.dist_m;
+    preAwayDeltaM = preLast.dist_m - preFirst.dist_m;
   }
 
-  // Compute segment speeds and detect continuous halted duration near (but outside) hazard center
+  // Defender holding/camping the same angle for 2-3s pre-detonation (preSpeed <= 45 u/s) must NOT
+  // be credited as enemy_halted for the smoke/molotov.
+  const wasPreCamping = Boolean(
+    preSamples.length >= 2 && (
+      (preSpanSec >= 2.0 && preAvgSpeedU !== null && preAvgSpeedU <= 45.0) ||
+      (preSpanSec >= 0.9 && preAvgSpeedU !== null && preAvgSpeedU <= 30.0 && preApproachDropM < 0.5)
+    )
+  );
+
+  // Enemy already rotating away toward another site before detonation should NOT count as retreated.
+  const alreadyRotatingAwayPreDet = Boolean(
+    preSpanSec >= 1.0 && preAwayDeltaM >= 1.5 && first.dist_m > effectRadiusM * 1.15
+  );
+
+  const preOrEarly = mapped.filter((m) => m.tSec >= -3.5 && m.tSec <= 1.5);
+  let wasActivelyApproaching = preApproachDropM >= 0.8;
+  if (!wasActivelyApproaching && preOrEarly.length >= 2) {
+    const upToHalfSec = preOrEarly.filter((m) => m.tSec <= 0.5);
+    const refTarget = upToHalfSec.length >= 2 ? upToHalfSec : preOrEarly;
+    const minRefDist = Math.min(...refTarget.map((m) => m.dist_m));
+    if (preOrEarly[0].dist_m - minRefDist >= 0.8 || preOrEarly[0].dist_m - preOrEarly[preOrEarly.length - 1].dist_m >= 0.8) {
+      wasActivelyApproaching = true;
+    }
+  }
+  const withinChokeEngagement = !first.wall_blocked && !alreadyRotatingAwayPreDet && first.dist_m <= effectRadiusM * 2.2;
+  const wasApproaching = Boolean(!alreadyRotatingAwayPreDet && (wasActivelyApproaching || withinChokeEngagement));
+
+  // Compute segment speeds and detect continuous UNBLOCKED halted duration near (but outside) hazard center
   let haltedDuration = 0;
   let maxHaltStartSec = null;
   let maxHaltEndSec = null;
@@ -304,7 +368,7 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
   for (let i = 0; i < postSamples.length; i++) {
     const cur = postSamples[i];
     if (cur.dist_m < minDistAfterFirst) minDistAfterFirst = cur.dist_m;
-    if (cur.dist_u <= enterThresholdU) {
+    if (!cur.wall_blocked && cur.dist_u <= enterThresholdU) {
       if (!enteredRadius) firstEnterIdx = i;
       enteredRadius = true;
     }
@@ -318,7 +382,7 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
     const speedU = segDistU / dt;
     const midDistM = (cur.dist_m + prev.dist_m) / 2;
 
-    if (speedU <= haltSpeedU && midDistM >= effectRadiusM * 0.65 && midDistM <= nearbyRadiusM) {
+    if (!cur.wall_blocked && !prev.wall_blocked && speedU <= haltSpeedU && midDistM >= effectRadiusM * 0.65 && midDistM <= nearbyRadiusM) {
       if (curHaltStart === null) curHaltStart = Math.max(0, prev.tSec);
       const segDur = cur.tSec - curHaltStart;
       if (segDur > haltedDuration) {
@@ -352,7 +416,6 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
         }
       }
     }
-    // Also detect if enemy was already heading straight through and crossed past center by >90u
     if (!pushedThroughSmoke && last.tick > postSamples[firstEnterIdx].tick) {
       const travelAfterEnterU = Math.hypot(last.x - postSamples[firstEnterIdx].x, last.y - postSamples[firstEnterIdx].y);
       if (travelAfterEnterU >= smokeRadiusU * 1.15 && last.dist_u >= smokeRadiusU * 0.5) {
@@ -363,9 +426,17 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
 
   const enteredFire = isMolotov ? enteredRadius : null;
 
-  const retreated = !pushedThroughSmoke && (
-    netDeltaM >= retreatDeltaM ||
-    (maxRetreatFromMinM >= retreatDeltaM * 1.15 && last.dist_m > first.dist_m + 1.0)
+  const engagedForRetreat = Boolean(
+    hadUnblockedEarly &&
+    !alreadyRotatingAwayPreDet &&
+    (wasActivelyApproaching || first.dist_m <= effectRadiusM * 2.2)
+  );
+  const retreated = Boolean(
+    !pushedThroughSmoke &&
+    engagedForRetreat && (
+      netDeltaM >= retreatDeltaM ||
+      (maxRetreatFromMinM >= retreatDeltaM * 1.15 && last.dist_m > first.dist_m + 1.0)
+    )
   );
 
   // Reroute check: enemy moved significantly while steering away (>= rerouteAngleDeg) from direct line to utility center
@@ -380,6 +451,8 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
   const rerouted = Boolean(
     !pushedThroughSmoke &&
     !enteredRadius &&
+    !first.wall_blocked &&
+    !alreadyRotatingAwayPreDet &&
     wasApproaching &&
     (netMoveM >= rerouteMinMoveM || totalPathM >= rerouteMinMoveM * 1.2) &&
     movedLaterally &&
@@ -388,6 +461,8 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
 
   const halted = Boolean(
     !pushedThroughSmoke &&
+    !wasPreCamping &&
+    !alreadyRotatingAwayPreDet &&
     wasApproaching &&
     haltedDuration >= haltDurationSec &&
     minPostDistM >= effectRadiusM * 0.55
@@ -407,6 +482,7 @@ function evaluateSingleEnemyTrack(mapName, centerPt, samples, context) {
 
   return {
     was_approaching: wasApproaching,
+    was_pre_camping: wasPreCamping,
     min_dist_m: roundTo(minPostDistM, 2),
     start_dist_m: roundTo(first.dist_m, 2),
     end_dist_m: roundTo(last.dist_m, 2),
@@ -508,18 +584,22 @@ export function analyzeUtilityBehaviorWindow({
     return emptyInsufficientResult({ utilityType, windowSec: clampedWindow, choke, blockedSightlines, reason: 'missing_thrower_side' });
   }
 
-  const preStartTick = detonateTick - Math.round(1.0 * rate);
+  const preBehaviorStartTick = detonateTick - Math.round(3.5 * rate);
+  const corePreStartTick = detonateTick - Math.round(1.0 * rate);
   const windowEndTick = detonateTick + Math.round(clampedWindow * rate);
+  const postWipeEndTick = detonateTick + Math.round(4.0 * rate);
   const smokeRadiusU = finiteOrNull(options.smokeRadiusU ?? utilityThrow?.radius_u) ?? DEFAULT_SMOKE_RADIUS_U;
   const moloRadiusU = finiteOrNull(options.moloRadiusU ?? utilityThrow?.radius_u) ?? DEFAULT_MOLOTOV_RADIUS_U;
   const effectRadiusM = (isSmoke ? smokeRadiusU : moloRadiusU) / UNITS_PER_METER;
+  const nearbyRadiusM = finiteOrNull(options.nearbyRadiusM) ?? DEFAULT_NEARBY_RADIUS_M;
+  const allowRampDz = Boolean(options.allowRampDz);
 
   const evalContext = {
     tickRate: rate,
     detonateTick,
     windowSec: clampedWindow,
     effectRadiusM,
-    nearbyRadiusM: finiteOrNull(options.nearbyRadiusM) ?? DEFAULT_NEARBY_RADIUS_M,
+    nearbyRadiusM,
     haltSpeedU: finiteOrNull(options.haltSpeedU) ?? DEFAULT_HALT_SPEED_U,
     haltDurationSec: finiteOrNull(options.haltDurationSec) ?? DEFAULT_HALT_DURATION_SEC,
     retreatDeltaM: finiteOrNull(options.retreatDeltaM) ?? DEFAULT_RETREAT_DELTA_M,
@@ -530,7 +610,7 @@ export function analyzeUtilityBehaviorWindow({
     isMolotov,
     smokeRadiusU,
     moloRadiusU,
-    allowRampDz: Boolean(options.allowRampDz),
+    allowRampDz,
   };
 
   let totalWindowSamples = 0;
@@ -538,22 +618,65 @@ export function analyzeUtilityBehaviorWindow({
   const perEnemy = [];
   const enemyTicksSet = new Set();
 
-  for (const [pid, rows] of tracks.entries()) {
-    // Gather alive enemy samples in [preStartTick, windowEndTick]
-    const winRows = [];
-    let isEnemy = false;
-    for (const r of rows) {
-      if (r.tick < preStartTick || r.tick > windowEndTick) continue;
-      if (r.side === enemySide) isEnemy = true;
-      else if (r.side !== null && r.side !== enemySide) continue;
-      else continue;
-      if (!r.alive) continue;
-      winRows.push(r);
-      enemyTicksSet.add(r.tick);
-    }
-    if (!isEnemy || winRows.length === 0) continue;
+  // Thrower-side wipe & zone-loss tracking inside [detonateTick - 0.5s, detonateTick + 4s]
+  let throwerObservedCount = 0;
+  let throwerKilledInWindow = 0;
+  let throwerZoneDefendersKilled = 0;
+  let throwerAlivePost4s = 0;
+  let throwerZoneAlivePost4s = 0;
+  let enemyAlivePost4s = 0;
 
-    totalWindowSamples += winRows.length;
+  for (const [pid, rows] of tracks.entries()) {
+    const winRows = [];
+    const throwerRows = [];
+    let isEnemy = false;
+    let isThrowerAlly = false;
+    for (const r of rows) {
+      if (r.tick < preBehaviorStartTick || r.tick > windowEndTick) continue;
+      if (r.side === enemySide) {
+        isEnemy = true;
+        if (r.alive) {
+          winRows.push(r);
+          if (r.tick >= corePreStartTick) {
+            enemyTicksSet.add(r.tick);
+          }
+        }
+      } else if (r.side === throwerSide && r.tick >= detonateTick - Math.round(0.5 * rate) && r.tick <= postWipeEndTick) {
+        isThrowerAlly = true;
+        throwerRows.push(r);
+      }
+    }
+
+    if (isThrowerAlly && throwerRows.length > 0) {
+      throwerObservedCount += 1;
+      const nearDet = throwerRows.filter((r) => r.tick <= detonateTick + Math.round(0.5 * rate));
+      const laterWindow = throwerRows.filter((r) => r.tick > detonateTick);
+      const tailWindow = throwerRows.filter((r) => r.tick >= detonateTick + Math.round(2.0 * rate));
+      const wasAliveAtDet = nearDet.some((r) => r.alive);
+      const deadRow = laterWindow.find((r) => r.alive === false);
+      if (deadRow && wasAliveAtDet) {
+        throwerKilledInWindow += 1;
+        const zoneAnchor = nearDet.find((r) => r.alive) || deadRow;
+        const dZone = computeSameDeckDistance(normMap, centerPt, zoneAnchor, { allowRampDz });
+        if (dZone.same_deck && dZone.distance_m !== null && dZone.distance_m <= nearbyRadiusM) {
+          throwerZoneDefendersKilled += 1;
+        }
+      }
+      const tailRef = tailWindow.length > 0 ? tailWindow[tailWindow.length - 1] : throwerRows[throwerRows.length - 1];
+      if (tailRef && tailRef.alive) {
+        throwerAlivePost4s += 1;
+        const dTail = computeSameDeckDistance(normMap, centerPt, tailRef, { allowRampDz });
+        if (dTail.same_deck && dTail.distance_m !== null && dTail.distance_m <= nearbyRadiusM) {
+          throwerZoneAlivePost4s += 1;
+        }
+      }
+    }
+
+    if (!isEnemy || winRows.length === 0) continue;
+    const enemyTail = winRows.find((r) => r.tick >= detonateTick + Math.round(1.5 * rate) && r.tick <= postWipeEndTick);
+    if (enemyTail) enemyAlivePost4s += 1;
+
+    totalWindowSamples += winRows.filter((r) => r.tick >= corePreStartTick).length;
     const outcome = evaluateSingleEnemyTrack(normMap, centerPt, winRows, evalContext);
     if (!outcome) continue;
     if (outcome.span_sec > maxSpanSec) maxSpanSec = outcome.span_sec;
@@ -566,23 +689,45 @@ export function analyzeUtilityBehaviorWindow({
     return emptyInsufficientResult({ utilityType, windowSec: clampedWindow, choke, blockedSightlines, reason: 'insufficient_window_samples' });
   }
 
-  const enemyHalted = perEnemy.some((e) => e.halted);
-  const enemyRetreated = perEnemy.some((e) => e.retreated);
-  const enemyRerouted = perEnemy.some((e) => e.rerouted);
+  const explicitPostWipeNoise = utilityThrow?.throw_snapshot?.is_post_wipe_noise === true
+    || utilityThrow?.is_post_wipe_noise === true;
+  const anyEnemyOverrun = perEnemy.some((e) => e.pushed_through_smoke === true || e.min_dist_m <= effectRadiusM * 1.5);
+  const trackPostWipeOverrun = Boolean(
+    throwerObservedCount >= 2 && (
+      (throwerKilledInWindow >= 2 && throwerAlivePost4s <= 1 && enemyAlivePost4s >= 2) ||
+      (throwerZoneDefendersKilled >= 2 && throwerZoneAlivePost4s === 0 && anyEnemyOverrun)
+    )
+  );
+  const postWipeSuppressed = explicitPostWipeNoise || trackPostWipeOverrun;
+
+  if (postWipeSuppressed) {
+    for (const e of perEnemy) {
+      e.halted = false;
+      e.retreated = false;
+      e.rerouted = false;
+      e.delay_sec = null;
+    }
+  }
+
+  const enemyHalted = !postWipeSuppressed && perEnemy.some((e) => e.halted);
+  const enemyRetreated = !postWipeSuppressed && perEnemy.some((e) => e.retreated);
+  const enemyRerouted = !postWipeSuppressed && perEnemy.some((e) => e.rerouted);
   const pushedThroughSmoke = isSmoke ? perEnemy.some((e) => e.pushed_through_smoke === true) : null;
   const enteredFire = isMolotov ? perEnemy.some((e) => e.entered_fire === true) : null;
 
   const affected = perEnemy.filter(
     (e) => e.halted || e.retreated || e.rerouted || e.pushed_through_smoke === true || e.entered_fire === true
   );
-  const delays = perEnemy.map((e) => e.delay_sec).filter((v) => v !== null && v > 0);
+  const delays = postWipeSuppressed ? [] : perEnemy.map((e) => e.delay_sec).filter((v) => v !== null && v > 0);
   const pushDelayedSec = delays.length > 0 ? roundTo(Math.max(...delays), 2) : null;
 
   let confidence = 'low';
-  if (enemyTicksSet.size >= 4 && (maxSpanSec >= 4.0 || perEnemy.length === 0)) {
-    confidence = 'high';
-  } else if (enemyTicksSet.size >= 2 && (maxSpanSec >= 2.0 || perEnemy.length === 0)) {
-    confidence = 'medium';
+  if (!postWipeSuppressed) {
+    if (enemyTicksSet.size >= 4 && (maxSpanSec >= 4.0 || perEnemy.length === 0)) {
+      confidence = 'high';
+    } else if (enemyTicksSet.size >= 2 && (maxSpanSec >= 2.0 || perEnemy.length === 0)) {
+      confidence = 'medium';
+    }
   }
 
   return {
@@ -603,6 +748,8 @@ export function analyzeUtilityBehaviorWindow({
     push_delayed_sec: pushDelayedSec,
     pushed_through_smoke: pushedThroughSmoke,
     entered_fire: enteredFire,
+    is_post_wipe_noise: postWipeSuppressed,
+    suppression_reason: postWipeSuppressed ? 'post_wipe_noise' : null,
     enemy_ids_affected: affected.map((e) => e.player_id),
     sample_count: totalWindowSamples,
     per_enemy: perEnemy,
@@ -675,6 +822,7 @@ function emptyDeathSupportResult(reason, { isTraded = false, aliveTeammatesCount
     tradeable_window: forcedSolo ? false : null,
     crossfire_support: forcedSolo ? false : null,
     crossfire_teammate_ids: [],
+    nearby_teammate_ids: [],
     smoke_blocked_support: false,
     is_clutch_forced_solo: forcedSolo,
     support_classification: isTraded ? 'traded' : (forcedSolo ? 'clutch_solo' : 'unknown'),
@@ -718,6 +866,7 @@ export function analyzeDeathSupportContext({
 
   const tradeRadiusM = finiteOrNull(options.tradeableRadiusM) ?? DEFAULT_TRADEABLE_RADIUS_M;
   const crossfireRadiusM = finiteOrNull(options.crossfireRadiusM) ?? DEFAULT_CROSSFIRE_RADIUS_M;
+  const supportRadiusM = finiteOrNull(options.supportRadiusM) ?? 25.0;
   const crossfireMinAngleDeg = finiteOrNull(options.crossfireMinAngleDeg) ?? DEFAULT_CROSSFIRE_MIN_ANGLE_DEG;
   const allowRampDz = Boolean(options.allowRampDz);
 
@@ -793,6 +942,7 @@ export function analyzeDeathSupportContext({
   let smokeBlockedSupport = false;
   let wallBlockedSupport = false;
   const crossfireMateIds = [];
+  const nearbyMates = [];
 
   for (const mate of mateCandidates) {
     const dVictim = computeSameDeckDistance(normMap, victimPt, mate, { allowRampDz });
@@ -800,6 +950,12 @@ export function analyzeDeathSupportContext({
     sameDeckCount += 1;
     if (dVictim.distance_m <= tradeRadiusM) {
       tradeableCount += 1;
+    }
+    if (dVictim.distance_m <= supportRadiusM) {
+      const mateIdStr = String(mate.player_id ?? mate.steamid ?? mate.id ?? '');
+      if (mateIdStr) {
+        nearbyMates.push({ id: mateIdStr, distance_m: dVictim.distance_m });
+      }
     }
 
     if (!attackerPt || attackerPt.level === null) continue;
@@ -843,6 +999,11 @@ export function analyzeDeathSupportContext({
     }
   }
 
+  const nearbyTeammateIds = nearbyMates
+    .sort((a, b) => a.distance_m - b.distance_m)
+    .slice(0, 4)
+    .map((m) => m.id);
+
   const tradeableWindow = tradeableCount > 0;
   const crossfireSupport = (attackerPt && attackerPt.level !== null)
     ? crossfireMateIds.length > 0
@@ -869,6 +1030,7 @@ export function analyzeDeathSupportContext({
     tradeable_window: tradeableWindow,
     crossfire_support: crossfireSupport,
     crossfire_teammate_ids: crossfireMateIds,
+    nearby_teammate_ids: nearbyTeammateIds,
     smoke_blocked_support: smokeBlockedSupport,
     wall_blocked_support: wallBlockedSupport,
     is_clutch_forced_solo: false,

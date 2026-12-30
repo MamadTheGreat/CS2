@@ -311,6 +311,25 @@
         "to": { "$ref": "#/$defs/radarPoint" },
         "blocks_utility": { "type": "boolean" },
         "blocks_sight": { "type": "boolean" },
+        "height_band": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["z_min", "z_max"],
+          "properties": {
+            "z_min": { "type": "number" },
+            "z_max": { "type": "number" }
+          }
+        },
+        "z_range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "items": false
+        },
         "notes": { "type": "string", "maxLength": 240 }
       }
     },
@@ -320,6 +339,20 @@
       "required": ["id", "rule_type", "side"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
+        "map_key": {
+          "type": "string",
+          "enum": [
+            "de_mirage",
+            "de_inferno",
+            "de_dust2",
+            "de_nuke",
+            "de_ancient",
+            "de_anubis",
+            "de_overpass",
+            "de_train",
+            "de_vertigo"
+          ]
+        },
         "rule_type": { "type": "string", "enum": ["door_break_he", "coordinated_he_exec"] },
         "side": { "$ref": "#/$defs/side" },
         "label_tag": { "type": "string", "minLength": 2, "maxLength": 48 },

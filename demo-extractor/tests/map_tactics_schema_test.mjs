@@ -90,6 +90,30 @@ export function validateMapTacticsSemanticInvariants(doc) {
       }
     }
   }
+  for (const wall of (doc.occlusion_walls || [])) {
+    if (!wall || typeof wall !== 'object') continue;
+    if (seenIds.has(wall.id)) {
+      errs.push(`duplicate tactical id "${wall.id}" in occlusion_walls`);
+    }
+    seenIds.add(wall.id);
+    if (!expectMulti && wall.level && wall.level !== 'shared') {
+      errs.push(`single-level map ${doc.map_name} occlusion_wall "${wall.id}" must use level "shared", got "${wall.level}"`);
+    }
+    if (wall.height_band && wall.height_band.z_min > wall.height_band.z_max) {
+      errs.push(`occlusion_wall "${wall.id}" height_band z_min > z_max`);
+    }
+    if (Array.isArray(wall.z_range) && wall.z_range.length === 2 && wall.z_range[0] > wall.z_range[1]) {
+      errs.push(`occlusion_wall "${wall.id}" z_range[0] > z_range[1]`);
+    }
+  }
+  for (const rule of (doc.map_specific_rules || [])) {
+    if (!rule || typeof rule !== 'object') continue;
+    if (!rule.map_key) {
+      errs.push(`map_specific_rule "${rule.id}" is missing required map_key`);
+    } else if (rule.map_key !== doc.map_name) {
+      errs.push(`map_specific_rule "${rule.id}" map_key "${rule.map_key}" != map_name "${doc.map_name}"`);
+    }
+  }
   return errs;
 }
 
@@ -324,7 +348,9 @@ export function runMapTacticsSchemaTests({ quiet = false } = {}) {
   mutate((d) => { d.retake_lanes[0].choke_ids = ['missing_choke_id']; }, 'dangling retake choke_id');
   mutate((d) => { d.choke_points[0].id = d.common_holds[0].id; }, 'duplicate id across sections');
   mutate((d) => { d.is_multi_level = true; }, 'is_multi_level mismatch with z_threshold');
-  pass('All 11 negative schema & semantic rejections enforced cleanly');
+  mutate((d) => { d.map_specific_rules = [{ id: 'bad_rule_no_key', rule_type: 'coordinated_he_exec', side: 'T' }]; }, 'map_specific_rule missing map_key');
+  mutate((d) => { d.map_specific_rules = [{ id: 'bad_rule_wrong_key', map_key: 'de_nuke', rule_type: 'door_break_he', side: 'T' }]; }, 'map_specific_rule mismatched map_key');
+  pass('All 13 negative schema & semantic rejections enforced cleanly');
 
   // 4. All 9 real calibrated map tactics files under demo-extractor/data/map_tactics/<map>.json
   let totalChokes = 0;
@@ -332,6 +358,7 @@ export function runMapTacticsSchemaTests({ quiet = false } = {}) {
   let totalHolds = 0;
   let totalSightlines = 0;
   let totalRetakes = 0;
+  let totalWalls = 0;
   for (const mapName of SUPPORTED_CALLOUT_MAPS) {
     const filePath = path.join(MAP_TACTICS_DIR, `${mapName}.json`);
     assert.ok(fs.existsSync(filePath), `Missing map tactics file: ${filePath}`);
@@ -374,15 +401,29 @@ export function runMapTacticsSchemaTests({ quiet = false } = {}) {
       assert.deepEqual([...levelsSeen], ['shared'], `${mapName}: single-level map must use only "shared"`);
     }
 
+    const walls = doc.occlusion_walls || [];
+    assert.ok(walls.length >= 8, `${mapName}: expected >=8 occlusion_walls, got ${walls.length}`);
+    const wallLevels = new Set(walls.map((w) => w.level));
+    if (refMeta.z_threshold !== null) {
+      assert.ok(wallLevels.has('upper') && wallLevels.has('lower'), `${mapName}: multi-level occlusion_walls must cover both upper and lower`);
+      assert.ok(walls.every((w) => Boolean(w.height_band || w.z_range)), `${mapName}: multi-level occlusion_walls must declare height_band or z_range`);
+    } else {
+      assert.deepEqual([...wallLevels], ['shared'], `${mapName}: single-level occlusion_walls must use only "shared"`);
+    }
+    for (const rule of (doc.map_specific_rules || [])) {
+      assert.equal(rule.map_key, mapName, `${mapName}: map_specific_rule "${rule.id}" must lock map_key="${mapName}"`);
+    }
+
     totalChokes += doc.choke_points.length;
     totalEntrances += doc.bombsite_entrances.length;
     totalHolds += doc.common_holds.length;
     totalSightlines += doc.key_sightlines.length;
     totalRetakes += doc.retake_lanes.length;
+    totalWalls += walls.length;
   }
   pass(
-    'All 9 calibrated map tactics JSON files pass schema, radar_meta, callout & multi-level checks',
-    `9/9 maps · chokes=${totalChokes}, entrances=${totalEntrances}, holds=${totalHolds}, sightlines=${totalSightlines}, retakes=${totalRetakes}`
+    'All 9 calibrated map tactics JSON files pass schema, radar_meta, callout, occlusion_walls & multi-level checks',
+    `9/9 maps · chokes=${totalChokes}, entrances=${totalEntrances}, holds=${totalHolds}, sightlines=${totalSightlines}, retakes=${totalRetakes}, walls=${totalWalls}`
   );
 
   if (!quiet) {

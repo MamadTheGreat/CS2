@@ -343,11 +343,129 @@
       "to": { "x": 850, "y": 340 },
       "blocks_utility": false,
       "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_mid_temple_west",
+      "name": "West Mid / Palace vs Dark Solid Divider",
+      "level": "shared",
+      "from": { "x": 458, "y": 390 },
+      "to": { "x": 458, "y": 450 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_palace_ct_east",
+      "name": "Palace East vs A Heaven Solid Wall",
+      "level": "shared",
+      "from": { "x": 612, "y": 350 },
+      "to": { "x": 612, "y": 410 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_mid_connector_west",
+      "name": "Mid vs Connector West Solid Divider",
+      "level": "shared",
+      "from": { "x": 592, "y": 462 },
+      "to": { "x": 592, "y": 520 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_canal_north_wall",
+      "name": "North Canal Bank Solid Wall",
+      "level": "shared",
+      "from": { "x": 438, "y": 548 },
+      "to": { "x": 490, "y": 548 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_bridge_canal_south",
+      "name": "South Canal / Bridge Courtyard Wall",
+      "level": "shared",
+      "from": { "x": 458, "y": 648 },
+      "to": { "x": 506, "y": 648 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_bridge_a_main_void",
+      "name": "Bridge / Mid vs A Main South Building",
+      "level": "shared",
+      "from": { "x": 616, "y": 650 },
+      "to": { "x": 662, "y": 650 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_b_site_pillar",
+      "name": "B Site Central Stone Pillar",
+      "level": "shared",
+      "from": { "x": 304, "y": 494 },
+      "to": { "x": 318, "y": 508 },
+      "blocks_utility": false,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_b_site_back_divider",
+      "name": "B Site vs Back B / B Long Wall",
+      "level": "shared",
+      "from": { "x": 242, "y": 462 },
+      "to": { "x": 242, "y": 520 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_b_ruins_t_void",
+      "name": "B Main / Ruins vs Bridge South Void",
+      "level": "shared",
+      "from": { "x": 375, "y": 742 },
+      "to": { "x": 430, "y": 742 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_a_main_alley_void",
+      "name": "Mid East vs A Main / Boat Solid Void",
+      "level": "shared",
+      "from": { "x": 680, "y": 452 },
+      "to": { "x": 722, "y": 452 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_a_site_boat_pillar",
+      "name": "A Site / Walkway vs East Boat Wall",
+      "level": "shared",
+      "from": { "x": 810, "y": 486 },
+      "to": { "x": 875, "y": 486 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_dark_b_ct_divider",
+      "name": "Dark / Temple vs B CT Solid Divider",
+      "level": "shared",
+      "from": { "x": 368, "y": 370 },
+      "to": { "x": 368, "y": 420 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "anubis_wall_heaven_ct_east",
+      "name": "North-East CT vs A Site Solid Corner",
+      "level": "shared",
+      "from": { "x": 690, "y": 206 },
+      "to": { "x": 742, "y": 206 },
+      "blocks_utility": true,
+      "blocks_sight": true
     }
   ],
   "map_specific_rules": [
     {
       "id": "anubis_t_mid_he_exec",
+      "map_key": "de_anubis",
       "rule_type": "coordinated_he_exec",
       "side": "T",
       "label_tag": "coordinated_he_exec",

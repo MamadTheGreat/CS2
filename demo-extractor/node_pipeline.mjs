@@ -10,6 +10,7 @@ import {
   RADAR_CANVAS_SIZE,
   getMapRadarMeta,
   isMapSupportedForCallouts,
+  normalizeMapName,
   resolveBombPlantCallout,
   resolveCalloutFromEvent,
   resolveCalloutFromEventDetailed,
@@ -38,6 +39,8 @@ import {
   analyzeRoundDeathContexts,
 } from './tactical_behavior.mjs';
 import {
+  computeSameDeckDistance,
+  isSegmentBlockedByWall,
   loadMapTactics,
 } from './tactical_geometry.mjs';
 
@@ -7584,6 +7587,19 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       list.push(sr);
     }
   }
+  const playerTicksByRoundForDeaths = new Map();
+  if (Array.isArray(parsed.datasets?.player_ticks) && parsed.datasets.player_ticks.length) {
+    for (const pt of parsed.datasets.player_ticks) {
+      const rn = roundForRow(pt);
+      if (rn == null) continue;
+      let list = playerTicksByRoundForDeaths.get(rn);
+      if (!list) {
+        list = [];
+        playerTicksByRoundForDeaths.set(rn, list);
+      }
+      list.push(pt);
+    }
+  }
   const grenadeRowsWithRound = [];
   for (const g of grenades) {
     const rn = roundForRow(g);
@@ -7695,20 +7711,68 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     });
   }
 
+  const MAX_DETONATE_MATCH_SEC = 10.5;
+  const MAX_DETONATE_ANOMALY_SEC = 12.0;
+  const MAX_DETONATE_SPATIAL_DIST_U = 120;
+  const MAX_DETONATE_ENTITY_DIST_U = 320;
+  const maxDetonateMatchTicks = Math.round(tickRate * MAX_DETONATE_MATCH_SEC);
+  const maxDetonateAnomalyTicks = Math.round(tickRate * MAX_DETONATE_ANOMALY_SEC);
+  const maxPreThrowJitterTicks = Math.round(tickRate * 0.5);
+  const isExpiredSourceEvent = (det) => {
+    const src = String(det?.source_event ?? det?.event_name ?? det?.event ?? '').toLowerCase();
+    return src.includes('expired') || src.includes('fade');
+  };
+  const detonateTypesCompatible = (grpType, detType) => {
+    if (grpType === detType) return true;
+    if ((grpType === 'molotov' || grpType === 'incgrenade') && (detType === 'molotov' || detType === 'incgrenade')) {
+      return true;
+    }
+    return false;
+  };
+  const fallbackDetonateFlightTicks = (normType) => {
+    if (normType === 'smokegrenade') return Math.round(tickRate * 2.0);
+    if (normType === 'hegrenade') return Math.round(tickRate * 1.7);
+    if (normType === 'molotov' || normType === 'incgrenade') return Math.round(tickRate * 1.8);
+    if (normType === 'flashbang') return Math.round(tickRate * 1.6);
+    if (normType === 'decoy') return Math.round(tickRate * 2.0);
+    return maxDetonateMatchTicks;
+  };
+
   const detonateRowsForRecovery = [
-    ...(Array.isArray(parsed.eventDetonations?.flashes) ? parsed.eventDetonations.flashes : []),
-    ...(Array.isArray(parsed.eventDetonations?.hes) ? parsed.eventDetonations.hes : []),
-    ...(Array.isArray(parsed.eventDetonations?.decoys) ? parsed.eventDetonations.decoys : []),
-    ...smokes.map((s) => ({
-      tick: num(s.start_tick ?? s.tick),
-      round_num: roundForRow(s),
-      entity_id: s.entity_id ?? null,
-      thrower_steamid: sidStr(s.thrower_steamid),
-      type: 'smokegrenade',
-      x: s.x ?? null,
-      y: s.y ?? null,
-      z: s.z ?? null,
-    })),
+    ...(Array.isArray(parsed.eventDetonations?.flashes) ? parsed.eventDetonations.flashes : []).map((d) => ({ ...d, source_event: d.source_event || 'flashbang_detonate' })),
+    ...(Array.isArray(parsed.eventDetonations?.hes) ? parsed.eventDetonations.hes : []).map((d) => ({ ...d, source_event: d.source_event || 'hegrenade_detonate' })),
+    ...(Array.isArray(parsed.eventDetonations?.decoys) ? parsed.eventDetonations.decoys : []).map((d) => ({ ...d, source_event: d.source_event || 'decoy_detonate' })),
+    ...smokes
+      .filter((s) => !isExpiredSourceEvent(s) && finiteOrNull(s.start_tick ?? s.tick) != null)
+      .map((s) => ({
+        tick: num(s.start_tick ?? s.tick),
+        round_num: roundForRow(s),
+        entity_id: s.entity_id ?? null,
+        thrower_steamid: sidStr(s.thrower_steamid),
+        type: 'smokegrenade',
+        source_event: 'smokegrenade_detonate',
+        x: s.x ?? null,
+        y: s.y ?? null,
+        z: s.z ?? null,
+      })),
+  ].filter((d) => !isExpiredSourceEvent(d));
+
+  // Include inferno_startburn strictly for matching molotov/incgrenade detonation ticks without inflating recovery counts.
+  const detonateRowsForMatching = [
+    ...detonateRowsForRecovery,
+    ...fires
+      .filter((f) => !isExpiredSourceEvent(f) && finiteOrNull(f.start_tick ?? f.tick) != null)
+      .map((f) => ({
+        tick: num(f.start_tick ?? f.tick),
+        round_num: roundForRow(f),
+        entity_id: f.entity_id ?? null,
+        thrower_steamid: sidStr(f.thrower_steamid),
+        type: 'molotov',
+        source_event: 'inferno_startburn',
+        x: f.x ?? null,
+        y: f.y ?? null,
+        z: f.z ?? null,
+      })),
   ];
 
   // Build entity -> detonate z fallback so null-z projectile trajectories preserve real 3D height
@@ -7727,6 +7791,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
 
   const utilityByRound = new Map();
   let skippedTraj = 0;
+  let clampedDetonateAnomaliesCount = 0;
+  let resolvedUtilityThrowsCount = 0;
   for (const grp of grenadeGroups) {
     grp.points.sort((a, b) => num(a.tick) - num(b.tick));
     const fallbackZ = grp.entityId != null
@@ -7791,43 +7857,77 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const grpEntStr = grp.entityId != null && String(grp.entityId).trim() !== '' && String(grp.entityId).trim() !== '0'
       ? String(grp.entityId).trim()
       : null;
-    // Match the real detonation event tick so smoke fade/expire or HE despawn ticks never masquerade as detonate_tick.
+    // Match strictly real detonation events (smokegrenade_detonate / inferno_startburn / flashbang_detonate / hegrenade_detonate / decoy_detonate)
+    // within <= 10.5s of throw_tick so smoke fade/expire ticks or reused entity IDs never masquerade as detonate_tick (v7.0 Action 1.2.2).
     let matchedDet = null;
+    let matchedDetTier = Infinity;
     let matchedDetScore = Infinity;
-    for (const det of detonateRowsForRecovery) {
+    for (const det of detonateRowsForMatching) {
+      if (isExpiredSourceEvent(det)) continue;
       const dRn = det.round_num != null ? det.round_num : roundForRow(det);
       if (dRn != null && grp.rn != null && dRn !== grp.rn) continue;
-      if (normalizeUtilityType(det.type) !== grpNormType) continue;
+      const dNormType = normalizeUtilityType(det.type);
+      if (!detonateTypesCompatible(grpNormType, dNormType)) continue;
       const dTick = Math.max(0, Math.round(num(det.tick)));
-      if (dTick < grpThrowTick - Math.round(tickRate * 0.5) || dTick > trajEndTick + Math.round(tickRate * 1.5)) continue;
+      const dt = dTick - grpThrowTick;
+      if (dt < -maxPreThrowJitterTicks || dt > maxDetonateMatchTicks) continue;
+      const dx = finiteOrNull(det.x);
+      const dy = finiteOrNull(det.y);
+      const detDistU = (dx != null && dy != null && endPos)
+        ? Math.hypot(dx - endPos.x, dy - endPos.y)
+        : null;
       const dEntStr = det.entity_id != null && String(det.entity_id).trim() !== '' && String(det.entity_id).trim() !== '0'
         ? String(det.entity_id).trim()
         : null;
       const dSid = sidStr(det.thrower_steamid);
-      if (grpEntStr && dEntStr && grpEntStr === dEntStr) {
-        const dtScore = Math.abs(dTick - grpThrowTick);
-        if (dtScore < matchedDetScore) {
-          matchedDet = det;
-          matchedDetScore = dtScore;
+
+      let tier = Infinity;
+      let score = Infinity;
+      if (grpEntStr && dEntStr && grpEntStr === dEntStr && (detDistU == null || detDistU <= MAX_DETONATE_ENTITY_DIST_U)) {
+        tier = 0;
+        score = Math.abs(dt) + (detDistU != null ? detDistU * 0.25 : 0);
+      } else if (grp.sid && dSid && grp.sid === dSid && dt >= 0) {
+        if (detDistU != null && detDistU <= MAX_DETONATE_SPATIAL_DIST_U) {
+          tier = 1;
+          score = dt + detDistU * 0.5;
+        } else if (detDistU == null) {
+          tier = 2;
+          score = dt;
         }
-        continue;
+      } else if (detDistU != null && detDistU <= MAX_DETONATE_SPATIAL_DIST_U && dt >= 0) {
+        tier = 3;
+        score = dt + detDistU * 0.5;
       }
-      if (matchedDet && grpEntStr && matchedDet.entity_id != null && String(matchedDet.entity_id).trim() === grpEntStr) continue;
-      if (grp.sid && dSid && grp.sid === dSid) {
-        const dt = dTick - grpThrowTick;
-        if (dt >= 0 && dt <= Math.round(tickRate * 6.5) && dt < matchedDetScore) {
-          matchedDet = det;
-          matchedDetScore = dt;
-        }
+
+      if (tier < matchedDetTier || (tier === matchedDetTier && score < matchedDetScore)) {
+        matchedDet = det;
+        matchedDetTier = tier;
+        matchedDetScore = score;
       }
     }
-    const realDetonateTick = matchedDet
-      ? Math.max(grpThrowTick, Math.round(num(matchedDet.tick)))
-      : (grpNormType === 'smokegrenade' && (trajEndTick - grpThrowTick) > Math.round(tickRate * 8)
-        ? grpThrowTick + Math.round(tickRate * 2.0)
-        : (grpNormType === 'hegrenade' && (trajEndTick - grpThrowTick) > Math.round(tickRate * 4.5)
-          ? grpThrowTick + Math.round(tickRate * 1.7)
-          : trajEndTick));
+
+    const rawFlightTicks = trajEndTick - grpThrowTick;
+    let realDetonateTick;
+    if (matchedDet) {
+      realDetonateTick = Math.max(grpThrowTick, Math.round(num(matchedDet.tick)));
+    } else if (rawFlightTicks > maxDetonateMatchTicks) {
+      realDetonateTick = grpThrowTick + fallbackDetonateFlightTicks(grpNormType);
+      clampedDetonateAnomaliesCount += 1;
+    } else if (grpNormType === 'smokegrenade' && rawFlightTicks > Math.round(tickRate * 8.5)) {
+      realDetonateTick = grpThrowTick + Math.round(tickRate * 2.0);
+      clampedDetonateAnomaliesCount += 1;
+    } else if (grpNormType === 'hegrenade' && rawFlightTicks > Math.round(tickRate * 4.5)) {
+      realDetonateTick = grpThrowTick + Math.round(tickRate * 1.7);
+      clampedDetonateAnomaliesCount += 1;
+    } else {
+      realDetonateTick = trajEndTick;
+    }
+    if ((realDetonateTick - grpThrowTick) > maxDetonateAnomalyTicks) {
+      realDetonateTick = grpThrowTick + fallbackDetonateFlightTicks(grpNormType);
+      clampedDetonateAnomaliesCount += 1;
+    }
+    resolvedUtilityThrowsCount += 1;
+
     const list = utilityByRound.get(grp.rn) || [];
     list.push({
       throw_id: `r${grp.rn}:u${list.length + 1}`,
@@ -7847,6 +7947,16 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     });
     utilityByRound.set(grp.rn, list);
   }
+  if (resolvedUtilityThrowsCount > 0) {
+    qualityChecks.push({
+      check_id: 'utility_detonation_window',
+      status: clampedDetonateAnomaliesCount > 0 ? 'warning' : 'passed',
+      message: clampedDetonateAnomaliesCount > 0
+        ? `Clamped ${clampedDetonateAnomaliesCount} of ${resolvedUtilityThrowsCount} utility throw(s) whose unmatched trajectory exceeded ${MAX_DETONATE_MATCH_SEC}s/${MAX_DETONATE_ANOMALY_SEC}s to prevent expire_as_detonate anomalies.`
+        : `All ${resolvedUtilityThrowsCount} utility throw(s) resolved detonation ticks within <= ${MAX_DETONATE_ANOMALY_SEC}s without expire_as_detonate anomalies.`,
+      round_id: null,
+    });
+  }
 
   // Recover throws whose projectiles were omitted by parseGrenades (e.g. orphan players or null-coord smoke rows in POV demos)
   let recoveredDetonateThrowsCount = 0;
@@ -7860,7 +7970,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const candidateKeys = normType === 'molotov' || normType === 'incgrenade'
       ? [`${rn}|${sid}|molotov`, `${rn}|${sid}|incgrenade`]
       : [`${rn}|${sid}|${normType}`];
-    const maxWindow = Math.round(tickRate * 14);
+    const maxWindow = maxDetonateMatchTicks;
     let best = null;
     let bestDt = Infinity;
     for (const k of candidateKeys) {
@@ -8903,6 +9013,25 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     if (w === 'bayonet' || w.startsWith('knife')) return 'knife';
     return w;
   };
+  const classifyActiveWeaponCategory = (rawWeapon) => {
+    const w = canonicalizeWeaponId(rawWeapon);
+    if (!w || w === 'unknown') return { weapon: null, category: null };
+    if (w === 'c4') return { weapon: 'c4', category: 'c4' };
+    const cat = WEAPON_CATALOG[w]?.category || null;
+    if (cat === 'heavy') return { weapon: w, category: 'rifle' };
+    if (
+      cat === 'utility'
+      || cat === 'rifle'
+      || cat === 'smg'
+      || cat === 'pistol'
+      || cat === 'sniper'
+      || cat === 'shotgun'
+      || cat === 'melee'
+    ) {
+      return { weapon: w, category: cat };
+    }
+    return { weapon: w, category: null };
+  };
   const getWeaponMeta = (weaponId) => {
     const known = WEAPON_CATALOG[weaponId];
     if (known) return known;
@@ -9128,9 +9257,12 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     ovRound,
     rPlantEv,
     rThrows,
-    deadList,
-    tradedSet,
-    firstKillEv,
+    roundClutchEvents,
+    roundEndLimit,
+    tickRate: tickRateIn,
+    mapName,
+    activeWinRosterCount,
+    activeLoseRosterCount,
     playerTeam,
   }) => {
     if (isKnifeRound) return null;
@@ -9139,8 +9271,30 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     const winnerSide = winnerSideRaw === 'CT' || winnerSideRaw === 'T' ? winnerSideRaw : null;
     if (!winnerTeam || !winnerSide) return null;
 
+    const tRate = tickRateIn > 0 ? tickRateIn : 64;
+    const localTradeWindowTicks = Math.round(tRate * 5);
     const reasonRaw = String(dr?.outcome?.reason ?? '').trim().toLowerCase();
     const events = Array.isArray(dr?.events) ? dr.events : [];
+    const loserTeam = Object.keys(dr?.side_by_team || {}).find((tid) => tid && tid !== winnerTeam) || null;
+    const loserSide = winnerSide === 'CT' ? 'T' : 'CT';
+    const liveStartTick = finiteOrNull(dr?.boundaries?.live_start_tick ?? dr?.boundaries?.start_tick);
+    const liveEndLimit = finiteOrNull(roundEndLimit ?? dr?.boundaries?.official_end_tick ?? dr?.boundaries?.end_tick);
+
+    const resolveEvSideAndTeam = (ev, targetIdx = null) => {
+      if (targetIdx == null) {
+        const pid = ev?.actor_id || null;
+        const sid = pid ? String(pid).replace(/^steam:/, '') : '';
+        const tm = (sid ? playerTeam.get(sid) : null) || ev?.team_id || null;
+        const sd = (tm ? dr?.side_by_team?.[tm] : null) || sideFromTeamNum(ev?.data?.attacker_side) || ev?.side || null;
+        return { pid, tm, sd };
+      }
+      const pid = ev?.target_ids?.[targetIdx] || null;
+      const sid = pid ? String(pid).replace(/^steam:/, '') : '';
+      const tm = sid ? (playerTeam.get(sid) || null) : null;
+      const sd = (tm ? dr?.side_by_team?.[tm] : null) || sideFromTeamNum(ev?.data?.victim_side) || null;
+      return { pid, tm, sd };
+    };
+
     const hasDefuseEv = events.some((e) => {
       if (e?.type !== 'bomb') return false;
       const n = String(e.data?.event || '').toLowerCase();
@@ -9151,7 +9305,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       const n = String(e.data?.event || '').toLowerCase();
       return n.includes('explod') || n.includes('detonat') || n.includes('bombed');
     });
-    const isTimeSaved = winnerSide === 'CT' && !rPlantEv && (
+
+    // Priority 1: CT timer win without planted/exploded bomb
+    const isTimeSaved = winnerSide === 'CT' && !rPlantEv && !hasExplodeEv && (
       reasonRaw === '12' ||
       reasonRaw.includes('target_saved') ||
       reasonRaw.includes('targetsaved') ||
@@ -9160,25 +9316,262 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     );
     if (isTimeSaved) return 'time_expired';
 
-    const specialTags = Array.isArray(ovRound?.economy_special_tags) ? ovRound.economy_special_tags : [];
-    const buyByTeam = ovRound?.economy_tag_by_team && typeof ovRound.economy_tag_by_team === 'object'
+    // Step 1 (Filter): remove post-round-end kills, self-eliminations, disconnects, world kills & teamkills for opening/untraded/collapse
+    const cleanKills = [];
+    const liveAllDeaths = [];
+    let loserTeamkillCount = 0;
+
+    for (const e of events) {
+      if (e?.type !== 'kill' || e.tick == null) continue;
+      const tk = num(e.tick);
+      if (liveEndLimit != null && tk > liveEndLimit) continue;
+      if (e.data?.elimination_kind === 'disconnect') continue;
+      const { pid: att, tm: aTm, sd: aSd } = resolveEvSideAndTeam(e, null);
+      const { pid: vic, tm: vTm, sd: vSd } = resolveEvSideAndTeam(e, 0);
+      if (!vic) continue;
+
+      const isSelfOrWorld = Boolean(
+        e.data?.elimination_kind === 'self_elimination' ||
+        String(e.weapon_id || '').toLowerCase() === 'world' ||
+        !att ||
+        att === vic
+      );
+      const isTeamKill = Boolean(
+        !isSelfOrWorld && (
+          e.data?.teamkill === true ||
+          (aTm && vTm && aTm === vTm) ||
+          ((!aTm || !vTm) && aSd && vSd && aSd === vSd)
+        )
+      );
+
+      if (isTeamKill && ((loserTeam && vTm === loserTeam) || (!vTm && vSd === loserSide))) {
+        loserTeamkillCount += 1;
+      }
+
+      if (liveStartTick == null || tk >= liveStartTick) {
+        liveAllDeaths.push({ ev: e, tick: tk, vic, vTm, vSd });
+      }
+
+      if (isSelfOrWorld || isTeamKill || e.data?.credits_player_kill_stat === false) continue;
+      cleanKills.push({ ev: e, tick: tk, att, aTm, aSd, vic, vTm, vSd });
+    }
+    cleanKills.sort((a, b) => a.tick - b.tick);
+    liveAllDeaths.sort((a, b) => a.tick - b.tick);
+
+    // Economy helpers (using both deep economy and overview round economy tags)
+    const specialTags = Array.isArray(ovRound?.economy_special_tags)
+      ? ovRound.economy_special_tags
+      : (Array.isArray(dr?.economy?.special_tags) ? dr.economy.special_tags : []);
+    const buyByTeam = (dr?.economy?.team_buy_categories && typeof dr.economy.team_buy_categories === 'object'
+      ? dr.economy.team_buy_categories
+      : null) || (ovRound?.economy_tag_by_team && typeof ovRound.economy_tag_by_team === 'object'
       ? ovRound.economy_tag_by_team
-      : {};
-    const loserTeam = Object.keys(dr?.side_by_team || {}).find((tid) => tid && tid !== winnerTeam) || null;
+      : {});
     const winBuy = buyByTeam[winnerTeam] || null;
     const loseBuy = loserTeam ? (buyByTeam[loserTeam] || null) : null;
+    const winAvgEq = finiteOrNull(dr?.economy?.team_avg_equipment_values?.[winnerTeam])
+      ?? (finiteOrNull(dr?.economy?.team_start_values?.[winnerTeam]) != null ? Number(dr.economy.team_start_values[winnerTeam]) / 5 : null);
+    const loseAvgEq = loserTeam
+      ? (finiteOrNull(dr?.economy?.team_avg_equipment_values?.[loserTeam])
+        ?? (finiteOrNull(dr?.economy?.team_start_values?.[loserTeam]) != null ? Number(dr.economy.team_start_values[loserTeam]) / 5 : null))
+      : null;
+    const winnerAvgDeficit = (winAvgEq != null && loseAvgEq != null) ? (loseAvgEq - winAvgEq) : null;
+    const loserAvgDeficit = (winAvgEq != null && loseAvgEq != null) ? (winAvgEq - loseAvgEq) : null;
+    const isPistolBoth = (winBuy === 'pistol' && loseBuy === 'pistol')
+      || (specialTags.includes('pistol_round') && (!winBuy || !loseBuy));
+
+    // Priority 2: Eco upset (eco/pistol vs higher buy OR >= $1800 avg equipment deficit against winner)
     const isEcoUpset = specialTags.includes('eco_win') || (
-      !specialTags.includes('pistol_round') &&
-      (winBuy === 'eco' || winBuy === 'pistol') &&
-      (loseBuy === 'full_buy' || loseBuy === 'half_buy' || loseBuy === 'force')
+      !isPistolBoth && (
+        ((winBuy === 'eco' || winBuy === 'pistol') && (loseBuy === 'full_buy' || loseBuy === 'half_buy' || loseBuy === 'force')) ||
+        (winnerAvgDeficit != null && winnerAvgDeficit >= 1800 && (!winBuy || winBuy !== 'full_buy'))
+      )
     );
     if (isEcoUpset) return 'eco_upset';
 
+    // Priority 3: Direct 1vX clutch win by winning team
     const clutch = ovRound?.clutch_summary;
-    if (clutch && clutch.won === true && clutch.team_id && clutch.team_id === winnerTeam) {
-      return 'clutch_win';
+    const winnerWonClutch = Boolean(
+      (clutch && clutch.won === true && clutch.team_id && clutch.team_id === winnerTeam) ||
+      (Array.isArray(roundClutchEvents) && roundClutchEvents.some((c) => c.won === true && c.team_id === winnerTeam))
+    );
+    if (winnerWonClutch) return 'clutch_win';
+
+    // Severe economic deficit guard on loser (prevents eco/save teams getting tagged with advantage_thrown or utility_gap)
+    const loserSevereEconDeficit = Boolean(
+      (loseBuy === 'eco' && (winBuy === 'full_buy' || winBuy === 'half_buy' || winBuy === 'force')) ||
+      (loseBuy === 'pistol' && !isPistolBoth) ||
+      (loserAvgDeficit != null && loserAvgDeficit >= 2200 && loseBuy !== 'full_buy')
+    );
+
+    // Priority 4: advantage_thrown (loser reached 5v3/2+ advantage OR sustained >=4.0s 5v4 after first kill without severe econ deficit)
+    if (!loserSevereEconDeficit && liveAllDeaths.length > 0 && loserTeam) {
+      const winStart = Math.max(1, Number.isFinite(activeWinRosterCount) && activeWinRosterCount > 0 ? activeWinRosterCount : 5);
+      const loseStart = Math.max(1, Number.isFinite(activeLoseRosterCount) && activeLoseRosterCount > 0 ? activeLoseRosterCount : 5);
+      let wAlive = winStart;
+      let lAlive = loseStart;
+      const deadSeen = new Set();
+      let loserHadTwoPlusAdv = false;
+      let sustainedFromOpening5v4Sec = 0;
+      let maxSustained5v4Sec = 0;
+      let tracking5v4Streak = false;
+      let prevTick = liveStartTick ?? liveAllDeaths[0].tick;
+
+      // Group live deaths by exact tick
+      const batches = [];
+      for (const d of liveAllDeaths) {
+        const last = batches[batches.length - 1];
+        if (last && last.tick === d.tick) last.items.push(d);
+        else batches.push({ tick: d.tick, items: [d] });
+      }
+
+      for (const batch of batches) {
+        const dtSec = Math.max(0, (batch.tick - prevTick) / tRate);
+        if (lAlive > wAlive) {
+          if (lAlive === loseStart && wAlive === winStart - 1 && wAlive >= 1) {
+            tracking5v4Streak = true;
+          }
+          if (tracking5v4Streak) {
+            sustainedFromOpening5v4Sec += dtSec;
+            if (sustainedFromOpening5v4Sec > maxSustained5v4Sec) {
+              maxSustained5v4Sec = sustainedFromOpening5v4Sec;
+            }
+          }
+        } else {
+          tracking5v4Streak = false;
+          sustainedFromOpening5v4Sec = 0;
+        }
+        prevTick = batch.tick;
+
+        for (const item of batch.items) {
+          if (deadSeen.has(item.vic)) continue;
+          deadSeen.add(item.vic);
+          const isWinVictim = (item.vTm && item.vTm === winnerTeam) || (!item.vTm && item.vSd === winnerSide);
+          const isLoseVictim = (item.vTm && item.vTm === loserTeam) || (!item.vTm && item.vSd === loserSide);
+          if (isWinVictim) wAlive = Math.max(0, wAlive - 1);
+          else if (isLoseVictim) lAlive = Math.max(0, lAlive - 1);
+        }
+
+        if ((lAlive - wAlive) >= 2 && lAlive >= 2) {
+          loserHadTwoPlusAdv = true;
+        }
+      }
+
+      if (wAlive > 0 && lAlive > wAlive && liveEndLimit != null && liveEndLimit > prevTick) {
+        const tailSec = (liveEndLimit - prevTick) / tRate;
+        if (lAlive === loseStart && wAlive === winStart - 1) tracking5v4Streak = true;
+        if (tracking5v4Streak) {
+          sustainedFromOpening5v4Sec += tailSec;
+          if (sustainedFromOpening5v4Sec > maxSustained5v4Sec) {
+            maxSustained5v4Sec = sustainedFromOpening5v4Sec;
+          }
+        }
+      }
+
+      if (loserHadTwoPlusAdv || maxSustained5v4Sec >= 4.0) {
+        return 'advantage_thrown';
+      }
     }
 
+    // Reconstruct clean per-kill trade graph (excluding TK, self-kills, and post-round-end kills)
+    const cleanDeadList = [];
+    const cleanTradedSet = new Set();
+    for (const k of cleanKills) {
+      for (const prev of cleanDeadList) {
+        if (cleanTradedSet.has(prev.vic)) continue;
+        const dt = k.tick - prev.tick;
+        const sameVictimTeam = (k.aTm && prev.vicTeam)
+          ? k.aTm === prev.vicTeam
+          : Boolean(k.aSd && prev.vicSide && k.aSd === prev.vicSide);
+        if (
+          k.att &&
+          prev.vic !== k.vic &&
+          prev.killer === k.vic &&
+          k.att !== prev.vic &&
+          sameVictimTeam &&
+          dt >= 0 &&
+          dt <= localTradeWindowTicks
+        ) {
+          cleanTradedSet.add(prev.vic);
+        }
+      }
+      if (!cleanDeadList.some((d) => d.vic === k.vic)) {
+        cleanDeadList.push({
+          vic: k.vic,
+          vicTeam: k.vTm,
+          vicSide: k.vSd,
+          killer: k.att,
+          tick: k.tick,
+          pos: k.ev?.target_position || k.ev?.position || null,
+          callout: k.ev?.target_area_callout || k.ev?.area_callout || null,
+          isPreMarkedTrade: Boolean(k.ev?.data?.is_trade),
+        });
+      }
+    }
+
+    const loserValidDeaths = cleanDeadList.filter((d) => (
+      loserTeam && d.vicTeam ? d.vicTeam === loserTeam : (d.vicSide && d.vicSide === loserSide)
+    ));
+    const winnerValidDeaths = cleanDeadList.filter((d) => (
+      winnerTeam && d.vicTeam ? d.vicTeam === winnerTeam : (d.vicSide && d.vicSide === winnerSide)
+    ));
+
+    // Priority 5: fast_collapse (>=3 loser deaths within <=5.0s in a close same-deck zone OR without reciprocal trade)
+    if (loserValidDeaths.length >= 3) {
+      const collapseWindowTicks = Math.round(tRate * 5.0);
+      const preMarginTicks = Math.round(tRate * 1.5);
+      for (let i = 0; i < loserValidDeaths.length; i++) {
+        const winStartTick = loserValidDeaths[i].tick;
+        const cluster = [loserValidDeaths[i]];
+        for (let j = i + 1; j < loserValidDeaths.length; j++) {
+          if ((loserValidDeaths[j].tick - winStartTick) <= collapseWindowTicks) {
+            cluster.push(loserValidDeaths[j]);
+          } else {
+            break;
+          }
+        }
+        if (cluster.length < 3) continue;
+
+        const winEndTick = cluster[cluster.length - 1].tick;
+        const noReciprocalTrade = !cluster.some((d) => cleanTradedSet.has(d.vic))
+          && !winnerValidDeaths.some((wd) => wd.tick >= (winStartTick - preMarginTicks) && wd.tick <= (winEndTick + localTradeWindowTicks));
+
+        let isCloseSameDeckZone = false;
+        const posPts = cluster.map((d) => d.pos).filter((p) => p && finiteOrNull(p.x) != null && finiteOrNull(p.y) != null);
+        if (posPts.length >= 2) {
+          let allSameDeck = true;
+          let maxDist2d = 0;
+          for (let a = 0; a < posPts.length; a++) {
+            for (let b = a + 1; b < posPts.length; b++) {
+              const dCheck = computeSameDeckDistance(mapName, posPts[a], posPts[b], { allowRampDz: false });
+              if (!dCheck.same_deck) {
+                allSameDeck = false;
+                break;
+              }
+              const dx = num(posPts[a].x) - num(posPts[b].x);
+              const dy = num(posPts[a].y) - num(posPts[b].y);
+              const d2 = Math.hypot(dx, dy);
+              if (d2 > maxDist2d) maxDist2d = d2;
+            }
+            if (!allSameDeck) break;
+          }
+          if (allSameDeck && maxDist2d <= 1100) {
+            isCloseSameDeckZone = true;
+          }
+        } else {
+          const callouts = cluster.map((d) => d.callout).filter(Boolean);
+          if (callouts.length >= 2 && new Set(callouts).size === 1) {
+            isCloseSameDeckZone = true;
+          }
+        }
+
+        if (isCloseSameDeckZone || noReciprocalTrade) {
+          return 'fast_collapse';
+        }
+      }
+    }
+
+    // Priority 6: retake_success / retake_denied
     const isBombDefused = winnerSide === 'CT' && (
       hasDefuseEv || reasonRaw === '7' || reasonRaw.includes('defus')
     );
@@ -9189,52 +9582,117 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     );
     if (isBombExploded) return 'retake_denied';
 
+    const plantTick = rPlantEv?.tick != null ? num(rPlantEv.tick) : null;
     if (winnerSide === 'T' && rPlantEv) {
-      const plantTick = rPlantEv.tick != null ? num(rPlantEv.tick) : null;
       const ctDeathsAfterPlant = plantTick != null
-        ? (Array.isArray(deadList) ? deadList.filter((d) => d.vicSide === 'CT' && num(d.tick) >= plantTick).length : 0)
+        ? cleanDeadList.filter((d) => d.vicSide === 'CT' && d.tick >= plantTick).length
         : 0;
-      return ctDeathsAfterPlant >= 2 ? 'retake_denied' : 'site_execute_success';
+      if (ctDeathsAfterPlant >= 2) return 'retake_denied';
+
+      // Priority 7: site_execute_success (T planted bomb, limited T deaths before plant, >=1 team smoke/flash when utility stream exists)
+      const tDeathsBeforePlant = plantTick != null
+        ? cleanDeadList.filter((d) => d.vicSide === 'T' && d.tick <= plantTick).length
+        : cleanDeadList.filter((d) => d.vicSide === 'T').length;
+      const tSiteUtilCount = Array.isArray(rThrows)
+        ? rThrows.filter((ut) => {
+          const sid = ut?.player_id ? String(ut.player_id).replace(/^steam:/, '') : '';
+          const tId = sid ? (playerTeam.get(sid) || null) : null;
+          const uSide = ut?.side || (tId ? dr?.side_by_team?.[tId] : null);
+          if (tId !== winnerTeam && uSide !== 'T') return false;
+          const uType = normalizeUtilityType(ut?.utility_type);
+          if (uType !== 'smokegrenade' && uType !== 'flashbang') return false;
+          return plantTick == null || ut?.throw_tick == null || num(ut.throw_tick) <= plantTick;
+        }).length
+        : 0;
+      if (tDeathsBeforePlant <= 3 && (!throwsDatasetAvailable || tSiteUtilCount >= 1)) {
+        return 'site_execute_success';
+      }
     }
 
-    if (Array.isArray(rThrows) && rThrows.length > 0 && loserTeam) {
-      let winHigh = 0;
-      let loseHigh = 0;
-      let loseWasted = 0;
+    // Priority 8: utility_gap (strictly gated against eco rounds, 0-dmg denial noise, and negative Model C score balance)
+    if (!loserSevereEconDeficit && Array.isArray(rThrows) && rThrows.length > 0 && loserTeam) {
       let winDmg = 0;
+      let loseDmg = 0;
+      let winEffectiveFlashes = 0;
+      let winDirectCount = 0;
+      let loseDirectCount = 0;
+      let winEffScoreSum = 0;
+      let loseEffScoreSum = 0;
+      let winScoredSum = 0;
+      let winScoredCount = 0;
+      let loseScoredSum = 0;
+      let loseScoredCount = 0;
+
       for (const ut of rThrows) {
         const sid = ut?.player_id ? String(ut.player_id).replace(/^steam:/, '') : '';
         const tId = sid ? (playerTeam.get(sid) || null) : null;
+        const uSide = ut?.side || (tId ? dr?.side_by_team?.[tId] : null);
+        const isWinThrow = tId ? tId === winnerTeam : uSide === winnerSide;
+        const isLoseThrow = tId ? tId === loserTeam : uSide === loserSide;
         const tier = ut?.utility_impact_tier || null;
-        if (tId === winnerTeam) {
-          if (tier === 'direct_impact' || tier === 'tactical_denial') winHigh += 1;
-          winDmg += Number(ut?.damage_dealt || 0);
-        } else if (tId === loserTeam) {
-          if (tier === 'direct_impact' || tier === 'tactical_denial') loseHigh += 1;
-          if (tier === 'wasted_failed') loseWasted += 1;
+        const sc = finiteOrNull(ut?.utility_score);
+        const dmg = Number(ut?.damage_dealt || 0);
+        const uType = normalizeUtilityType(ut?.utility_type);
+        const effFlash = uType === 'flashbang' && (
+          Number(ut?.flash_assists || 0) >= 1 || Number(ut?.enemy_blind_duration_sec || 0) >= 1.5
+        );
+
+        if (isWinThrow) {
+          winDmg += dmg;
+          if (effFlash) winEffectiveFlashes += 1;
+          if (tier === 'direct_impact') winDirectCount += 1;
+          if ((tier === 'direct_impact' || tier === 'tactical_denial') && sc != null) {
+            winEffScoreSum += sc;
+          }
+          if (sc != null) {
+            winScoredSum += sc;
+            winScoredCount += 1;
+          }
+        } else if (isLoseThrow) {
+          loseDmg += dmg;
+          if (tier === 'direct_impact') loseDirectCount += 1;
+          if ((tier === 'direct_impact' || tier === 'tactical_denial') && sc != null) {
+            loseEffScoreSum += sc;
+          }
+          if (sc != null) {
+            loseScoredSum += sc;
+            loseScoredCount += 1;
+          }
         }
       }
-      if (winHigh >= 2 && (winHigh - loseHigh) >= 2 && (winDmg >= 35 || loseWasted >= 2)) {
+
+      const hasConcreteUtilityImpact = (winDmg >= 55 && (winDmg - loseDmg) >= 35) || winEffectiveFlashes >= 2;
+      const winAvgScore = winScoredCount > 0 ? (winScoredSum / winScoredCount) : 0;
+      const loseAvgScore = loseScoredCount > 0 ? (loseScoredSum / loseScoredCount) : 0;
+      const hasMeaningfulModelCGap = winDirectCount >= 1
+        && (winEffScoreSum - loseEffScoreSum) >= 90
+        && (
+          loseScoredCount === 0
+          || (winAvgScore - loseAvgScore) >= 5
+          || ((winDirectCount - loseDirectCount) >= 2 && (loseDmg - winDmg) < 20)
+        );
+
+      if (hasConcreteUtilityImpact && hasMeaningfulModelCGap) {
         return 'utility_gap';
       }
     }
 
-    const loserDeaths = Array.isArray(deadList)
-      ? deadList.filter((d) => (loserTeam && d.vicTeam ? d.vicTeam === loserTeam : d.vicSide && d.vicSide !== winnerSide))
-      : [];
-    if (loserDeaths.length >= 3) {
-      const loserTraded = loserDeaths.filter((d) => tradedSet && tradedSet.has(d.vic)).length;
-      const firstDead = loserDeaths[0];
-      const firstDeadUntraded = firstDead && (!tradedSet || !tradedSet.has(firstDead.vic));
-      if (loserTraded === 0 && firstDeadUntraded) {
-        const fkTeam = firstKillEv?.team_id || ovRound?.first_kill_team_id || null;
-        if (fkTeam === winnerTeam) return 'untraded_isolation';
-      }
-    }
-
-    const fkTeam = firstKillEv?.team_id || ovRound?.first_kill_team_id || null;
+    // Priority 9: opening_advantage vs untraded_isolation (clean post-filter kills & TK guard)
+    const cleanFirstKill = cleanKills[0] || null;
+    const fkTeam = cleanFirstKill
+      ? (cleanFirstKill.aTm || (cleanFirstKill.aSd && dr?.side_by_team
+        ? Object.keys(dr.side_by_team).find((tid) => dr.side_by_team[tid] === cleanFirstKill.aSd) || null
+        : null))
+      : null;
     if (fkTeam && fkTeam === winnerTeam) {
       return 'opening_advantage';
+    }
+
+    if (loserTeamkillCount === 0 && loserValidDeaths.length >= 3) {
+      const loserUntradedCount = loserValidDeaths.filter((d) => !cleanTradedSet.has(d.vic)).length;
+      if (loserUntradedCount >= 3 && (loserUntradedCount / loserValidDeaths.length) > 0.6) {
+        return 'untraded_isolation';
+      }
     }
 
     return null;
@@ -9380,6 +9838,14 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       }
     }
     const rDiedSet = new Set();
+    const deathVictimUtilByEventId = new Map();
+    let roundUnusedDeathsChecked = 0;
+    const roundUnusedBucket = emptyThrowCounts();
+    let roundUnusedVal = 0;
+    const roundUnusedByPlayer = hasDeathInventoryDataset ? {} : null;
+    const roundUnusedByTeam = hasDeathInventoryDataset
+      ? Object.fromEntries(teamIds.map((tid) => [tid, { deaths_checked: 0, total_unused_count: 0, total_unused_value: 0, by_type: emptyThrowCounts() }]))
+      : null;
     const rAllKills = dr.events.filter((e) => e.type === 'kill' && e.target_ids.length);
     for (const kEv of rAllKills) {
       const vic = kEv.target_ids[0];
@@ -9448,21 +9914,60 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         };
 
         deathsCheckedByP.set(vic, (deathsCheckedByP.get(vic) || 0) + 1);
+        roundUnusedDeathsChecked += 1;
         let uBucket = unusedUtilByTypeByP.get(vic);
         if (!uBucket) {
           uBucket = emptyThrowCounts();
           unusedUtilByTypeByP.set(vic, uBucket);
         }
         let valSum = unusedUtilValueByP.get(vic) || 0;
+        const victimUtilItems = [];
+        let victimUtilVal = 0;
+        const vicTid = playerTeam.get(vicSid) || null;
+        if (!roundUnusedByPlayer[vic]) {
+          roundUnusedByPlayer[vic] = {
+            team_id: vicTid,
+            deaths_checked: 0,
+            total_unused_count: 0,
+            total_unused_value: 0,
+            by_type: emptyThrowCounts(),
+            items: [],
+          };
+        }
+        const rPlayerEntry = roundUnusedByPlayer[vic];
+        rPlayerEntry.deaths_checked += 1;
+        const rTeamEntry = vicTid && roundUnusedByTeam ? roundUnusedByTeam[vicTid] : null;
+        if (rTeamEntry) rTeamEntry.deaths_checked += 1;
+
         for (const rawItem of invItems) {
           const parsedItem = parseUnusedUtilityItem(rawItem);
           if (!parsedItem) continue;
           if (consumeThrownNearDeath(parsedItem.type)) continue;
           addThrowTypeCount(uBucket, parsedItem.type);
-          valSum += parsedItem.price;
+          addThrowTypeCount(roundUnusedBucket, parsedItem.type);
+          addThrowTypeCount(rPlayerEntry.by_type, parsedItem.type);
+          if (rTeamEntry) addThrowTypeCount(rTeamEntry.by_type, parsedItem.type);
+          victimUtilVal += parsedItem.price;
+          victimUtilItems.push(parsedItem.type);
+        }
+        valSum += victimUtilVal;
+        roundUnusedVal += victimUtilVal;
+        rPlayerEntry.total_unused_count = rPlayerEntry.by_type.total;
+        rPlayerEntry.total_unused_value += victimUtilVal;
+        rPlayerEntry.items = rPlayerEntry.items.concat(victimUtilItems).slice(0, 6);
+        if (rTeamEntry) {
+          rTeamEntry.total_unused_count = rTeamEntry.by_type.total;
+          rTeamEntry.total_unused_value += victimUtilVal;
         }
         unusedUtilValueByP.set(vic, valSum);
         unusedUtilCountByP.set(vic, uBucket.total);
+        if (kEv.event_id != null) {
+          deathVictimUtilByEventId.set(String(kEv.event_id), {
+            items: victimUtilItems.slice(0, 6),
+            count: victimUtilItems.length,
+            value: victimUtilVal,
+          });
+        }
       }
     }
     const rHasKillSet = new Set();
@@ -10545,21 +11050,6 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           throwsByP.set(ut.player_id, b);
         }
         addThrowTypeCount(b, ut.utility_type);
-        if (isFailed === true) {
-          let fb = failedThrowsByP.get(ut.player_id);
-          if (!fb) {
-            fb = emptyThrowCounts();
-            failedThrowsByP.set(ut.player_id, fb);
-          }
-          addThrowTypeCount(fb, ut.utility_type);
-        }
-        const uRadarPos = ut.end_radar_position || ut.start_radar_position || null;
-        const uCallout = ut.end_area_callout || ut.start_area_callout || null;
-        if (uRadarPos) {
-          const uSide = ut.side || resolveRoundPlayerSide(ut.player_id);
-          bumpPlayerRadarCell(radarUtilByP, ut.player_id, uRadarPos, uCallout, uSide, ut.utility_type, isFailed === true);
-          bumpRadarCell(matchRadarUtil, uRadarPos, uCallout, uSide, ut.utility_type, isFailed === true);
-        }
       }
     } else if (hasSmokeDetonationsOnly) {
       for (const ev of dr.events) {
@@ -10667,8 +11157,11 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         }
       }
       const rawSnapRows = replayRowsByRound.get(dr.round_number);
-      const roundPlayerTicks = Array.isArray(rawSnapRows) && rawSnapRows.length
-        ? rawSnapRows.map((sr) => {
+      const rawSnapRowsFallback = (Array.isArray(rawSnapRows) && rawSnapRows.length)
+        ? rawSnapRows
+        : (playerTicksByRoundForDeaths.get(dr.round_number) || []);
+      const roundPlayerTicks = rawSnapRowsFallback.length
+        ? rawSnapRowsFallback.map((sr) => {
           if (!sr) return null;
           const sid = sidStr(sr.steamid ?? (typeof sr.player_id === 'string' ? sr.player_id.replace(/^steam:/, '') : ''));
           const pid = typeof sr.player_id === 'string' && sr.player_id.trim()
@@ -10737,6 +11230,163 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         const radarPt = radPt ? { x: radPt.px, y: radPt.py } : null;
         return { detTick: dt, side, worldPt, radarPt };
       });
+      const snapRowsByPid = new Map();
+      if (Array.isArray(roundPlayerTicks) && roundPlayerTicks.length) {
+        for (const pt of roundPlayerTicks) {
+          if (!pt?.player_id) continue;
+          let rows = snapRowsByPid.get(pt.player_id);
+          if (!rows) {
+            rows = [];
+            snapRowsByPid.set(pt.player_id, rows);
+          }
+          rows.push(pt);
+        }
+      }
+      const roundKillTicksByVictim = new Map();
+      for (const e of dr.events) {
+        if (e?.type === 'kill' && e.tick != null && Array.isArray(e.target_ids) && e.target_ids[0]) {
+          const vId = e.target_ids[0];
+          const prev = roundKillTicksByVictim.get(vId);
+          const tk = num(e.tick);
+          if (prev == null || tk < prev) roundKillTicksByVictim.set(vId, tk);
+        }
+      }
+      const roundOfficialEndTick = finiteOrNull(dr.boundaries?.official_end_tick ?? dr.boundaries?.end_tick);
+      const roundLiveEndTick = finiteOrNull(roundLiveEndByRn.get(dr.round_number)) ?? roundOfficialEndTick;
+      const sideRosterPids = { CT: [], T: [] };
+      for (const [pid, side] of Object.entries(roundPlayerSides)) {
+        if (side === 'CT' || side === 'T') sideRosterPids[side].push(pid);
+      }
+      const hasFullRosterSides = sideRosterPids.CT.length > 0 && sideRosterPids.T.length > 0;
+      const maxSnapDeltaTicks = Math.max(1, Math.round(tickRate * 1.5));
+      const pickPlayerTickNear = (pid, refTick) => {
+        const rows = snapRowsByPid.get(pid);
+        if (!rows || !rows.length || refTick == null) return null;
+        let bestPre = null;
+        let bestPreDiff = Infinity;
+        let bestPost = null;
+        let bestPostDiff = Infinity;
+        for (const r of rows) {
+          const rt = finiteOrNull(r.tick);
+          if (rt == null) continue;
+          const diff = Math.abs(rt - refTick);
+          if (diff > maxSnapDeltaTicks) continue;
+          if (rt <= refTick) {
+            if (diff < bestPreDiff) {
+              bestPreDiff = diff;
+              bestPre = r;
+            }
+          } else if (diff < bestPostDiff) {
+            bestPostDiff = diff;
+            bestPost = r;
+          }
+        }
+        return bestPre || bestPost || null;
+      };
+      const computeAliveCountsAtTick = (refTick, throwerSide) => {
+        if (refTick == null || (throwerSide !== 'CT' && throwerSide !== 'T')) {
+          return { teamAlive: null, enemyAlive: null };
+        }
+        const enemySide = throwerSide === 'CT' ? 'T' : 'CT';
+        if (snapRowsByPid.size > 0) {
+          let teamAlive = 0;
+          let enemyAlive = 0;
+          let observed = 0;
+          for (const [pid, side] of Object.entries(roundPlayerSides)) {
+            if (side !== 'CT' && side !== 'T') continue;
+            const snap = pickPlayerTickNear(pid, refTick);
+            if (!snap) continue;
+            observed += 1;
+            if (snap.alive !== false) {
+              if (side === throwerSide) teamAlive += 1;
+              else if (side === enemySide) enemyAlive += 1;
+            }
+          }
+          if (observed > 0) return { teamAlive, enemyAlive };
+        }
+        if (hasFullRosterSides) {
+          const countSide = (s) => sideRosterPids[s].reduce((acc, pid) => {
+            const deathTick = roundKillTicksByVictim.get(pid);
+            return acc + ((deathTick == null || deathTick > refTick) ? 1 : 0);
+          }, 0);
+          return { teamAlive: countSide(throwerSide), enemyAlive: countSide(enemySide) };
+        }
+        return { teamAlive: null, enemyAlive: null };
+      };
+
+      // Populate throw_snapshot before evalThrows/Model C so is_post_wipe_noise flows into tactical_behavior Gate 3 (v7.0 Action 1.2.3 + 2.1.1)
+      for (let i = 0; i < rThrows.length; i++) {
+        const ut = rThrows[i];
+        const throwTick = finiteOrNull(ut.throw_tick);
+        const detTick = finiteOrNull(ut.detonate_tick ?? ut.throw_tick);
+        const throwerSide = ut.side || (ut.player_id ? roundPlayerSides[ut.player_id] : null) || null;
+        const enemySide = throwerSide === 'CT' ? 'T' : (throwerSide === 'T' ? 'CT' : null);
+
+        const aliveAtThrow = computeAliveCountsAtTick(throwTick, throwerSide);
+        const aliveAtPost = computeAliveCountsAtTick(
+          throwTick != null ? throwTick + Math.round(tickRate * 1.5) : null,
+          throwerSide,
+        );
+        const throwerAliveMates = aliveAtThrow.teamAlive != null ? Math.max(0, aliveAtThrow.teamAlive - 1) : null;
+        const enemyAliveCount = aliveAtThrow.enemyAlive;
+        const roundElapsedSec = (throwTick != null && roundLiveStartTick != null)
+          ? roundDec(Math.max(0, (throwTick - num(roundLiveStartTick)) / tickRate), 2)
+          : null;
+        const manState = (aliveAtThrow.teamAlive != null && enemyAliveCount != null)
+          ? `${aliveAtThrow.teamAlive}v${enemyAliveCount}`
+          : null;
+        const hadPostPlant = firstPlantTick != null
+          ? (throwTick != null ? throwTick >= firstPlantTick : (detTick != null ? detTick >= firstPlantTick : false))
+          : false;
+
+        let nearestEnemyAtDetM = null;
+        let losBlockedByWall = null;
+        if (ut.end_position && detTick != null && enemySide && snapRowsByPid.size > 0) {
+          let bestDist = Infinity;
+          let bestEnemyPt = null;
+          for (const pid of (sideRosterPids[enemySide] || [])) {
+            const snap = pickPlayerTickNear(pid, detTick);
+            if (!snap || snap.alive === false) continue;
+            const d = computeSameDeckDistance(mapNameRaw, ut.end_position, snap, { allowRampDz: false });
+            if (d.same_deck && d.distance_m != null && d.distance_m < bestDist) {
+              bestDist = d.distance_m;
+              bestEnemyPt = snap;
+            }
+          }
+          if (bestEnemyPt && Number.isFinite(bestDist)) {
+            nearestEnemyAtDetM = roundDec(bestDist, 2);
+            losBlockedByWall = Boolean(isSegmentBlockedByWall(mapNameRaw, ut.end_position, bestEnemyPt, {
+              kind: 'sight',
+              space: 'world',
+            }));
+          }
+        }
+
+        const isPostOfficialEnd = roundOfficialEndTick != null && detTick != null && detTick > roundOfficialEndTick;
+        const isPostLiveEnd = roundLiveEndTick != null && (throwTick != null ? throwTick > roundLiveEndTick : (detTick != null && detTick > roundLiveEndTick));
+        const wipeAtThrow = aliveAtThrow.teamAlive != null && aliveAtThrow.enemyAlive != null
+          && aliveAtThrow.teamAlive <= 1 && aliveAtThrow.enemyAlive >= 3;
+        const wipeSoon = aliveAtPost.teamAlive != null && aliveAtPost.enemyAlive != null
+          && aliveAtPost.teamAlive <= 1 && aliveAtPost.enemyAlive >= 3;
+        let isPostWipeNoise = null;
+        if (isPostOfficialEnd) {
+          isPostWipeNoise = true;
+        } else if (aliveAtThrow.teamAlive != null && aliveAtThrow.enemyAlive != null) {
+          isPostWipeNoise = Boolean((wipeAtThrow || wipeSoon) && (hadPostPlant || isPostLiveEnd));
+        }
+
+        ut.throw_snapshot = {
+          thrower_alive_teammates: throwerAliveMates,
+          enemy_alive_count: enemyAliveCount,
+          round_elapsed_sec: roundElapsedSec,
+          man_state: manState,
+          had_post_plant: hadPostPlant,
+          nearest_enemy_at_detonate_m: nearestEnemyAtDetM,
+          los_blocked_by_wall: losBlockedByWall,
+          is_post_wipe_noise: isPostWipeNoise,
+        };
+      }
+
       const activeFriendlySmokes = [];
       const evalThrows = rThrows.map((ut, idx) => {
         const uNorm = normalizeUtilityType(ut.utility_type);
@@ -10792,6 +11442,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           const heMeta = heMetaForCoordRules[idx];
           for (const rule of mapSpecificRules) {
             if (!rule || (rule.side && rule.side !== 'ANY' && heSide !== rule.side)) continue;
+            if (rule.map_key && normalizeMapName(rule.map_key) !== normalizeMapName(mapNameRaw)) continue;
             if (rule.rule_type === 'door_break_he' && heDmg <= 0) {
               const matchedWorld = rule.world_bounds && heMeta && pointInBounds(heMeta.worldPt, rule.world_bounds);
               const matchedRadar = rule.radar_bounds && heMeta?.radarPt && pointInBounds(heMeta.radarPt, rule.radar_bounds);
@@ -10876,33 +11527,64 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         const ut = rThrows[i];
         const key = String(evalThrows[i].throw_id);
         const mcRes = modelCBatch.by_throw_id.get(key);
-        if (!mcRes) continue;
-        ut.utility_model_version = mcRes.model_version;
-        ut.utility_impact_tier = mcRes.utility_impact_tier;
-        ut.utility_score = mcRes.utility_score;
-        ut.utility_confidence = mcRes.utility_confidence;
-        ut.reason_tags = mcRes.reason_tags;
-        ut.evidence = mcRes.evidence;
-        recordModelCAcc(roundModelCAcc, mcRes);
-        recordModelCAcc(modelCAccMatch, mcRes);
-        if (ut.player_id) {
-          let pAcc = modelCAccByP.get(ut.player_id);
-          if (!pAcc) {
-            pAcc = emptyModelCAcc();
-            modelCAccByP.set(ut.player_id, pAcc);
+        if (mcRes) {
+          ut.utility_model_version = mcRes.model_version;
+          ut.utility_impact_tier = mcRes.utility_impact_tier;
+          ut.utility_score = mcRes.utility_score;
+          ut.utility_confidence = mcRes.utility_confidence;
+          ut.reason_tags = mcRes.reason_tags;
+          ut.evidence = mcRes.evidence;
+          // Synchronize legacy failed/effective strictly with Model C verdict (v7.0 Action 1.2.3)
+          if (mcRes.utility_impact_tier === 'wasted_failed') {
+            ut.failed = true;
+            ut.effective = false;
+          } else if (mcRes.utility_impact_tier === 'direct_impact' || mcRes.utility_impact_tier === 'tactical_denial') {
+            ut.failed = false;
+            ut.effective = true;
+          } else if (mcRes.utility_impact_tier === 'neutral_insufficient') {
+            ut.failed = null;
+            ut.effective = null;
           }
-          recordModelCAcc(pAcc, mcRes);
-          const pSid = ut.player_id.replace(/^steam:/, '');
-          const pTid = playerTeam.get(pSid) || null;
-          if (pTid && modelCAccByTeam.has(pTid)) {
-            recordModelCAcc(modelCAccByTeam.get(pTid), mcRes);
+          recordModelCAcc(roundModelCAcc, mcRes);
+          recordModelCAcc(modelCAccMatch, mcRes);
+          if (ut.player_id) {
+            let pAcc = modelCAccByP.get(ut.player_id);
+            if (!pAcc) {
+              pAcc = emptyModelCAcc();
+              modelCAccByP.set(ut.player_id, pAcc);
+            }
+            recordModelCAcc(pAcc, mcRes);
+            const pSid = ut.player_id.replace(/^steam:/, '');
+            const pTid = playerTeam.get(pSid) || null;
+            if (pTid && modelCAccByTeam.has(pTid)) {
+              recordModelCAcc(modelCAccByTeam.get(pTid), mcRes);
+            }
+          }
+        }
+
+        // Accumulate failedThrowsByP and radar utility cells AFTER Model C reconciliation
+        if (ut.player_id) {
+          if (ut.failed === true) {
+            let fb = failedThrowsByP.get(ut.player_id);
+            if (!fb) {
+              fb = emptyThrowCounts();
+              failedThrowsByP.set(ut.player_id, fb);
+            }
+            addThrowTypeCount(fb, ut.utility_type);
+          }
+          const uRadarPos = ut.end_radar_position || ut.start_radar_position || null;
+          const uCallout = ut.end_area_callout || ut.start_area_callout || null;
+          if (uRadarPos) {
+            const uSide = ut.side || resolveRoundPlayerSide(ut.player_id);
+            bumpPlayerRadarCell(radarUtilByP, ut.player_id, uRadarPos, uCallout, uSide, ut.utility_type, ut.failed === true);
+            bumpRadarCell(matchRadarUtil, uRadarPos, uCallout, uSide, ut.utility_type, ut.failed === true);
           }
         }
       }
       roundModelCSummary = finalizeModelCSummary(roundModelCAcc);
     }
 
-    // Populate positional death support context (tradeable_window, nearest teammate distance) on real kills
+    // Populate lightweight death snapshots and positional death support context on real kills (v7.0 Action 1.2.1)
     const roundKillEvents = dr.events.filter((e) => (
       e.type === 'kill'
       && e.tick != null
@@ -10915,7 +11597,15 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       && e.actor_id !== e.target_ids[0]
     ));
     if (roundKillEvents.length > 0) {
-      const rawSnapRowsForDeaths = replayRowsByRound.get(dr.round_number);
+      const deathSnapWindowTicks = Math.max(1, Math.round(tickRate * 0.25));
+      const roundEndTick = finiteOrNull(roundLiveEndByRn.get(dr.round_number)) ?? finiteOrNull(dr.boundaries?.end_tick);
+      const replayRowsForRound = replayRowsByRound.get(dr.round_number);
+      const rawSnapRowsForDeaths = (Array.isArray(replayRowsForRound) && replayRowsForRound.length > 0)
+        ? replayRowsForRound
+        : (playerTicksByRoundForDeaths.get(dr.round_number) || []);
+      const deathSnapRowsByPid = new Map();
+      let deathCtxById = new Map();
+
       if (Array.isArray(rawSnapRowsForDeaths) && rawSnapRowsForDeaths.length > 0) {
         const deathPlayerSides = {};
         for (const [, pInfo] of playerInfo.entries()) {
@@ -10924,18 +11614,25 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           const rSide = resolveRoundPlayerSide(pid, null);
           if (rSide === 'CT' || rSide === 'T') deathPlayerSides[pid] = rSide;
         }
-        const deathPlayerTicks = rawSnapRowsForDeaths.map((sr) => {
-          if (!sr) return null;
+        const deathPlayerTicks = [];
+        for (const sr of rawSnapRowsForDeaths) {
+          if (!sr) continue;
           const sid = sidStr(sr.steamid ?? (typeof sr.player_id === 'string' ? sr.player_id.replace(/^steam:/, '') : ''));
           const pid = typeof sr.player_id === 'string' && sr.player_id.trim()
             ? sr.player_id.trim()
             : (sid ? `steam:${sid}` : '');
-          if (!pid) return null;
+          if (!pid) continue;
+          let pidRows = deathSnapRowsByPid.get(pid);
+          if (!pidRows) {
+            pidRows = [];
+            deathSnapRowsByPid.set(pid, pidRows);
+          }
+          pidRows.push(sr);
           const aliveRaw = sr.alive ?? sr.is_alive;
           const alive = typeof aliveRaw === 'boolean'
             ? aliveRaw
             : (aliveRaw === 0 || aliveRaw === 1 ? Boolean(aliveRaw) : true);
-          return {
+          deathPlayerTicks.push({
             tick: sr.tick,
             player_id: pid,
             side: deathPlayerSides[pid] || null,
@@ -10943,16 +11640,19 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             x: sr.x ?? sr.X,
             y: sr.y ?? sr.Y,
             z: sr.z ?? sr.Z,
-          };
-        }).filter(Boolean);
+          });
+        }
         const smokeLifeTicks = Math.round(tickRate * 18);
         const activeSmokesForDeaths = dr.events
           .filter((e) => e.type === 'smoke' && e.position && e.tick != null)
-          .map((se) => ({
-            bloom_tick: se.tick,
-            end_tick: se.end_tick != null ? num(se.end_tick) : (se.tick + smokeLifeTicks),
-            position: se.position,
-          }));
+          .map((se) => {
+            const rawSmokeEnd = se.end_tick ?? se.data?.end_tick;
+            return {
+              bloom_tick: se.tick,
+              end_tick: rawSmokeEnd != null ? num(rawSmokeEnd) : (se.tick + smokeLifeTicks),
+              position: se.position,
+            };
+          });
         const deathInputs = roundKillEvents.map((kEv) => ({
           event_id: kEv.event_id,
           tick: kEv.tick,
@@ -10960,7 +11660,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           victim_side: kEv.data?.victim_side || deathPlayerSides[kEv.target_ids[0]] || null,
           victim_position: kEv.target_position || kEv.position || null,
           attacker_position: kEv.target_position ? (kEv.position || null) : null,
-          is_traded: kEv.data?.is_trade === true,
+          is_traded: tradedSet.has(kEv.target_ids[0]),
         }));
         const deathCtxResults = analyzeRoundDeathContexts({
           mapName: mapNameRaw,
@@ -10971,19 +11671,177 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           tickRate,
           options: { space: 'world' },
         });
-        const deathCtxById = new Map(deathCtxResults.map((r) => [String(r.death_id), r]));
-        for (const kEv of roundKillEvents) {
-          const ctx = deathCtxById.get(String(kEv.event_id));
-          if (!ctx || !kEv.data) continue;
+        deathCtxById = new Map(deathCtxResults.map((r) => [String(r.death_id), r]));
+      }
+
+      const blindEventsByVictim = new Map();
+      if (blindsDatasetAvailable) {
+        for (const be of dr.events) {
+          if (be?.type !== 'blind' || be.tick == null || !Array.isArray(be.target_ids) || !be.target_ids.length) continue;
+          const durSec = finiteOrNull(be.data?.duration ?? be.data?.duration_seconds ?? be.data?.blind_duration);
+          if (durSec == null || durSec < MIN_BLIND_EVENT_SEC) continue;
+          const vId = be.target_ids[0];
+          if (!vId) continue;
+          let list = blindEventsByVictim.get(vId);
+          if (!list) {
+            list = [];
+            blindEventsByVictim.set(vId, list);
+          }
+          list.push({ tick: num(be.tick), durSec });
+        }
+      }
+
+      const pickClosestVictimSnap = (rows, killTick) => {
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        let bestPre = null;
+        let bestPreDiff = Infinity;
+        let bestPost = null;
+        let bestPostDiff = Infinity;
+        for (const row of rows) {
+          const rTick = finiteOrNull(row?.tick);
+          if (rTick == null) continue;
+          const diff = Math.abs(rTick - killTick);
+          if (diff > deathSnapWindowTicks) continue;
+          if (rTick <= killTick) {
+            if (diff < bestPreDiff) {
+              bestPreDiff = diff;
+              bestPre = row;
+            }
+          } else if (diff < bestPostDiff) {
+            bestPostDiff = diff;
+            bestPost = row;
+          }
+        }
+        return bestPre || bestPost || null;
+      };
+
+      const resolveVictimBlindAtKill = (victimId, killTick) => {
+        if (!blindsDatasetAvailable) return { blinded: null, sec: null };
+        const list = blindEventsByVictim.get(victimId);
+        if (!list || list.length === 0) return { blinded: false, sec: null };
+        let maxRemSec = 0;
+        for (const b of list) {
+          const endTick = b.tick + b.durSec * tickRate;
+          if (killTick >= b.tick && killTick <= endTick) {
+            const remSec = (endTick - killTick) / tickRate;
+            if (remSec > maxRemSec) maxRemSec = remSec;
+          }
+        }
+        if (maxRemSec > 0.05) {
+          return { blinded: true, sec: roundDec(maxRemSec, 2) };
+        }
+        return { blinded: false, sec: null };
+      };
+
+      for (const kEv of roundKillEvents) {
+        if (!kEv.data) continue;
+        const vic = kEv.target_ids[0];
+        const killTick = num(kEv.tick);
+        const snap = pickClosestVictimSnap(deathSnapRowsByPid.get(vic), killTick);
+
+        const rawActiveW = snap
+          ? (snap.active_weapon ?? snap.active_weapon_name ?? snap.weapon_id ?? snap.weapon)
+          : null;
+        const { weapon: vActiveWeapon, category: vActiveCat } = rawActiveW
+          ? classifyActiveWeaponCategory(rawActiveW)
+          : { weapon: null, category: null };
+        kEv.data.victim_active_weapon = vActiveWeapon;
+        kEv.data.victim_active_weapon_category = vActiveCat;
+
+        const vUtil = kEv.event_id != null ? (deathVictimUtilByEventId.get(String(kEv.event_id)) || null) : null;
+        kEv.data.victim_utility_items = vUtil ? vUtil.items : null;
+        kEv.data.victim_utility_count = vUtil ? vUtil.count : null;
+        kEv.data.victim_utility_value = vUtil ? vUtil.value : null;
+
+        let vSpeed2d = null;
+        if (snap) {
+          const directSpeed = finiteOrNull(snap.speed_2d);
+          if (directSpeed != null) {
+            vSpeed2d = roundDec(directSpeed, 1);
+          } else {
+            const svx = finiteOrNull(snap.velocity_x ?? snap.velocity_X);
+            const svy = finiteOrNull(snap.velocity_y ?? snap.velocity_Y);
+            if (svx != null && svy != null) vSpeed2d = roundDec(Math.hypot(svx, svy), 1);
+          }
+        }
+        kEv.data.victim_speed_2d = vSpeed2d;
+
+        const vBlind = resolveVictimBlindAtKill(vic, killTick);
+        kEv.data.victim_blinded = vBlind.blinded;
+        if (vBlind.blinded === true && vBlind.sec != null) {
+          kEv.data.victim_blinded_sec = vBlind.sec;
+        }
+
+        const ctx = deathCtxById.get(String(kEv.event_id)) || null;
+        if (ctx) {
           if (typeof ctx.tradeable_window === 'boolean') kEv.data.tradeable_window = ctx.tradeable_window;
           if (ctx.teammate_nearest_m != null) kEv.data.teammate_nearest_m = ctx.teammate_nearest_m;
           if (typeof ctx.crossfire_support === 'boolean') kEv.data.crossfire_support = ctx.crossfire_support;
           if (typeof ctx.smoke_blocked_support === 'boolean') kEv.data.smoke_blocked_support = ctx.smoke_blocked_support;
           if (typeof ctx.wall_blocked_support === 'boolean') kEv.data.wall_blocked_support = ctx.wall_blocked_support;
           if (ctx.alive_teammates_count != null) kEv.data.alive_teammates_count = ctx.alive_teammates_count;
+          kEv.data.support_teammate_ids = (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0)
+            ? (Array.isArray(ctx.nearby_teammate_ids) ? ctx.nearby_teammate_ids.slice(0, 4) : [])
+            : null;
+        } else {
+          kEv.data.support_teammate_ids = null;
         }
+
+        const wasVictimTraded = tradedSet.has(vic);
+        const isPostRoundEnd = roundEndTick != null && killTick > roundEndTick;
+        let tradeWindowStatus = null;
+        if (wasVictimTraded) {
+          tradeWindowStatus = 'traded';
+        } else if (isPostRoundEnd) {
+          tradeWindowStatus = 'round_end_or_save';
+        } else if (ctx && (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0)) {
+          if (ctx.alive_teammates_count === 0) tradeWindowStatus = 'isolated_no_teammate';
+          else if (ctx.tradeable_window === true) tradeWindowStatus = 'missed_close_teammate';
+          else if (ctx.smoke_blocked_support === true) tradeWindowStatus = 'blocked_by_smoke';
+          else if (ctx.wall_blocked_support === true) tradeWindowStatus = 'blocked_by_wall';
+          else tradeWindowStatus = 'isolated_no_teammate';
+        }
+        kEv.data.trade_window_status = tradeWindowStatus;
       }
     }
+
+    // Ensure every kill event in rAllKills (including teamkills, world/C4, and self-eliminations) carries reconciled victim_utility_* fields (v7.0 Action 1.2.4)
+    for (const kEv of rAllKills) {
+      if (!kEv.data) continue;
+      const vUtil = kEv.event_id != null ? (deathVictimUtilByEventId.get(String(kEv.event_id)) || null) : null;
+      if (kEv.data.victim_utility_items === undefined) {
+        kEv.data.victim_utility_items = vUtil ? vUtil.items : null;
+      }
+      if (kEv.data.victim_utility_count === undefined) {
+        kEv.data.victim_utility_count = vUtil ? vUtil.count : null;
+      }
+      if (kEv.data.victim_utility_value === undefined) {
+        kEv.data.victim_utility_value = vUtil ? vUtil.value : null;
+      }
+    }
+
+    const roundUnusedSummary = hasDeathInventoryDataset
+      ? {
+        status: roundUnusedDeathsChecked > 0
+          ? (roundUnusedDeathsChecked >= rAllKills.length ? 'available' : 'limited')
+          : (rAllKills.length === 0 ? 'limited' : 'unavailable'),
+        deaths_checked: roundUnusedDeathsChecked,
+        total_unused_count: roundUnusedBucket.total,
+        total_unused_value: roundUnusedVal,
+        avg_unused_per_death: roundUnusedDeathsChecked > 0 ? Math.round((roundUnusedBucket.total / roundUnusedDeathsChecked) * 100) / 100 : null,
+        by_type: { ...roundUnusedBucket },
+        by_team: roundUnusedByTeam,
+      }
+      : {
+        status: 'unavailable',
+        deaths_checked: null,
+        total_unused_count: null,
+        total_unused_value: null,
+        avg_unused_per_death: null,
+        by_type: { total: null, flashbang: null, smokegrenade: null, hegrenade: null, molotov_inc: null, decoy: null },
+        by_team: null,
+      };
+    dr.unused_utility_on_death_by_player = roundUnusedByPlayer;
 
     dr.utility_summary = {
       unique_throws: hasGrenadeDataset ? rThrows.length : (hasSmokeDetonationsOnly ? (roundByType.smokegrenade || 0) : null),
@@ -11002,18 +11860,29 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       flash_metrics: roundFlashMetrics,
       he_damage: damagesDatasetAvailable ? Math.round(roundHeDamage * 10) / 10 : null,
       molotov_damage: damagesDatasetAvailable ? Math.round(roundMolotovDamage * 10) / 10 : null,
+      unused_utility_on_death: roundUnusedSummary,
       ...(roundModelCSummary ? { model_c_summary: roundModelCSummary } : {}),
     };
 
+    const wRosterPids = (teamsOut.find((t) => t.team_id === rWinnerTeamId)?.player_ids || [])
+      .filter((pid) => didPlayerParticipateInRound(dr.round_number, pid.replace(/^steam:/, '')));
+    const lTeamIdForReason = teamIds.find((tid) => tid && tid !== rWinnerTeamId) || null;
+    const lRosterPids = lTeamIdForReason
+      ? (teamsOut.find((t) => t.team_id === lTeamIdForReason)?.player_ids || [])
+        .filter((pid) => didPlayerParticipateInRound(dr.round_number, pid.replace(/^steam:/, '')))
+      : [];
     const roundOutcomeReason = classifyRoundOutcomeReason({
       isKnifeRound,
       dr,
       ovRound,
       rPlantEv,
       rThrows,
-      deadList,
-      tradedSet,
-      firstKillEv,
+      roundClutchEvents,
+      roundEndLimit,
+      tickRate,
+      mapName: mapNameRaw,
+      activeWinRosterCount: wRosterPids.length,
+      activeLoseRosterCount: lRosterPids.length,
       playerTeam,
     });
     if (dr.outcome && roundOutcomeReason !== null) {
@@ -11679,6 +12548,61 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     })
     : null;
 
+  const unavailableUnusedUtilitySummary = () => ({
+    status: 'unavailable',
+    deaths_checked: null,
+    total_unused_count: null,
+    total_unused_value: null,
+    avg_unused_per_death: null,
+    by_type: { total: null, flashbang: null, smokegrenade: null, hegrenade: null, molotov_inc: null, decoy: null },
+    limitation: 'Death-time inventory snapshots are unavailable.',
+  });
+  const aggregateUnusedUtilityGroup = (list) => {
+    if (!hasDeathInventoryDataset) return unavailableUnusedUtilitySummary();
+    const deathsChecked = sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.deaths_checked);
+    const groupNonKnifeDeaths = list.reduce((acc, p) => acc + (nonKnifeDeathsByP.get(p.player_id) || 0), 0);
+    if (deathsChecked != null && deathsChecked > 0) {
+      const totalCount = sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_count) ?? 0;
+      const totalValue = sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_value) ?? 0;
+      const byType = {
+        total: totalCount,
+        flashbang: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.by_type?.flashbang) ?? 0,
+        smokegrenade: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.by_type?.smokegrenade) ?? 0,
+        hegrenade: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.by_type?.hegrenade) ?? 0,
+        molotov_inc: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.by_type?.molotov_inc) ?? 0,
+        decoy: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.by_type?.decoy) ?? 0,
+      };
+      const completeUnused = groupNonKnifeDeaths > 0 && deathsChecked >= groupNonKnifeDeaths;
+      return {
+        status: completeUnused ? 'available' : 'limited',
+        deaths_checked: deathsChecked,
+        total_unused_count: totalCount,
+        total_unused_value: totalValue,
+        avg_unused_per_death: Math.round((totalCount / deathsChecked) * 100) / 100,
+        by_type: byType,
+        limitation: completeUnused
+          ? null
+          : `Death-time inventory snapshots covered ${deathsChecked} of ${groupNonKnifeDeaths} deaths.`,
+      };
+    }
+    const anyGroupCount = sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_count);
+    if (deathsChecked != null && anyGroupCount != null) {
+      return {
+        status: 'limited',
+        deaths_checked: deathsChecked,
+        total_unused_count: anyGroupCount,
+        total_unused_value: sumNullableInt(list, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_value) ?? 0,
+        avg_unused_per_death: null,
+        by_type: emptyThrowCounts(),
+        limitation: groupNonKnifeDeaths === 0
+          ? 'No deaths recorded in non-knife rounds.'
+          : `Death-time inventory snapshots covered ${deathsChecked} of ${groupNonKnifeDeaths} deaths.`,
+      };
+    }
+    return unavailableUnusedUtilitySummary();
+  };
+  const matchUnusedUtilityOnDeath = aggregateUnusedUtilityGroup(playersOut);
+
   const summaryUtility = {
     status: matchUtilStatus,
     total_throws: matchTotalThrows,
@@ -11686,6 +12610,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     by_team: teamIds.map((tid) => {
       const tp = playersOut.filter((p) => p.team_id === tid);
       const tThrows = aggThrowCounts(tp, 'throws');
+      const teamUnusedSummary = aggregateUnusedUtilityGroup(tp);
       const teamFlashMetrics = blindsDatasetAvailable
         ? buildFlashMetricsObject({
           includeOverviewMeta: true,
@@ -11714,11 +12639,16 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         he_damage: sumNullableFloat(tp, (p) => p.utility_summary?.he_damage),
         molotov_damage: sumNullableFloat(tp, (p) => p.utility_summary?.molotov_damage),
         total_utility_damage: sumNullableFloat(tp, (p) => p.utility_summary?.total_utility_damage),
-        total_unused_on_death: sumNullableInt(tp, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_count),
+        total_unused_on_death: teamUnusedSummary.total_unused_count,
+        ...(hasDeathInventoryDataset ? {
+          total_unused_value_on_death: teamUnusedSummary.total_unused_value,
+          unused_utility_on_death: teamUnusedSummary,
+        } : {}),
         ...(finalizeModelCSummary(modelCAccByTeam.get(tid)) ? { model_c_summary: finalizeModelCSummary(modelCAccByTeam.get(tid)) } : {}),
       };
     }),
     flash_metrics: matchFlashMetrics,
+    ...(hasDeathInventoryDataset ? { unused_utility_on_death: matchUnusedUtilityOnDeath } : {}),
     ...(finalizeModelCSummary(modelCAccMatch) ? { model_c_summary: finalizeModelCSummary(modelCAccMatch) } : {}),
     deduplication_method: deduplicationMethod,
     limitation: matchUtilLimitations.length ? matchUtilLimitations.join(' ') : null,
@@ -12157,6 +13087,59 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
   };
   const plantCount = countCompletedBombRounds('plant');
   const defuseCount = countCompletedBombRounds('defus');
+
+  if (hasDeathInventoryDataset) {
+    let deepKillUnusedCount = 0;
+    let deepKillUnusedValue = 0;
+    let deepRoundUnusedCount = 0;
+    let deepRoundUnusedValue = 0;
+    let deepRoundDeathsChecked = 0;
+    for (const dr of deepRounds) {
+      if (dr.phase === 'knife') continue;
+      for (const ev of (dr.events || [])) {
+        if (ev?.type === 'kill' && ev.data?.victim_utility_count != null) {
+          deepKillUnusedCount += Math.round(num(ev.data.victim_utility_count));
+          deepKillUnusedValue += Math.round(num(ev.data.victim_utility_value || 0));
+        }
+      }
+      const rUnused = dr.utility_summary?.unused_utility_on_death;
+      if (rUnused && rUnused.status !== 'unavailable' && rUnused.total_unused_count != null) {
+        deepRoundUnusedCount += Math.round(num(rUnused.total_unused_count));
+        deepRoundUnusedValue += Math.round(num(rUnused.total_unused_value || 0));
+        deepRoundDeathsChecked += Math.round(num(rUnused.deaths_checked || 0));
+      } else if (rUnused?.deaths_checked != null) {
+        deepRoundDeathsChecked += Math.round(num(rUnused.deaths_checked));
+      }
+    }
+    const ovPlayerUnusedCount = sumNullableInt(playersOut, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_count) ?? 0;
+    const ovPlayerUnusedValue = sumNullableInt(playersOut, (p) => p.utility_summary?.unused_utility_on_death?.total_unused_value) ?? 0;
+    const ovPlayerDeathsChecked = sumNullableInt(playersOut, (p) => p.utility_summary?.unused_utility_on_death?.deaths_checked) ?? 0;
+    const ovTeamUnusedCount = sumNullableInt(summaryUtility.by_team, (t) => t.total_unused_on_death) ?? 0;
+    const ovTeamUnusedValue = sumNullableInt(summaryUtility.by_team, (t) => t.total_unused_value_on_death) ?? 0;
+    const matchCount = matchUnusedUtilityOnDeath.total_unused_count ?? 0;
+    const matchVal = matchUnusedUtilityOnDeath.total_unused_value ?? 0;
+    const countReconciled = (
+      deepKillUnusedCount === deepRoundUnusedCount &&
+      deepRoundUnusedCount === ovPlayerUnusedCount &&
+      ovPlayerUnusedCount === ovTeamUnusedCount &&
+      ovTeamUnusedCount === matchCount
+    );
+    const valueReconciled = (
+      deepKillUnusedValue === deepRoundUnusedValue &&
+      deepRoundUnusedValue === ovPlayerUnusedValue &&
+      ovPlayerUnusedValue === ovTeamUnusedValue &&
+      ovTeamUnusedValue === matchVal
+    );
+    const deathsReconciled = deepRoundDeathsChecked === ovPlayerDeathsChecked;
+    qualityChecks.push({
+      check_id: 'utility_unused_reconciliation',
+      status: (countReconciled && valueReconciled && deathsReconciled) ? 'passed' : 'failed',
+      message: (countReconciled && valueReconciled && deathsReconciled)
+        ? `Unused utility on death reconciled across kills, rounds, players, and teams (deaths=${ovPlayerDeathsChecked}, count=${matchCount}, value=$${matchVal}).`
+        : `Unused utility reconciliation mismatch: kills=${deepKillUnusedCount}/$${deepKillUnusedValue}, rounds=${deepRoundUnusedCount}/$${deepRoundUnusedValue}, players=${ovPlayerUnusedCount}/$${ovPlayerUnusedValue}, teams=${ovTeamUnusedCount}/$${ovTeamUnusedValue}, match=${matchCount}/$${matchVal}.`,
+      round_id: null,
+    });
+  }
 
   qualityChecks.push({
     check_id: 'source_pair_consistency',

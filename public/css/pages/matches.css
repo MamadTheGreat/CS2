@@ -581,6 +581,11 @@ button.match-rnd-cell.is-tp:focus-visible {
   border-color: var(--accent-t-border);
 }
 
+.match-outcome-chip.is-advantage_thrown,
+.match-outcome-chip.is-fast_collapse {
+  border-color: var(--accent-danger-border);
+}
+
 .match-tp-modal-body {
   display: flex;
   flex-direction: column;

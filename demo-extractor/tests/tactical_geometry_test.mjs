@@ -29,6 +29,7 @@ import {
   findNearestSameDeckTeammate,
   findSameDeckPlayersWithinRadius,
   isMultiLevelMap,
+  isSegmentBlockedByWall,
   isSegmentObscuredBySmoke,
   isSightlineObscuredBySmoke,
   isSmokeBlockingSightline,
@@ -223,6 +224,156 @@ export function runTacticalGeometryTests({ quiet = false } = {}) {
   pass(
     'All 9 calibrated map JSON files self-resolve consistently through tactical_geometry.mjs',
     `chokes=${verifiedChokes}, entrances=${verifiedEntrances}, holds=${verifiedHolds}`
+  );
+
+  // 7. v7.0 Action 1.1.3: concrete inter-floor guard, height_band/z_range, Anubis/Nuke walls & map_key scoping
+  // 7a. Hard inter-floor concrete slab guard on de_nuke (upper A vs lower B)
+  const nukeSlabA = { x: 680, y: -760, z: -416 };
+  const nukeSlabB = { x: 680, y: -760, z: -768 };
+  assert.equal(isSegmentBlockedByWall('de_nuke', nukeSlabA, nukeSlabB, { kind: 'sight' }), true);
+  assert.equal(isSegmentBlockedByWall('de_nuke', nukeSlabA, nukeSlabB, { kind: 'utility' }), true);
+  assert.equal(isSegmentBlockedByWall('de_nuke', nukeSlabA, nukeSlabB, { kind: 'sight', allowRampDz: true }), true, 'allowRampDz must still block |dz|=352 > 130');
+  assert.equal(computeSameDeckDistance('de_nuke', nukeSlabA, nukeSlabB).same_deck, false);
+
+  // Ramp straddling z_threshold (-495) with close |dz|=80 allowed only when allowRampDz=true
+  const rampA = { x: 750, y: -200, z: -460 };
+  const rampB = { x: 780, y: -200, z: -540 };
+  assert.equal(isSegmentBlockedByWall('de_nuke', rampA, rampB, { kind: 'sight' }), true);
+  assert.equal(isSegmentBlockedByWall('de_nuke', rampA, rampB, { kind: 'sight', allowRampDz: true }), false);
+
+  // 7b. height_band & z_range filtering on occlusion_walls
+  const syntheticBandTactics = {
+    occlusion_walls: [
+      {
+        id: 'syn_hb_wall',
+        level: 'upper',
+        from: { x: 500, y: 500 },
+        to: { x: 500, y: 600 },
+        blocks_sight: true,
+        blocks_utility: true,
+        height_band: { z_min: -495, z_max: -300 },
+      },
+      {
+        id: 'syn_zr_wall',
+        level: 'lower',
+        from: { x: 520, y: 500 },
+        to: { x: 520, y: 600 },
+        blocks_sight: true,
+        blocks_utility: true,
+        z_range: [-850, -650],
+      },
+    ],
+  };
+  assert.equal(
+    isSegmentBlockedByWall('de_nuke', { radar_x: 480, radar_y: 550, z: -400 }, { radar_x: 510, radar_y: 550, z: -400 }, { tactics: syntheticBandTactics }),
+    true
+  );
+  assert.equal(
+    isSegmentBlockedByWall('de_nuke', { radar_x: 480, radar_y: 550, z: -200 }, { radar_x: 510, radar_y: 550, z: -200 }, { tactics: syntheticBandTactics }),
+    false
+  );
+  assert.equal(
+    isSegmentBlockedByWall('de_nuke', { radar_x: 510, radar_y: 550, z: -720 }, { radar_x: 530, radar_y: 550, z: -720 }, { tactics: syntheticBandTactics }),
+    true
+  );
+  assert.equal(
+    isSegmentBlockedByWall('de_nuke', { radar_x: 510, radar_y: 550, z: -550 }, { radar_x: 530, radar_y: 550, z: -550 }, { tactics: syntheticBandTactics }),
+    false
+  );
+
+  // 7c. de_anubis occlusion walls (16) block key solid walls without blocking any sightlines or retake lanes
+  const anubisDoc = loadMapTactics('de_anubis');
+  assert.ok(anubisDoc.occlusion_walls.length >= 12 && anubisDoc.occlusion_walls.length <= 16, `Unexpected de_anubis wall count: ${anubisDoc.occlusion_walls.length}`);
+  assert.equal(isSegmentBlockedByWall('de_anubis', { x: 630, y: 520 }, { x: 690, y: 520 }, { space: 'radar' }), true, 'Mid vs A Main wall must block');
+  assert.equal(isSegmentBlockedByWall('de_anubis', { x: 330, y: 620 }, { x: 380, y: 620 }, { space: 'radar' }), true, 'B Main vs Canal wall must block');
+  assert.equal(isSegmentBlockedByWall('de_anubis', { x: 570, y: 490 }, { x: 615, y: 490 }, { space: 'radar' }), true, 'Mid vs Connector wall must block');
+  assert.equal(isSegmentBlockedByWall('de_anubis', { x: 220, y: 490 }, { x: 270, y: 490 }, { space: 'radar' }), true, 'B Site vs Back B wall must block');
+  for (const sl of anubisDoc.key_sightlines) {
+    assert.equal(isSegmentBlockedByWall('de_anubis', sl.from, sl.to, { space: 'radar', kind: 'sight' }), false, `Anubis sightline ${sl.id} falsely blocked`);
+  }
+  for (const rl of anubisDoc.retake_lanes) {
+    for (let i = 0; i < rl.waypoints.length - 1; i += 1) {
+      assert.equal(isSegmentBlockedByWall('de_anubis', rl.waypoints[i], rl.waypoints[i + 1], { space: 'radar', kind: 'sight' }), false, `Anubis retake ${rl.id}[${i}] falsely blocked`);
+    }
+  }
+
+  // 7d. de_nuke occlusion walls: >=8 lower walls, upper/lower isolation, key_sightlines unblocked
+  const nukeDoc = loadMapTactics('de_nuke');
+  const nukeUpperWalls = nukeDoc.occlusion_walls.filter((w) => w.level === 'upper');
+  const nukeLowerWalls = nukeDoc.occlusion_walls.filter((w) => w.level === 'lower');
+  assert.ok(nukeUpperWalls.length >= 6, `Expected >=6 upper walls on de_nuke, got ${nukeUpperWalls.length}`);
+  assert.ok(nukeLowerWalls.length >= 8, `Expected >=8 lower walls on de_nuke, got ${nukeLowerWalls.length}`);
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 520, y: 505, level: 'lower' }, { x: 560, y: 505, level: 'lower' }, { space: 'radar' }), true, 'Lower B vs Control north wall must block');
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 520, y: 585, level: 'lower' }, { x: 560, y: 585, level: 'lower' }, { space: 'radar' }), true, 'Lower B vs Control south wall must block');
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 605, y: 530, level: 'lower' }, { x: 645, y: 530, level: 'lower' }, { space: 'radar' }), true, 'Lower B vs Dark east wall must block');
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 550, y: 605, level: 'lower' }, { x: 550, y: 635, level: 'lower' }, { space: 'radar' }), true, 'Lower Decon vs B south wall must block');
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 625, y: 645, level: 'lower' }, { x: 660, y: 645, level: 'lower' }, { space: 'radar' }), true, 'Lower Secret west wall must block');
+  // Upper-deck segment across lower-only wall at (550,605)-(550,635) must NOT trigger lower wall
+  assert.equal(isSegmentBlockedByWall('de_nuke', { x: 550, y: 605, level: 'upper' }, { x: 550, y: 618, level: 'upper' }, { space: 'radar' }), false);
+  for (const sl of nukeDoc.key_sightlines) {
+    assert.equal(
+      isSegmentBlockedByWall('de_nuke', { ...sl.from, level: sl.level }, { ...sl.to, level: sl.level }, { space: 'radar', kind: 'sight' }),
+      false,
+      `Nuke sightline ${sl.id} falsely blocked`
+    );
+  }
+  assert.equal(
+    isSegmentBlockedByWall('de_nuke', { x: 832, y: 462, level: 'upper' }, { x: 643, y: 537, level: 'upper' }, { space: 'radar', kind: 'sight' }),
+    false,
+    'Nuke retake CT Spawn -> Heaven must stay unblocked'
+  );
+
+  // 7e. Mandatory map_key scoping on Anubis & Nuke map_specific_rules
+  assert.ok(anubisDoc.map_specific_rules.length > 0 && anubisDoc.map_specific_rules.every((r) => r.map_key === 'de_anubis'));
+  assert.ok(nukeDoc.map_specific_rules.length > 0 && nukeDoc.map_specific_rules.every((r) => r.map_key === 'de_nuke'));
+  pass(
+    'v7.0 1.1.3 concrete inter-floor guard, height_band/z_range, Anubis/Nuke occlusion walls & map_key scoping',
+    `anubis_walls=${anubisDoc.occlusion_walls.length}, nuke_walls=${nukeUpperWalls.length}u+${nukeLowerWalls.length}l`
+  );
+
+  // 8. v7.0 Action 1.1.4: all 9 maps occlusion_walls, height_band, 3D slab isolation & map_key scoping
+  let totalAllWalls = 0;
+  let totalAllSightlines = 0;
+  for (const mapName of SUPPORTED_CALLOUT_MAPS) {
+    const doc = loadMapTactics(mapName);
+    const walls = doc?.occlusion_walls || [];
+    assert.ok(walls.length >= 8, `${mapName}: expected >=8 occlusion_walls, got ${walls.length}`);
+    totalAllWalls += walls.length;
+    for (const sl of doc.key_sightlines) {
+      assert.equal(
+        isSegmentBlockedByWall(mapName, { ...sl.from, level: sl.level }, { ...sl.to, level: sl.level }, { space: 'radar', kind: 'sight' }),
+        false,
+        `${mapName} sightline ${sl.id} falsely blocked by occlusion_walls`
+      );
+      totalAllSightlines += 1;
+    }
+    for (const rule of (doc.map_specific_rules || [])) {
+      assert.equal(rule.map_key, mapName, `${mapName}: rule ${rule.id} must have map_key=${mapName}`);
+      if (rule.rule_type === 'door_break_he') assert.equal(mapName, 'de_nuke');
+      if (rule.rule_type === 'coordinated_he_exec') assert.equal(mapName, 'de_anubis');
+    }
+  }
+
+  // Representative solid wall blocking on each of the 7 remaining maps
+  assert.equal(isSegmentBlockedByWall('de_dust2', { x: 550, y: 520 }, { x: 620, y: 520 }, { space: 'radar' }), true, 'dust2 Long Doors vs Mid');
+  assert.equal(isSegmentBlockedByWall('de_inferno', { x: 575, y: 400 }, { x: 635, y: 400 }, { space: 'radar' }), true, 'inferno Banana vs Mid');
+  assert.equal(isSegmentBlockedByWall('de_mirage', { x: 650, y: 520 }, { x: 650, y: 590 }, { space: 'radar' }), true, 'mirage A Ramp vs Top Mid');
+  assert.equal(isSegmentBlockedByWall('de_ancient', { x: 470, y: 375 }, { x: 525, y: 375 }, { space: 'radar' }), true, 'ancient A Main vs Donut');
+  assert.equal(isSegmentBlockedByWall('de_overpass', { x: 330, y: 350, z: 350 }, { x: 330, y: 420, z: 350 }, { space: 'radar' }), true, 'overpass Long A vs Bathrooms at z=350');
+  assert.equal(isSegmentBlockedByWall('de_overpass', { x: 330, y: 350, z: -50 }, { x: 330, y: 420, z: -50 }, { space: 'radar' }), false, 'overpass Long A vs Bathrooms skipped below z=180');
+
+  // Multi-level Train & Vertigo: slab isolation + deck-scoped wall isolation
+  assert.equal(isSegmentBlockedByWall('de_train', { radar_x: 360, radar_y: 840, z: 20 }, { radar_x: 360, radar_y: 840, z: -180 }), true, 'train upper vs lower slab must block');
+  assert.equal(isSegmentBlockedByWall('de_train', { radar_x: 280, radar_y: 780, z: -150 }, { radar_x: 340, radar_y: 780, z: -150 }), true, 'train B Lower vs Brown Halls Lower');
+  assert.equal(isSegmentBlockedByWall('de_train', { radar_x: 400, radar_y: 720, z: -150 }, { radar_x: 400, radar_y: 760, z: -150 }), true, 'train B Lower vs Popdog Lower');
+  assert.equal(isSegmentBlockedByWall('de_train', { radar_x: 400, radar_y: 720, z: 40 }, { radar_x: 400, radar_y: 760, z: 40 }), false, 'train lower-only wall must not block upper');
+
+  assert.equal(isSegmentBlockedByWall('de_vertigo', { radar_x: 450, radar_y: 500, z: 11850 }, { radar_x: 450, radar_y: 500, z: 11520 }), true, 'vertigo upper vs lower slab must block');
+  assert.equal(isSegmentBlockedByWall('de_vertigo', { radar_x: 460, radar_y: 600, z: 11520 }, { radar_x: 460, radar_y: 650, z: 11520 }), true, 'vertigo Lower Mid vs T Spawn');
+  assert.equal(isSegmentBlockedByWall('de_vertigo', { radar_x: 460, radar_y: 600, z: 11850 }, { radar_x: 460, radar_y: 650, z: 11850 }), false, 'vertigo lower-only wall must not block upper');
+  pass(
+    'v7.0 1.1.4 all-9-map occlusion_walls, Overpass/Train/Vertigo height_band, 3D slab & map_key isolation',
+    `maps=9, walls=${totalAllWalls}, unblocked_sightlines=${totalAllSightlines}`
   );
 
   if (!quiet) {

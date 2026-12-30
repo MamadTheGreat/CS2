@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -4831, "pos_y": 1781, "scale": 5.2, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Radar-aligned tactical map knowledge with height_band occlusion_walls matching de_overpass multi-elevation corridors.",
   "choke_points": [
     {
       "id": "overpass_bathrooms",
@@ -267,6 +267,88 @@
       ],
       "choke_ids": ["overpass_connector", "overpass_water"],
       "avg_travel_sec": 9.8
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "overpass_wall_long_bathrooms",
+      "name": "Long A vs Bathrooms Solid Divider",
+      "level": "shared",
+      "from": { "x": 300, "y": 385 },
+      "to": { "x": 365, "y": 385 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 180, "z_max": 620 }
+    },
+    {
+      "id": "overpass_wall_bathrooms_connector",
+      "name": "Bathrooms vs Connector Solid Wall",
+      "level": "shared",
+      "from": { "x": 455, "y": 430 },
+      "to": { "x": 455, "y": 480 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 60, "z_max": 520 }
+    },
+    {
+      "id": "overpass_wall_a_site_ct_east",
+      "name": "A Site vs CT / Heaven Solid Wall",
+      "level": "shared",
+      "from": { "x": 580, "y": 160 },
+      "to": { "x": 580, "y": 200 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 200, "z_max": 620 }
+    },
+    {
+      "id": "overpass_wall_b_site_monster_south",
+      "name": "B Site / Water vs Monster South Void",
+      "level": "shared",
+      "from": { "x": 775, "y": 560 },
+      "to": { "x": 830, "y": 560 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -120, "z_max": 240 }
+    },
+    {
+      "id": "overpass_wall_fountain_connector_south",
+      "name": "Fountain vs Connector South Void",
+      "level": "shared",
+      "from": { "x": 490, "y": 625 },
+      "to": { "x": 565, "y": 625 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -60, "z_max": 420 }
+    },
+    {
+      "id": "overpass_wall_water_mid_wall",
+      "name": "Water vs B Heaven / CT North Solid Wall",
+      "level": "shared",
+      "from": { "x": 615, "y": 290 },
+      "to": { "x": 655, "y": 290 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -120, "z_max": 300 }
+    },
+    {
+      "id": "overpass_wall_party_bathrooms",
+      "name": "Party / Playground vs Long A Solid Void",
+      "level": "shared",
+      "from": { "x": 245, "y": 435 },
+      "to": { "x": 305, "y": 435 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": 160, "z_max": 580 }
+    },
+    {
+      "id": "overpass_wall_monster_short",
+      "name": "Monster East Solid Concrete Wall",
+      "level": "shared",
+      "from": { "x": 860, "y": 400 },
+      "to": { "x": 860, "y": 480 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -120, "z_max": 240 }
     }
   ]
 }

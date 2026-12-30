@@ -5,9 +5,9 @@
   "coordinate_space": "radar_1024",
   "is_multi_level": false,
   "radar_meta": { "pos_x": -2087, "pos_y": 3870, "scale": 4.9, "z_threshold": null },
-  "calibration_status": "initial",
-  "updated_at": "2026-12-28",
-  "notes": "Initial radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and MAP_RADAR_META in demo-extractor/map_callouts.mjs.",
+  "calibration_status": "calibrated",
+  "updated_at": "2026-12-30",
+  "notes": "Radar-aligned tactical map knowledge derived from MAP_CALLOUT_ZONES and calibrated occlusion_walls aligned to de_inferno radar.",
   "choke_points": [
     {
       "id": "inferno_banana",
@@ -266,6 +266,80 @@
       ],
       "choke_ids": ["inferno_arch"],
       "avg_travel_sec": 6.8
+    }
+  ],
+  "occlusion_walls": [
+    {
+      "id": "inferno_wall_banana_mid",
+      "name": "Banana vs Mid Solid Building",
+      "level": "shared",
+      "from": { "x": 600, "y": 340 },
+      "to": { "x": 600, "y": 470 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_b_site_ruins_west",
+      "name": "B Site vs Banana West Wall",
+      "level": "shared",
+      "from": { "x": 440, "y": 310 },
+      "to": { "x": 500, "y": 310 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_ct_b_arch",
+      "name": "CT Spawn vs Arch / Library Solid Block",
+      "level": "shared",
+      "from": { "x": 690, "y": 360 },
+      "to": { "x": 765, "y": 360 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_mid_boiler_apts",
+      "name": "Mid vs Apartments / Second Mid Solid Wall",
+      "level": "shared",
+      "from": { "x": 620, "y": 720 },
+      "to": { "x": 710, "y": 720 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_arch_pit_east",
+      "name": "Library / Arch vs Pit East Building",
+      "level": "shared",
+      "from": { "x": 845, "y": 495 },
+      "to": { "x": 895, "y": 495 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_t_ramp_banana",
+      "name": "T Ramp vs Banana West Solid Wall",
+      "level": "shared",
+      "from": { "x": 425, "y": 435 },
+      "to": { "x": 425, "y": 515 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_coffins_ct_north",
+      "name": "Coffins vs CT East Solid Corner",
+      "level": "shared",
+      "from": { "x": 615, "y": 165 },
+      "to": { "x": 665, "y": 165 },
+      "blocks_utility": true,
+      "blocks_sight": true
+    },
+    {
+      "id": "inferno_wall_apts_mid_south",
+      "name": "Second Mid South Building Divider",
+      "level": "shared",
+      "from": { "x": 490, "y": 735 },
+      "to": { "x": 575, "y": 735 },
+      "blocks_utility": true,
+      "blocks_sight": true
     }
   ]
 }
