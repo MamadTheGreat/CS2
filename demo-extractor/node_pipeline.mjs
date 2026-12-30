@@ -36,6 +36,11 @@ import {
   extractCriticalMoments,
 } from './critical_moments.mjs';
 import {
+  VERDICT_ENGINE_VERSION,
+  evaluateMatchVerdicts,
+  buildVerdictsCollection,
+} from './verdict_engine.mjs';
+import {
   analyzeRoundDeathContexts,
 } from './tactical_behavior.mjs';
 import {
@@ -13216,6 +13221,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       },
       deep_file_name: deepFile,
       deep_file_sha256: null,
+      verdict_engine_version: VERDICT_ENGINE_VERSION,
     },
     match: {
       map_name: parsed.header?.map_name || null,
@@ -13249,6 +13255,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         bomb_defuses: defuseCount,
       },
       utility_summary: summaryUtility,
+      verdict_engine_version: VERDICT_ENGINE_VERSION,
+      verdicts_summary: null,
       team_metrics: teamMetrics,
     },
     rounds: overviewRounds,
@@ -13342,7 +13350,9 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       overview_file_name: overviewFile,
       extractor_version: TOOL_VERSION,
       decoder_version: parsed.parserVersion || '0.42.3',
+      verdict_engine_version: VERDICT_ENGINE_VERSION,
     },
+    verdict_engine_version: VERDICT_ENGINE_VERSION,
     coordinate_system: {
       map_name: mapNameRaw,
       axis_order: ['x', 'y', 'z'],
@@ -13394,16 +13404,49 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
       })(),
       unassigned_event_count: unassigned,
     },
-    critical_moments: extractCriticalMoments({
-      rounds: deepRounds,
-      tickRate,
-    }),
+    verdicts: null,
+    critical_moments: [],
     quality: {
       status: docQualityStatus,
       checks: qualityChecks,
       warnings: uniqWarnings,
     },
   };
+
+  // v7.0 Action 4.2.1 — Precompute unified Play Verdict Engine verdicts before critical_moments extraction
+  const precomputedVerdictResult = evaluateMatchVerdicts(deep, overview);
+  const precomputedVerdictsCollection = buildVerdictsCollection(precomputedVerdictResult);
+  const { data_availability: _omitVerdictDataAvail, ...overviewVerdictsSummary } = precomputedVerdictsCollection.summary || {};
+  overview.provenance.verdict_engine_version = precomputedVerdictsCollection.verdict_engine_version || VERDICT_ENGINE_VERSION;
+  overview.summary.verdict_engine_version = precomputedVerdictsCollection.verdict_engine_version || VERDICT_ENGINE_VERSION;
+  overview.summary.verdicts_summary = overviewVerdictsSummary;
+
+  const verdictsByRound = new Map();
+  for (const v of precomputedVerdictsCollection.verdicts) {
+    const rn = Number(v?.round_number);
+    if (!Number.isFinite(rn) || rn < 1) continue;
+    const key = Math.round(rn);
+    const bucket = verdictsByRound.get(key) || [];
+    bucket.push(v);
+    verdictsByRound.set(key, bucket);
+  }
+  for (const dr of deepRounds) {
+    if (!dr || typeof dr !== 'object') continue;
+    if (dr.phase === 'knife') {
+      dr.verdicts = null;
+      continue;
+    }
+    dr.verdicts = verdictsByRound.get(dr.round_number) || [];
+  }
+
+  deep.provenance.verdict_engine_version = precomputedVerdictsCollection.verdict_engine_version || VERDICT_ENGINE_VERSION;
+  deep.verdict_engine_version = precomputedVerdictsCollection.verdict_engine_version || VERDICT_ENGINE_VERSION;
+  deep.verdicts = precomputedVerdictsCollection;
+  deep.critical_moments = extractCriticalMoments({
+    rounds: deepRounds,
+    tickRate,
+    verdicts: precomputedVerdictsCollection.verdicts,
+  });
 
   const sizeBudgetReport = deferSnapshotBudget
     ? {

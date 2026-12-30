@@ -277,6 +277,86 @@ export function runChatTacticalContextTests({ quiet = false } = {}) {
     'ai.routes.js imports and wires sanitizeCoachSceneContext & buildTacticalContextBlock with solo_pro scrub'
   );
 
+  // 9. v7.0 verified_verdicts wiring through buildChatbotSiteContext + solo_pro scrub + ai.routes.js evaluatePlayerVerdicts
+  const ctxVerdicts = buildChatbotSiteContext(
+    baseData,
+    authPlayer,
+    [],
+    { mode: 'match', matchId: 'pm-v7' },
+    {
+      source: 'personal-steam-drive',
+      map_name: 'de_nuke',
+      verdicts: {
+        mistakes: [
+          {
+            id: 'mk_v7_1',
+            code: 'DRY_PEEK_WITHOUT_FLASH',
+            polarity: 'mistake',
+            scope: 'player',
+            confidence: 'high',
+            round_number: 4,
+            sec: 22.1,
+            tick: 1414,
+            callout: 'Squeaky بهاره SecretClubSquad',
+            level: 'upper',
+            player_id: '76561198000000099',
+            impact_score: 80,
+            evidence: { victim_active_weapon: 'ak47', man_state: '5v5', teammate_nearest_m: 15.0 },
+          },
+        ],
+        good_plays: [
+          {
+            id: 'gp_v7_1',
+            code: 'TRADE_KILL_EXECUTED',
+            polarity: 'good_play',
+            scope: 'player',
+            confidence: 'high',
+            round_number: 5,
+            sec: 30.0,
+            tick: 1920,
+            callout: 'Yard فرتنگ',
+            level: 'lower',
+            player_id: '76561198000000099',
+            impact_score: 72,
+            evidence: { man_state: '4v4', teammate_nearest_m: 5.0 },
+          },
+        ],
+      },
+      overview: {
+        match: { map_name: 'de_nuke' },
+        rounds: [{ round_number: 4, round_outcome_reason: 'elimination' }],
+      },
+      deep: {
+        coordinate_system: { map_name: 'de_nuke' },
+        rounds: [{ round_number: 4, outcome: { winner_side: 'CT', round_outcome_reason: 'elimination' } }],
+      },
+    },
+    {
+      dataSource: 'personal',
+      locale: 'fa',
+      personalMatches: [{ id: 'pm-v7', mode: 'premier', mapName: 'de_nuke', team1Score: 13, team2Score: 10, result: 'win' }],
+      coachSceneContext: { source_page: 'match_detail', matchId: 'pm-v7', mapName: 'de_nuke' },
+    }
+  );
+  const vvSheet = ctxVerdicts.tacticalFactSheet?.verified_verdicts;
+  const vvSerialized = JSON.stringify(vvSheet || {});
+  check(
+    Boolean(vvSheet)
+      && vvSheet.mistakes?.length === 1
+      && vvSheet.good_plays?.length === 1
+      && vvSheet.mistakes[0].scope === 'player'
+      && vvSheet.mistakes[0].confidence === 'high'
+      && vvSheet.mistakes[0].level === 'upper'
+      && vvSheet.mistakes[0].evidence?.victim_active_weapon === 'ak47'
+      && vvSheet.mistakes[0].evidence?.man_state === '5v5'
+      && !vvSerialized.includes('بهاره')
+      && !vvSerialized.includes('فرتنگ')
+      && !vvSerialized.includes('SecretClubSquad')
+      && aiRoutesSrc.includes('evaluatePlayerVerdicts(secondaryDoc, primaryDoc, focused.player_id)'),
+    'buildChatbotSiteContext wires v7.0 verified_verdicts with solo_pro scrub & enum preservation + ai.routes.js evaluatePlayerVerdicts',
+    vvSerialized
+  );
+
   const passed = results.filter((r) => r.ok).length;
   const failed = results.length - passed;
   if (!quiet) {

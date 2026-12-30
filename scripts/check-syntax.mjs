@@ -25,6 +25,7 @@ function collectJsFiles(dir) {
 
 const files = [
   path.join(ROOT, 'server.js'),
+  path.join(ROOT, 'demo-extractor', 'verdict_engine.mjs'),
   ...collectJsFiles(path.join(ROOT, 'server')),
   ...collectJsFiles(path.join(ROOT, 'public', 'js')),
   path.join(ROOT, 'public', 'firebase-client.js'),

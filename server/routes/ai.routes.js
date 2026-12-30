@@ -33,7 +33,7 @@ import {
   extractDemoTacticalSummaryForPlayer,
   resolvePersonalMetricsFromInsights,
   extractPersonalDemoTacticalSummary,
-  detectPlayerMistakes,
+  evaluatePlayerVerdicts,
   summarizeMistakes,
 } from '../services/demo-insights.js';
 import {
@@ -1023,7 +1023,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                     let matchMistakeRes = null;
                     if (secondaryDoc && Array.isArray(secondaryDoc.rounds) && secondaryDoc.rounds.length > 0) {
                       try {
-                        matchMistakeRes = detectPlayerMistakes(secondaryDoc, primaryDoc, focused.player_id);
+                        matchMistakeRes = evaluatePlayerVerdicts(secondaryDoc, primaryDoc, focused.player_id);
                       } catch {
                         matchMistakeRes = null;
                       }
@@ -1031,6 +1031,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                       matchMistakeRes = {
                         status: 'available',
                         mistakes: matchedOvPlayer.mistakes,
+                        good_plays: [],
+                        verdicts: matchedOvPlayer.mistakes,
                         summary: summarizeMistakes(matchedOvPlayer.mistakes, { status: 'available' }),
                       };
                     }
@@ -1039,6 +1041,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                         ...focused,
                         mistakesSummary: matchMistakeRes.summary,
                         mistakes: Array.isArray(matchMistakeRes.mistakes) ? matchMistakeRes.mistakes.slice(0, 30) : [],
+                        good_plays: Array.isArray(matchMistakeRes.good_plays) ? matchMistakeRes.good_plays.slice(0, 15) : [],
+                        verdicts: Array.isArray(matchMistakeRes.verdicts) ? matchMistakeRes.verdicts.slice(0, 45) : [],
                       };
                     }
                   }
@@ -1048,6 +1052,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                     fileName: matchArchive.matchFileName,
                     ...insights,
                     ...(focused ? { focused_player_coaching: focused } : {}),
+                    ...(focused?.verdicts ? { verdicts: focused.verdicts, good_plays: focused.good_plays || [] } : {}),
                   };
                 }
               }

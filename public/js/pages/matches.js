@@ -16,11 +16,15 @@ import {
   syncClubMatches,
 } from '../core/auth.js';
 import {
+  INSIGHTS_ANALYZER_VERSION,
   connectPersonalDrive,
   deletePersonalMatch,
   getDriveAccessToken,
   getDriveState,
+  isInsightsMistakesFresh,
+  isInsightsRecapFresh,
   loadMatchesIndex,
+  mergeVersionedMatchInsightsCacheDoc,
   readPersonalDemoFileJson,
   readPersonalReplayBinary,
   saveMatchInsightsCacheToDrive,
@@ -292,6 +296,7 @@ export async function mount(ctx) {
     .trim()
     .replace(/[^A-Za-z0-9_.:@-]/g, '')
     .slice(0, 128);
+  const rawQueryLevel = String(ctx?.query?.level || '').trim().toLowerCase();
 
   let pendingDeepLinkReplay =
     matchId &&
@@ -306,6 +311,7 @@ export async function mount(ctx) {
           criticalMomentId: rawQueryCm || null,
           sec: Number.isFinite(rawQuerySec) && rawQuerySec >= 0 ? Math.min(180, Math.round(rawQuerySec * 10) / 10) : null,
           focusPlayerId: rawQueryFocus,
+          level: rawQueryLevel === 'upper' || rawQueryLevel === 'lower' ? rawQueryLevel : null,
           consumed: false,
         }
       : null;
@@ -1239,23 +1245,17 @@ export async function mount(ctx) {
     if (!midKey || !patch || typeof patch !== 'object') return;
     const prev = MATCH_INSIGHTS_CACHE.get(midKey) || {
       version: 1,
+      analyzerVersion: INSIGHTS_ANALYZER_VERSION,
       matchId: midKey,
       recapByLocale: {},
       mistakesByLocale: {},
     };
-    const nextDoc = {
-      version: 1,
-      matchId: midKey,
-      updatedAt: new Date().toISOString(),
-      recapByLocale: {
-        ...(prev.recapByLocale && typeof prev.recapByLocale === 'object' ? prev.recapByLocale : {}),
-        ...(patch.recapByLocale && typeof patch.recapByLocale === 'object' ? patch.recapByLocale : {}),
-      },
-      mistakesByLocale: {
-        ...(prev.mistakesByLocale && typeof prev.mistakesByLocale === 'object' ? prev.mistakesByLocale : {}),
-        ...(patch.mistakesByLocale && typeof patch.mistakesByLocale === 'object' ? patch.mistakesByLocale : {}),
-      },
-    };
+    const nextDoc = mergeVersionedMatchInsightsCacheDoc(
+      prev,
+      patch,
+      midKey,
+      INSIGHTS_ANALYZER_VERSION
+    );
     MATCH_INSIGHTS_CACHE.set(midKey, nextDoc);
 
     const da = match?.demoArchive || {};
@@ -1290,7 +1290,7 @@ export async function mount(ctx) {
     try {
       const cachedDoc = await loadMatchInsightsCache(m);
       const cachedRecap = cachedDoc?.recapByLocale?.[locale];
-      if (cachedRecap && typeof cachedRecap === 'object') {
+      if (isInsightsRecapFresh(cachedRecap, INSIGHTS_ANALYZER_VERSION)) {
         if (!disposed) localState.recap = cachedRecap;
         return;
       }
@@ -1303,8 +1303,23 @@ export async function mount(ctx) {
         locale,
       });
       if (!disposed && res?.recap) {
-        localState.recap = res.recap;
-        persistMatchInsightsPatch(m, { recapByLocale: { [locale]: res.recap } });
+        const recapVersion = String(
+          res.recap.verdict_engine_version ||
+          res.recap.verdictEngineVersion ||
+          res.verdict_engine_version ||
+          res.analyzerVersion ||
+          INSIGHTS_ANALYZER_VERSION
+        );
+        const versionedRecap = {
+          ...res.recap,
+          verdict_engine_version: recapVersion,
+          verdictEngineVersion: recapVersion,
+        };
+        localState.recap = versionedRecap;
+        persistMatchInsightsPatch(m, {
+          analyzerVersion: INSIGHTS_ANALYZER_VERSION,
+          recapByLocale: { [locale]: versionedRecap },
+        });
       }
     } catch {
       if (!disposed) {
@@ -1330,11 +1345,12 @@ export async function mount(ctx) {
     render();
     try {
       const cachedDoc = await loadMatchInsightsCache(m);
-      const cachedMistakes =
-        cachedDoc?.mistakesByLocale?.[cacheKey] ||
-        cachedDoc?.mistakesByLocale?.[locale] ||
-        null;
-      if (cachedMistakes && typeof cachedMistakes === 'object' && cachedMistakes.status === 'available') {
+      const cachedByKey = cachedDoc?.mistakesByLocale?.[cacheKey];
+      const cachedByLocale = cachedDoc?.mistakesByLocale?.[locale];
+      const cachedMistakes = isInsightsMistakesFresh(cachedByKey, INSIGHTS_ANALYZER_VERSION)
+        ? cachedByKey
+        : (isInsightsMistakesFresh(cachedByLocale, INSIGHTS_ANALYZER_VERSION) ? cachedByLocale : null);
+      if (cachedMistakes) {
         if (!disposed) localState.mistakesResult = cachedMistakes;
         return;
       }
@@ -1347,9 +1363,16 @@ export async function mount(ctx) {
         locale,
       });
       if (!disposed && res && typeof res === 'object') {
-        localState.mistakesResult = res;
-        if (res.status === 'available') {
-          persistMatchInsightsPatch(m, { mistakesByLocale: { [cacheKey]: res, [locale]: res } });
+        const versionedRes = {
+          ...res,
+          verdict_engine_version: res.verdict_engine_version || INSIGHTS_ANALYZER_VERSION,
+        };
+        localState.mistakesResult = versionedRes;
+        if (versionedRes.status === 'available') {
+          persistMatchInsightsPatch(m, {
+            analyzerVersion: INSIGHTS_ANALYZER_VERSION,
+            mistakesByLocale: { [cacheKey]: versionedRes, [locale]: versionedRes },
+          });
         }
       }
     } catch {
@@ -1430,6 +1453,7 @@ export async function mount(ctx) {
             criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
             startSec: pendingDeepLinkReplay.sec,
             focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
+            level: pendingDeepLinkReplay.level || null,
           });
         } else if (!hasDemoArchive(localState.activeMatch)) {
           pendingDeepLinkReplay.consumed = true;
@@ -2032,6 +2056,7 @@ export async function mount(ctx) {
                 criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
                 startSec: pendingDeepLinkReplay.sec,
                 focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
+                level: pendingDeepLinkReplay.level || null,
               });
             }
             if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
@@ -2473,6 +2498,7 @@ export async function mount(ctx) {
       criticalMomentId = null,
       startSec = null,
       focusPlayerId: explicitFocusId = null,
+      level = null,
       triggerEl = null,
       loadingLabel = '',
       beforeLaunch = null,
@@ -2620,6 +2646,7 @@ export async function mount(ctx) {
         deepDoc: localState.deepDoc || null,
         focusPlayerId,
         initialMode: 'replay',
+        ...(level === 'upper' || level === 'lower' ? { initialLevel: level } : {}),
         initialRoundNumber: jump.roundNumber ?? roundNum,
         ...(hasExplicitTick
           ? {

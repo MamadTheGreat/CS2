@@ -10,10 +10,24 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import {
+  VERDICT_ENGINE_VERSION,
+  VERDICT_POLARITIES,
+  VERDICT_SCOPES,
+  VERDICT_CONFIDENCES,
   MISTAKE_CODES,
+  detectDemoCapabilities,
+  createVerdictRecord,
+  evaluateMatchVerdicts,
+  evaluatePlayerVerdicts,
+  buildVerdictsCollection,
   detectMatchMistakes,
+  detectPlayerMistakes,
+  aggregateMistakeSummaries,
 } from '../../server/services/demo-insights.js';
+import * as verdictCore from '../verdict_engine.mjs';
+import * as mistakesWrapper from '../../server/services/demo-insights/mistakes.js';
 
 function makeBaseDeep(rounds, overrides = {}) {
   return {
@@ -426,6 +440,188 @@ export function runMistakesUnitSuite() {
     assert.equal(rzHits.length, 1);
     assert.equal(rzHits[0].area_callout, 'A Site');
     assert.equal(rzHits[0].metric_value, 4);
+  });
+
+  // v7.0 Phase 3 · Action 3.1.1: Unified Verdict Contract
+  test('v7.0 verdict contract exposes version, capability flags, unified verdicts, good_plays hook, and extended summary', () => {
+    assert.equal(VERDICT_ENGINE_VERSION, '7.0.0');
+    assert.deepEqual([...VERDICT_POLARITIES], ['mistake', 'good_play']);
+    assert.deepEqual([...VERDICT_SCOPES], ['player', 'team']);
+    assert.deepEqual([...VERDICT_CONFIDENCES], ['high', 'medium', 'low']);
+
+    // Empty doc -> legacy true, recommend_reupload false (no live rounds)
+    const emptyCap = detectDemoCapabilities(null, null);
+    assert.equal(emptyCap.is_legacy_demo, true);
+    assert.equal(emptyCap.recommend_reupload, false);
+    assert.equal(emptyCap.reupload_reason_code, null);
+    const emptyRes = detectMatchMistakes(null);
+    assert.equal(emptyRes.verdict_engine_version, '7.0.0');
+    assert.equal(emptyRes.is_legacy_demo, true);
+    assert.deepEqual(emptyRes.good_plays, []);
+    assert.deepEqual(emptyRes.verdicts, []);
+    assert.equal(emptyRes.summary.total_mistakes, null);
+    assert.equal(emptyRes.summary.good_plays_total, null);
+
+    // Legacy v5/v6 doc (has live rounds & kills, lacks throw_snapshot and Model C v2)
+    const legacyDoc = makeBaseDeep([
+      makeRound(1, [
+        {
+          event_id: 'lk1', type: 'kill', tick: 1640, actor_id: 'steam:201', target_ids: ['steam:101'],
+          area_callout: 'Mid', victim_area_callout: 'Mid',
+          data: { victim_active_weapon: 'flashbang', attacker_side: 'T', victim_side: 'CT' },
+        },
+      ]),
+    ], {
+      players: [
+        { player_id: 'steam:101', team_id: 'team_a', name: 'Alpha' },
+        { player_id: 'steam:102', team_id: 'team_a', name: 'Bravo' },
+        { player_id: 'steam:201', team_id: 'team_b', name: 'Enemy' },
+      ],
+    });
+    const legCap = detectDemoCapabilities(legacyDoc, null);
+    assert.equal(legCap.hasDeathSnapshots, true);
+    assert.equal(legCap.hasThrowSnapshots, false);
+    assert.equal(legCap.hasModelCV2, false);
+    assert.equal(legCap.is_legacy_demo, true);
+    assert.equal(legCap.recommend_reupload, true);
+    assert.equal(legCap.reupload_reason_code, 'legacy_v5_v6_partial_signals');
+
+    // Full v7 doc + good_play hook -> is_legacy_demo false, merged & sorted verdicts
+    const v7Doc = makeBaseDeep([
+      makeRound(1, [
+        {
+          event_id: 'vk1', type: 'kill', tick: 1640, actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'lower', area_callout: 'B Site', victim_area_callout: 'B Site',
+          data: { victim_active_weapon: 'smokegrenade', attacker_side: 'T', victim_side: 'CT' },
+        },
+      ], {
+        utility_throws: [
+          {
+            throw_id: 'vt1', player_id: 'steam:102', side: 'CT', utility_type: 'flashbang',
+            detonate_tick: 1900, utility_model_version: 'model_c_2.0.0',
+            throw_snapshot: { tick: 1800, position: { x: 1, y: 2, z: 3 } },
+          },
+        ],
+      }),
+    ], {
+      players: [
+        { player_id: 'steam:101', team_id: 'team_a', name: 'Alpha' },
+        { player_id: 'steam:102', team_id: 'team_a', name: 'Bravo' },
+        { player_id: 'steam:201', team_id: 'team_b', name: 'Enemy' },
+      ],
+    });
+    const v7Res = detectMatchMistakes(v7Doc, null, {
+      goodPlays: [
+        {
+          id: 'gp_r1_102_1900',
+          code: 'HIGH_IMPACT_UTILITY_PLAY',
+          scope: 'player',
+          confidence: 'high',
+          severity: 'high',
+          impact_score: 82,
+          category: 'utility',
+          round_number: 1,
+          tick: 1900,
+          player_id: 'steam:102',
+          team_id: 'team_a',
+          side: 'CT',
+          area_callout: 'B Site',
+          summary_fa: 'فلش مؤثر',
+          summary_en: 'High-impact flash',
+        },
+        // duplicate ID must be deduplicated
+        {
+          id: 'gp_r1_102_1900',
+          code: 'HIGH_IMPACT_UTILITY_PLAY',
+          round_number: 1,
+          tick: 1900,
+          player_id: 'steam:102',
+        },
+      ],
+    });
+    assert.equal(v7Res.verdict_engine_version, '7.0.0');
+    assert.equal(v7Res.is_legacy_demo, false);
+    assert.equal(v7Res.recommend_reupload, false);
+    assert.equal(v7Res.capabilities.hasV7Callouts, true);
+    assert.equal(v7Res.good_plays.length, 1);
+    assert.equal(v7Res.good_plays[0].polarity, 'good_play');
+    assert.equal(v7Res.good_plays[0].player_name, 'Bravo');
+    assert.equal(v7Res.good_plays[0].round_elapsed_sec, 14.1);
+    assert.ok(v7Res.mistakes.length >= 1);
+    assert.ok(v7Res.mistakes.every((m) => m.polarity === 'mistake' && m.scope === 'player' && ['high', 'medium', 'low'].includes(m.confidence) && typeof m.impact_score === 'number'));
+    assert.equal(v7Res.verdicts.length, v7Res.mistakes.length + v7Res.good_plays.length);
+    // Chronological order by (round_number, tick)
+    for (let i = 1; i < v7Res.verdicts.length; i += 1) {
+      const prev = v7Res.verdicts[i - 1];
+      const curr = v7Res.verdicts[i];
+      assert.ok((prev.round_number ?? 9999) <= (curr.round_number ?? 9999));
+      if (prev.round_number === curr.round_number) {
+        assert.ok((prev.tick ?? Number.MAX_SAFE_INTEGER) <= (curr.tick ?? Number.MAX_SAFE_INTEGER));
+      }
+    }
+    assert.equal(v7Res.summary.total_mistakes, v7Res.mistakes.length);
+    assert.equal(v7Res.summary.good_plays_total, 1);
+    assert.equal(v7Res.summary.by_confidence.high + v7Res.summary.by_confidence.medium + v7Res.summary.by_confidence.low, v7Res.mistakes.length);
+    assert.equal(v7Res.summary.by_scope.player + v7Res.summary.by_scope.team, v7Res.mistakes.length);
+    assert.equal(v7Res.summary.data_availability.is_legacy_demo, false);
+
+    // Player filter keeps mistakes strictly for pid and includes good_plays
+    const p102 = detectPlayerMistakes(v7Doc, null, 'steam:102', {
+      goodPlays: v7Res.good_plays,
+    });
+    assert.equal(p102.verdict_engine_version, '7.0.0');
+    assert.equal(p102.mistakes.length, 0);
+    assert.equal(p102.good_plays.length, 1);
+    assert.equal(p102.verdicts.length, 1);
+    assert.equal(p102.summary.good_plays_total, 1);
+
+    // Aggregate summaries handles v7 + legacy summaries cleanly
+    const agg = aggregateMistakeSummaries([
+      v7Res.summary,
+      { status: 'available', total: 2, high: 1, medium: 1, low: 0, by_code: { CAUGHT_WITH_UTILITY: 1, UNKNOWN_FAKE_CODE: 5 } },
+    ]);
+    assert.equal(agg.total_mistakes, v7Res.summary.total_mistakes + 2);
+    assert.equal(agg.good_plays_total, 1);
+    assert.equal(agg.by_code.UNKNOWN_FAKE_CODE, undefined);
+    assert.equal(agg.by_scope.player, agg.total_mistakes);
+    assert.equal(agg.by_scope.team, 0);
+
+    // createVerdictRecord clamps impact_score & normalizes ids
+    const clamped = createVerdictRecord({ code: 'CLUTCH_CONVERSION', polarity: 'good_play', scope: 'player', confidence: 'high', impact_score: 140, player_id: '101' }, 1);
+    assert.equal(clamped.impact_score, 100);
+    assert.equal(clamped.player_id, 'steam:101');
+    assert.equal(clamped.mistake_id, null);
+
+    // Shared pure core (3.1.2): zero imports in verdict_engine.mjs, thin re-export wrapper in mistakes.js
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const coreSrc = fs.readFileSync(path.resolve(testDir, '../verdict_engine.mjs'), 'utf8');
+    const mistakesSrc = fs.readFileSync(path.resolve(testDir, '../../server/services/demo-insights/mistakes.js'), 'utf8');
+    const coreCodeOnly = coreSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.ok(!/^\s*import\s+/m.test(coreCodeOnly), 'verdict_engine.mjs must maintain zero imports');
+    assert.ok(!/\b(?:express|firestore|sheets-store|googleapis)\b/i.test(coreCodeOnly), 'verdict_engine.mjs must have zero server/sheets/firebase coupling');
+    assert.ok(coreSrc.includes('const MISTAKE_DEFINITIONS ='), 'MISTAKE_DEFINITIONS declaration must live in verdict_engine.mjs');
+    for (const forbidden of ['بهاره', 'فرتنگ', 'لابی']) {
+      assert.ok(!coreSrc.includes(forbidden), `verdict_engine.mjs must not contain club term: ${forbidden}`);
+    }
+    const wrapperFroms = [...mistakesSrc.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    assert.deepEqual(wrapperFroms, ['../../../demo-extractor/verdict_engine.mjs'], 'mistakes.js must only re-export from verdict_engine.mjs');
+    assert.equal(evaluateMatchVerdicts, verdictCore.evaluateMatchVerdicts);
+    assert.equal(evaluatePlayerVerdicts, verdictCore.evaluatePlayerVerdicts);
+    assert.equal(buildVerdictsCollection, verdictCore.buildVerdictsCollection);
+    assert.equal(detectMatchMistakes, mistakesWrapper.detectMatchMistakes);
+    assert.equal(detectMatchMistakes, verdictCore.detectMatchMistakes);
+
+    // buildVerdictsCollection produces exact deep.verdicts schema shape
+    const col = buildVerdictsCollection(evaluateMatchVerdicts(v7Doc, null, { goodPlays: v7Res.good_plays }));
+    assert.equal(col.verdict_engine_version, '7.0.0');
+    assert.equal(col.is_legacy_demo, false);
+    assert.equal(col.recommend_reupload, false);
+    assert.equal(col.reupload_reason_code, null);
+    assert.equal(col.mistakes.length, v7Res.mistakes.length);
+    assert.equal(col.good_plays.length, v7Res.good_plays.length);
+    assert.equal(col.verdicts.length, v7Res.verdicts.length);
+    assert.equal(col.summary.total_mistakes, v7Res.summary.total_mistakes);
+    assert.equal(col.summary.good_plays_total, 1);
   });
 
   // Coverage sanity: all 8 mistake codes remain registered

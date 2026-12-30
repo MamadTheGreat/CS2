@@ -18,6 +18,7 @@ import {
   getSteamIdForClubPlayer,
 } from '../services/demo-pipeline.js';
 import {
+  VERDICT_ENGINE_VERSION,
   computeDossierCoachingInsights,
   resolvePersonalMetricsFromInsights,
   extractPersonalDemoTacticalSummary,
@@ -102,6 +103,8 @@ async function resolveVerifiedClubMatchAndArchive({ auth, clubMatchId, locale })
   return { data, match, arch, token };
 }
 
+export const INSIGHTS_ANALYZER_VERSION = VERDICT_ENGINE_VERSION || '7.0.0';
+
 export function registerPersonalRoutes(app, { requirePlayerAuth }) {
   const policy = createPolicyRouter(app, { requirePlayerAuth });
   const verifyClubMemberOwnership = (req, auth) => {
@@ -141,18 +144,20 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       if (secondaryDoc && JSON.stringify(secondaryDoc).length > 4_000_000) secondaryDoc = null;
       if (reportDoc && JSON.stringify(reportDoc).length > 2_000_000) reportDoc = null;
 
-      const personalDriveToken = clean(body.personalDriveToken || '', 4096);
+      const personalDriveToken = clean(body.personalDriveToken || '', 4096) || extractPersonalDriveAccessToken(req);
       const da = match.demoArchive && typeof match.demoArchive === 'object' ? match.demoArchive : {};
       const overviewFileId = clean(body.overviewFileId || da.overviewFileId || '', 128);
       const reportFileId = clean(body.reportFileId || da.reportFileId || '', 128);
       const deepFileId = clean(body.deepFileId || da.deepFileId || '', 128);
 
-      if (!primaryDoc && da.isClubArchive && da.clubMatchId) {
+      if ((!primaryDoc || !secondaryDoc) && da.isClubArchive && da.clubMatchId) {
         try {
           const { arch, token } = await resolveVerifiedClubMatchAndArchive({ auth, clubMatchId: da.clubMatchId, locale });
-          if (arch?.matchFileId) {
+          if (arch) {
             const [dlPrimary, dlReport, dlDeep] = await Promise.all([
-              downloadDriveJsonFile(token, arch.matchFileId).catch(() => null),
+              (!primaryDoc && arch.matchFileId)
+                ? downloadDriveJsonFile(token, arch.matchFileId).catch(() => null)
+                : Promise.resolve(null),
               (!reportDoc && arch.reportFileId)
                 ? downloadDriveJsonFile(token, arch.reportFileId).catch(() => null)
                 : Promise.resolve(null),
@@ -167,10 +172,16 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         } catch (clubErr) {
           if (clubErr?.status === 403) throw clubErr;
         }
-      } else if (!primaryDoc && personalDriveToken && isValidDriveFileId(overviewFileId)) {
+      } else if (
+        (!primaryDoc || !secondaryDoc) &&
+        personalDriveToken &&
+        (isValidDriveFileId(overviewFileId) || isValidDriveFileId(deepFileId) || isValidDriveFileId(reportFileId))
+      ) {
         const reqCache = new Map();
         const [dlPrimary, dlReport, dlDeep] = await Promise.all([
-          downloadPersonalDriveJsonFile(personalDriveToken, overviewFileId, reqCache).catch(() => null),
+          (!primaryDoc && isValidDriveFileId(overviewFileId))
+            ? downloadPersonalDriveJsonFile(personalDriveToken, overviewFileId, reqCache).catch(() => null)
+            : Promise.resolve(null),
           (!reportDoc && isValidDriveFileId(reportFileId))
             ? downloadPersonalDriveJsonFile(personalDriveToken, reportFileId, reqCache).catch(() => null)
             : Promise.resolve(null),
@@ -191,12 +202,22 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         player: auth.player || null,
         locale,
       });
+      const recapVersion = String(recap?.verdict_engine_version || recap?.verdictEngineVersion || INSIGHTS_ANALYZER_VERSION);
+      const versionedRecap = recap && typeof recap === 'object'
+        ? {
+            ...recap,
+            verdictEngineVersion: recapVersion,
+            verdict_engine_version: recapVersion,
+          }
+        : recap;
 
       res.json({
         ok: true,
         geminiCallsUsed: 0,
+        analyzerVersion: INSIGHTS_ANALYZER_VERSION,
+        verdict_engine_version: recapVersion,
         locale,
-        recap,
+        recap: versionedRecap,
       });
     } catch (err) {
       next(err);
@@ -333,10 +354,17 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
       res.json({
         ok: true,
         geminiCallsUsed: 0,
+        analyzerVersion: INSIGHTS_ANALYZER_VERSION,
         locale,
         scope,
         status: result.status,
+        verdict_engine_version: result.verdict_engine_version || INSIGHTS_ANALYZER_VERSION,
+        is_legacy_demo: typeof result.is_legacy_demo === 'boolean' ? result.is_legacy_demo : null,
+        recommend_reupload: typeof result.recommend_reupload === 'boolean' ? result.recommend_reupload : null,
+        reupload_reason_code: result.reupload_reason_code || null,
         mistakes: result.mistakes,
+        good_plays: Array.isArray(result.good_plays) ? result.good_plays : [],
+        verdicts: Array.isArray(result.verdicts) ? result.verdicts : result.mistakes,
         summary: result.summary,
         evaluations: result.evaluations || {},
       });

@@ -8,6 +8,12 @@ import {
   collectPlayerRadarHotspotsIntoAcc,
   finalizeRadarHotspotsSummary,
   MISTAKE_DEFINITIONS,
+  V7_INDIVIDUAL_VERDICT_CODES,
+  V7_UTILITY_VERDICT_CODES,
+  V7_TEAM_VERDICT_CODES,
+  normalizeVerdictsSummaryV7,
+  evaluateMatchVerdicts,
+  evaluatePlayerVerdicts,
   buildTacticalFactSheet,
   formatTacticalFactSheetForPrompt,
 } from '../demo-insights.js';
@@ -395,9 +401,16 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   let medium = 0;
   let low = 0;
 
+  const validV7MistakeSet = new Set([
+    ...(Array.isArray(V7_INDIVIDUAL_VERDICT_CODES) ? V7_INDIVIDUAL_VERDICT_CODES : []),
+    ...(Array.isArray(V7_UTILITY_VERDICT_CODES) ? V7_UTILITY_VERDICT_CODES : []),
+    ...(Array.isArray(V7_TEAM_VERDICT_CODES) ? V7_TEAM_VERDICT_CODES : []),
+  ]);
+  const isKnownMistakeCode = (c) => Boolean(c && (MISTAKE_DEFINITIONS[c] || validV7MistakeSet.has(c)));
+
   if (srcSummary.by_code && typeof srcSummary.by_code === 'object') {
     for (const [k, v] of Object.entries(srcSummary.by_code)) {
-      if (!MISTAKE_DEFINITIONS[k]) continue;
+      if (!isKnownMistakeCode(k)) continue;
       const n = Number(v);
       if (Number.isFinite(n) && n > 0) {
         byCode[k] = Math.round(n);
@@ -418,8 +431,8 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
     for (const mk of rawMistakesList) {
       if (!mk || typeof mk !== 'object') continue;
       const code = clean(mk.code || '', 48);
-      if (!code || !MISTAKE_DEFINITIONS[code]) continue;
-      const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code].severity || 'medium', 12);
+      if (!code || !isKnownMistakeCode(code)) continue;
+      const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code]?.severity || 'medium', 12);
       byCode[code] = (byCode[code] || 0) + 1;
       if (sev === 'high') high += 1;
       else if (sev === 'low') low += 1;
@@ -433,13 +446,13 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   let topMistakeCodes = [];
   if (Array.isArray(raw.topMistakeCodes) && raw.topMistakeCodes.length > 0) {
     topMistakeCodes = raw.topMistakeCodes
-      .filter((it) => it && MISTAKE_DEFINITIONS[it.code] && Number(it.count) > 0)
+      .filter((it) => it && isKnownMistakeCode(it.code) && Number(it.count) > 0)
       .slice(0, 5)
       .map((it) => ({
         code: clean(it.code, 48),
         count: Math.max(1, Math.round(Number(it.count))),
-        severity: clean(it.severity || MISTAKE_DEFINITIONS[it.code].severity || 'medium', 12),
-        category: clean(it.category || MISTAKE_DEFINITIONS[it.code].category || 'other', 24),
+        severity: clean(it.severity || MISTAKE_DEFINITIONS[it.code]?.severity || 'medium', 12),
+        category: clean(it.category || MISTAKE_DEFINITIONS[it.code]?.category || 'other', 24),
       }));
   } else {
     topMistakeCodes = Object.entries(byCode)
@@ -457,7 +470,7 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   let topMistakeZones = [];
   if (Array.isArray(raw.topMistakeZones) && raw.topMistakeZones.length > 0) {
     topMistakeZones = raw.topMistakeZones
-      .filter((z) => z && clean(z.callout || '', 48) && MISTAKE_DEFINITIONS[z.code] && Number(z.count) > 0)
+      .filter((z) => z && clean(z.callout || '', 48) && isKnownMistakeCode(z.code) && Number(z.count) > 0)
       .slice(0, 4)
       .map((z) => ({
         mapName: clean(z.mapName || mapLabel || '', 40) || null,
@@ -471,7 +484,7 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
       if (!mk || typeof mk !== 'object') continue;
       const code = clean(mk.code || '', 48);
       const callout = clean(mk.area_callout || mk.callout || mk.zone || '', 48);
-      if (!code || !MISTAKE_DEFINITIONS[code] || !callout) continue;
+      if (!code || !isKnownMistakeCode(code) || !callout) continue;
       const mName = clean(mk.mapName || mapLabel || '', 40);
       const key = `${mName}|${callout}|${code}`;
       const prev = zMap.get(key) || { mapName: mName || null, callout, code, count: 0 };
@@ -486,7 +499,7 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
   let recentHighSeverity = [];
   if (Array.isArray(raw.recentHighSeverity) && raw.recentHighSeverity.length > 0) {
     recentHighSeverity = raw.recentHighSeverity
-      .filter((it) => it && MISTAKE_DEFINITIONS[it.code])
+      .filter((it) => it && isKnownMistakeCode(it.code))
       .slice(-4)
       .map((it) => ({
         mapName: clean(it.mapName || mapLabel || '', 40) || null,
@@ -498,8 +511,8 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
     recentHighSeverity = rawMistakesList
       .filter((mk) => {
         const code = clean(mk?.code || '', 48);
-        if (!code || !MISTAKE_DEFINITIONS[code]) return false;
-        const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code].severity || '', 12);
+        if (!code || !isKnownMistakeCode(code)) return false;
+        const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code]?.severity || '', 12);
         return sev === 'high';
       })
       .slice(-4)
@@ -518,6 +531,10 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
     ? Math.max(demosWithMistakesCount, Math.round(Number(raw.totalDemosChecked)))
     : demosWithMistakesCount;
 
+  const v7Ext = typeof normalizeVerdictsSummaryV7 === 'function'
+    ? normalizeVerdictsSummaryV7(raw, mapLabel)
+    : null;
+
   return {
     status: statusRaw === 'limited' ? 'limited' : 'available',
     demosWithMistakesCount,
@@ -530,6 +547,13 @@ export function normalizeMistakesContextSummary(raw, fallbackMapName = '') {
     topMistakeCodes,
     topMistakeZones,
     recentHighSeverity,
+    ...(v7Ext?.verdict_engine_version ? { verdict_engine_version: v7Ext.verdict_engine_version } : {}),
+    ...(v7Ext?.is_legacy_demo != null ? { is_legacy_demo: v7Ext.is_legacy_demo } : {}),
+    ...(v7Ext?.recommend_reupload != null ? { recommend_reupload: v7Ext.recommend_reupload } : {}),
+    by_scope: v7Ext?.by_scope || null,
+    by_confidence: v7Ext?.by_confidence || null,
+    good_plays_total: v7Ext?.good_plays_total ?? 0,
+    topGoodPlays: v7Ext?.topGoodPlays || [],
     limitation: raw.limitation ? clean(raw.limitation, 200) : (srcSummary.limitation ? clean(srcSummary.limitation, 200) : null),
   };
 }
@@ -1515,18 +1539,68 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
     }
     const ov = allowedScopedDemoCoaching.overview || null;
     const dp = allowedScopedDemoCoaching.deep || null;
-    const hasSeed = Boolean(ov || dp || resolvedUtilityModelC || resolvedRoundOutcomeSummary);
+    const hasSeed = Boolean(
+      ov
+      || dp
+      || resolvedUtilityModelC
+      || resolvedRoundOutcomeSummary
+      || personalOpt?.verdicts
+      || allowedScopedDemoCoaching.verdicts
+      || allowedScopedDemoCoaching.verdicts_overview
+      || allowedScopedDemoCoaching.focused_player_coaching?.verdicts
+    );
     if (!hasSeed) return null;
     const syntheticOverview = ov || (resolvedUtilityModelC || resolvedRoundOutcomeSummary ? {
       summary: resolvedUtilityModelC ? { utility_summary: { model_c_summary: resolvedUtilityModelC } } : {},
       rounds: [],
     } : null);
+    const focusPidForSheet = cleanCoachScene?.focusPlayerId
+      ?? (authPlayer?.steamId ? `steam:${authPlayer.steamId}` : null)
+      ?? allowedScopedDemoCoaching?.focused_player_coaching?.player_id
+      ?? null;
+    let verdictsInput = personalOpt?.verdicts
+      || allowedScopedDemoCoaching?.verdicts
+      || allowedScopedDemoCoaching?.focused_player_coaching?.verdicts
+      || null;
+    if (!verdictsInput && dp && Array.isArray(dp.rounds) && dp.rounds.length > 0) {
+      if (dp.verdicts && (Array.isArray(dp.verdicts) || Array.isArray(dp.verdicts.verdicts))) {
+        verdictsInput = dp.verdicts;
+      } else if (typeof evaluateMatchVerdicts === 'function') {
+        try {
+          verdictsInput = focusPidForSheet && typeof evaluatePlayerVerdicts === 'function'
+            ? evaluatePlayerVerdicts(dp, ov, focusPidForSheet)
+            : evaluateMatchVerdicts(dp, ov);
+        } catch {
+          verdictsInput = null;
+        }
+      }
+    }
+    if (!verdictsInput && allowedScopedDemoCoaching?.verdicts_overview) {
+      const vo = allowedScopedDemoCoaching.verdicts_overview;
+      verdictsInput = {
+        mistakes: [
+          ...(Array.isArray(vo.team_mistakes) ? vo.team_mistakes : []),
+          ...(Array.isArray(vo.top_high_mistakes) ? vo.top_high_mistakes : []),
+        ].map((m) => (m && typeof m === 'object' ? { ...m, confidence: m.confidence || 'high', polarity: 'mistake' } : null)).filter(Boolean),
+        good_plays: (Array.isArray(vo.top_good_plays) ? vo.top_good_plays : [])
+          .map((g) => (g && typeof g === 'object' ? { ...g, confidence: g.confidence || 'high', polarity: 'good_play' } : null))
+          .filter(Boolean),
+      };
+    }
     return buildTacticalFactSheet({
       overview: syntheticOverview,
       deep: dp,
       roundNumber: cleanCoachScene?.roundNumber ?? null,
-      focusPlayerId: cleanCoachScene?.focusPlayerId ?? (authPlayer?.steamId ? `steam:${authPlayer.steamId}` : null),
-      mistakes: Array.isArray(scopedMatchDemoCoaching?.mistakes) ? scopedMatchDemoCoaching.mistakes : null,
+      focusPlayerId: focusPidForSheet,
+      verdicts: verdictsInput,
+      goodPlays: personalOpt?.goodPlays
+        || allowedScopedDemoCoaching?.good_plays
+        || allowedScopedDemoCoaching?.focused_player_coaching?.good_plays
+        || null,
+      mistakes: personalOpt?.mistakes
+        || allowedScopedDemoCoaching?.mistakes
+        || allowedScopedDemoCoaching?.focused_player_coaching?.mistakes
+        || null,
     });
   })();
 
@@ -1753,6 +1827,21 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         'round_outcome_reason',
         'utilityImpactTier',
         'utility_impact_tier',
+        'polarity',
+        'scope',
+        'confidence',
+        'level',
+        'map_name',
+        'victim_active_weapon',
+        'man_state',
+        'buy_tier',
+        'utility_type',
+        'verdict_engine_version',
+        'reupload_reason_code',
+        'player_id',
+        'focus_player_id',
+        'match_id',
+        'outcome',
       ],
     };
     ctxOut.activeScope = scrubClubLeaksInValue(ctxOut.activeScope, scrubOpts);
@@ -1823,6 +1912,21 @@ export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars 
     if (contextObj.roundOutcomeSummary) {
       const summary = Object.entries(contextObj.roundOutcomeSummary).map(([k, v]) => `${k}=${v}`).join(', ');
       if (summary) parts.push(`\n[Round Outcome Reasons: ${summary}]`);
+    }
+    const msFallback = contextObj.personalSteamWorkspace?.mistakesSummary || contextObj.scopedMatchDemoCoaching?.focused_player_coaching?.mistakesSummary || null;
+    if (msFallback && typeof msFallback === 'object') {
+      const sc = msFallback.by_scope || null;
+      const cf = msFallback.by_confidence || null;
+      const gp = Array.isArray(msFallback.topGoodPlays) ? msFallback.topGoodPlays : [];
+      if (sc || cf || gp.length > 0) {
+        const metaSegs = [];
+        if (sc) metaSegs.push(`scope(player=${sc.player ?? 0},team=${sc.team ?? 0})`);
+        if (cf) metaSegs.push(`conf(high=${cf.high ?? 0},med=${cf.medium ?? 0},low=${cf.low ?? 0})`);
+        if (gp.length > 0) {
+          metaSegs.push(`goodPlays=${gp.slice(0, 2).map((g) => `${g.code}@R${g.round ?? '?'}`).join(',')}`);
+        }
+        if (metaSegs.length > 0) parts.push(`\n[Verdicts Meta: ${metaSegs.join(' | ')}]`);
+      }
     }
   }
 

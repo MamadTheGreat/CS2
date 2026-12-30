@@ -25,13 +25,13 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
 
   // 1. Barrel exports & constants
   check(
-    COACH_MASTER_PROMPT_VERSION === '6.0.0'
+    COACH_MASTER_PROMPT_VERSION === '7.0.0'
       && MAX_COACH_TOOL_CALLS_PER_TURN === 3
       && COACH_RESPONSE_SECTIONS.length === 5
       && ALLOWLISTED_COACH_TOOL_NAMES.length === 6
       && typeof buildCoachMasterPromptSections === 'function'
       && typeof buildCoachMasterPromptBlock === 'function',
-    'ai-context barrel re-exports Coach Master Prompt v6.0.0 constants & builders'
+    'ai-context barrel re-exports Coach Master Prompt v7.0.0 constants & builders'
   );
 
   // 2. Bilingual null / neutral_insufficient / tactical_denial rules
@@ -112,6 +112,28 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
       && fallbackBlock.includes('chat')
       && fallbackBlock.includes('balanced'),
     'unknown options normalize safely to solo_pro / chat / balanced without throwing'
+  );
+
+  // 9. v7.0.0 verified_verdicts, individual vs team vs unfaulted-loss & map separation
+  check(
+    faChat.includes('verified_verdicts')
+      && faChat.includes('scope=player')
+      && faChat.includes('scope=team')
+      && faChat.includes('de_nuke')
+      && faChat.includes('de_anubis')
+      && faChat.includes('confidence: "high"')
+      && faChat.includes('confidence: "low"')
+      && faChat.includes('good_plays')
+      && enChat.includes('verified_verdicts')
+      && enChat.includes('scope=player')
+      && enChat.includes('scope=team')
+      && enChat.includes('unfaulted loss')
+      && enChat.includes('de_nuke')
+      && enChat.includes('de_anubis')
+      && enChat.includes('confidence: "high"')
+      && enChat.includes('confidence: "low"')
+      && enChat.includes('good_plays'),
+    'v7.0.0 FA/EN prompts enforce verified_verdicts, scope=player/team/unfaulted distinction & map isolation'
   );
 
   const passed = results.filter((r) => r.ok).length;

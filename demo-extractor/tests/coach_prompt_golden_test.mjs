@@ -272,7 +272,7 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
   const paFa = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'deep' });
   const paEn = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'balanced' });
   check(
-    COACH_MASTER_PROMPT_VERSION === '6.0.0'
+    COACH_MASTER_PROMPT_VERSION === '7.0.0'
       && paFa.includes('roleSummary') && paFa.includes('drillPlan')
       && paEn.includes('roleSummary') && paEn.includes('drillPlan')
       && assertNoSoloClubLeak(`${paFa}\n${paEn}`, { dynamicClubTerms: ['DynamicLeagueClub'] }).ok,
@@ -359,6 +359,90 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
       && badLeakAutosave.issues.includes('club_leak:بهاره')
       && badLeakAutosave.issues.includes('false_autosave_claim'),
     'Golden 8 (Q&A rubric): good replies pass & bad replies caught (null-as-0, tactical_denial, club leak, false auto-save)'
+  );
+
+  // Golden 9: v7.0.0 verified_verdicts + Nuke/Anubis map isolation + solo_pro club-leak scrub
+  const nukeSheet = buildTacticalFactSheet({
+    overview: { provenance: { match_id: 'nuke-v7' }, match: { map_name: 'de_nuke' }, rounds: [{ round_number: 6, winner_side: 'CT', round_outcome_reason: 'elimination' }] },
+    deep: { rounds: [{ round_number: 6, outcome: { winner_side: 'CT', round_outcome_reason: 'elimination' } }] },
+    verdicts: {
+      mistakes: [
+        {
+          id: 'mk_nuke_1',
+          code: 'DRY_PEEK_WITHOUT_FLASH',
+          polarity: 'mistake',
+          scope: 'player',
+          confidence: 'high',
+          round_number: 6,
+          sec: 24.5,
+          tick: 1568,
+          callout: 'Squeaky بهاره',
+          level: 'upper',
+          player_id: 'p_solo',
+          impact_score: 82,
+          evidence: { victim_active_weapon: 'ak47', man_state: '5v5', teammate_nearest_m: 14.2 },
+        },
+        {
+          id: 'mk_nuke_team',
+          code: 'NO_YARD_SMOKE_WALL',
+          polarity: 'mistake',
+          scope: 'team',
+          confidence: 'high',
+          round_number: 6,
+          sec: 28.0,
+          tick: 1792,
+          callout: 'Outside فرتنگ',
+          level: 'upper',
+          impact_score: 76,
+          evidence: { man_state: '4v5', teammate_nearest_m: 9.1 },
+        },
+      ],
+      good_plays: [
+        {
+          id: 'gp_nuke_1',
+          code: 'TRADE_KILL_EXECUTED',
+          polarity: 'good_play',
+          scope: 'player',
+          confidence: 'high',
+          round_number: 6,
+          sec: 31.2,
+          tick: 1996,
+          callout: 'A Site',
+          level: 'upper',
+          player_id: 'p_solo',
+          impact_score: 70,
+          evidence: { man_state: '4v4', teammate_nearest_m: 4.5 },
+        },
+      ],
+    },
+  });
+  const nukeCtx = buildChatbotSiteContext(
+    baseData,
+    soloActor,
+    [],
+    { mode: 'match', matchId: 'pm-nuke' },
+    { source: 'personal-steam-drive', tacticalFactSheet: nukeSheet },
+    {
+      dataSource: 'personal',
+      locale: 'en',
+      personalMatches: [{ id: 'pm-nuke', mode: 'premier', mapName: 'de_nuke', team1Score: 13, team2Score: 9, result: 'win' }],
+      coachSceneContext: { source_page: 'match_detail', matchId: 'pm-nuke', mapName: 'de_nuke', roundNumber: 6 },
+    }
+  );
+  const nukePromptText = buildTacticalContextBlock(nukeCtx, { locale: 'en', maxChars: 2400 });
+  const nukeWrapped = wrapUntrustedData(nukeCtx, { label: 'site_context' });
+  const nukeLeak = assertNoSoloClubLeak(`${nukePromptText}\n${nukeWrapped}`, { dynamicClubTerms: ['DynamicLeagueClub'] });
+  const nukeBounds = nukeCtx.tacticalFactSheet?.conclusion_bounds?.allowed_claims?.join(' ') || '';
+  check(
+    nukeLeak.ok
+      && nukeCtx.tacticalFactSheet?.verified_verdicts?.mistakes?.length === 2
+      && nukeCtx.tacticalFactSheet?.verified_verdicts?.good_plays?.length === 1
+      && nukePromptText.includes('VerifiedMistake[player]')
+      && nukePromptText.includes('VerifiedGoodPlay[player]')
+      && nukeBounds.includes('de_nuke')
+      && !nukeBounds.includes('de_anubis '),
+    'Golden 9 (v7.0 verified_verdicts & map isolation): Nuke verdicts scrubbed & scoped without cross-map transfer',
+    `leaked=${nukeLeak.leakedTerms.join(',')}`
   );
 
   const passed = results.filter((r) => r.ok).length;

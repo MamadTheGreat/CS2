@@ -30,8 +30,9 @@ import {
   isValidOpeningKillEvent,
   calcTradeSummaryNullSafe,
 } from './normalizers.js';
+import { evaluateMatchVerdicts } from './mistakes.js';
 
-export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliable = true) {
+export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDataReliable = true, playerVerdicts = null) {
   if (!pm || typeof pm !== 'object') return null;
   const strengths = [];
   const weaknesses = [];
@@ -264,12 +265,71 @@ export function buildPlayerCoachingSignals(pm, precomputedEntry = null, roundDat
     }
   }
 
+  const signalVerdictCodeMap = {
+    strength: {
+      damage_per_round: ['KEY_OPENING_IMPACT', 'CLUTCH_CONVERSION', 'HIGH_IMPACT_UTILITY_PLAY'],
+      kd_ratio: ['KEY_OPENING_IMPACT', 'CLEAN_TRADE_EXECUTION', 'CLUTCH_CONVERSION'],
+      kast_pct: ['CLEAN_TRADE_EXECUTION', 'CLUTCH_CONVERSION', 'KEY_OPENING_IMPACT'],
+      opening_duel_win_pct: ['KEY_OPENING_IMPACT'],
+      untraded_death_pct: ['CLEAN_TRADE_EXECUTION'],
+      clutch_win_pct: ['CLUTCH_CONVERSION'],
+      utility_damage_per_round: ['HIGH_IMPACT_UTILITY_PLAY'],
+      friendly_blind_pct: ['HIGH_IMPACT_UTILITY_PLAY'],
+    },
+    weakness: {
+      damage_per_round: ['UNTRADED_ISOLATED_DEATH', 'CAUGHT_WITH_UTILITY', 'DIED_WITH_UNUSED_UTILITY'],
+      kd_ratio: ['UNTRADED_ISOLATED_DEATH', 'MISSED_TRADE_OPPORTUNITY', 'POST_PLANT_OVERPEEK', 'REPEATED_ZONE_DEATH'],
+      kast_pct: ['UNTRADED_ISOLATED_DEATH', 'UNTRADED_EARLY_DEATH', 'REPEATED_ZONE_DEATH'],
+      opening_duel_win_pct: ['UNTRADED_ISOLATED_DEATH', 'UNTRADED_EARLY_DEATH'],
+      untraded_death_pct: ['UNTRADED_ISOLATED_DEATH', 'UNTRADED_EARLY_DEATH', 'MISSED_TRADE_OPPORTUNITY'],
+      early_death_pct: ['UNTRADED_EARLY_DEATH', 'UNTRADED_ISOLATED_DEATH'],
+      unused_utility_per_death: ['DIED_WITH_UNUSED_UTILITY', 'CAUGHT_WITH_UTILITY'],
+      friendly_blind_pct: ['TEAM_FLASH_COSTED_DEATH', 'FATAL_TEAM_FLASH', 'WASTED_UTILITY_CLUSTER'],
+    },
+  };
+  const attachVerdictEvidence = (signals, polarity) => {
+    if (!Array.isArray(signals) || !signals.length || !playerVerdicts || typeof playerVerdicts !== 'object') {
+      return signals;
+    }
+    const pool = polarity === 'strength'
+      ? (Array.isArray(playerVerdicts.good_plays) ? playerVerdicts.good_plays : [])
+      : (Array.isArray(playerVerdicts.verdicts)
+          ? playerVerdicts.verdicts.filter((v) => v && v.polarity === 'mistake')
+          : (Array.isArray(playerVerdicts.mistakes) ? playerVerdicts.mistakes : []));
+    if (!pool.length) return signals;
+    const codeMap = signalVerdictCodeMap[polarity] || {};
+    const confRank = { high: 3, medium: 2, low: 1 };
+    return signals.map((sig) => {
+      const metricKey = String(sig.metric || '');
+      const wantedCodes = codeMap[metricKey] || (metricKey.startsWith('side_adr_') ? (polarity === 'strength' ? ['KEY_OPENING_IMPACT', 'CLUTCH_CONVERSION'] : ['UNTRADED_ISOLATED_DEATH', 'POST_PLANT_OVERPEEK', 'REPEATED_ZONE_DEATH']) : null);
+      if (!wantedCodes || !wantedCodes.length) return sig;
+      const codeSet = new Set(wantedCodes);
+      const matched = pool
+        .filter((v) => v && codeSet.has(v.code))
+        .sort((a, b) => (confRank[b.confidence] || 0) - (confRank[a.confidence] || 0) || (num(b.impact_score) - num(a.impact_score)))
+        .slice(0, 2);
+      if (!matched.length) return sig;
+      return {
+        ...sig,
+        evidence_verdict_ids: matched.map((v) => String(v.id || '')).filter(Boolean),
+        evidence_examples: matched.map((v) => ({
+          id: v.id || null,
+          code: v.code,
+          round_number: v.round_number ?? null,
+          round_elapsed_sec: v.round_elapsed_sec ?? null,
+          area_callout: v.area_callout || null,
+          confidence: v.confidence || 'medium',
+          scope: v.scope || 'player',
+        })),
+      };
+    });
+  };
   const cleanOut = (arr) => arr
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
     .map(({ score, ...rest }) => rest);
-  const topStrengths = cleanOut(strengths);
-  const topWeaknesses = cleanOut(weaknesses);
+  const topStrengths = attachVerdictEvidence(cleanOut(strengths), 'strength');
+  const topWeaknesses = attachVerdictEvidence(cleanOut(weaknesses), 'weakness');
   const evidenceQuality = !roundDataReliable || (rounds != null && rounds < 6)
     ? 'low'
     : (rounds != null && rounds >= 18 ? 'high' : 'moderate');
@@ -1484,10 +1544,42 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
         if (entry?.player_id) precomputedByPid.set(String(entry.player_id), entry);
       });
     }
-    const enrichedPlayerMetrics = playerMetrics.map((m) => ({
-      ...m,
-      coachingSignals: buildPlayerCoachingSignals(m, precomputedByPid.get(String(m.player_id)) || null, roundMetricsReliable),
-    }));
+    let verdictsResult = null;
+    if (deepDoc && Array.isArray(deepDoc.rounds) && deepDoc.rounds.length > 0 && typeof evaluateMatchVerdicts === 'function') {
+      try {
+        verdictsResult = evaluateMatchVerdicts(deepDoc, primaryDoc);
+      } catch {
+        verdictsResult = null;
+      }
+    }
+    const enrichedPlayerMetrics = playerMetrics.map((m) => {
+      const pVerdicts = verdictsResult?.by_player?.[String(m.player_id)] || null;
+      return {
+        ...m,
+        coachingSignals: buildPlayerCoachingSignals(m, precomputedByPid.get(String(m.player_id)) || null, roundMetricsReliable, pVerdicts),
+      };
+    });
+    const verdictsOverviewOut = verdictsResult
+      ? {
+          verdict_engine_version: verdictsResult.verdict_engine_version || null,
+          is_legacy_demo: verdictsResult.is_legacy_demo ?? null,
+          recommend_reupload: verdictsResult.recommend_reupload ?? null,
+          reupload_reason_code: verdictsResult.reupload_reason_code || null,
+          summary: verdictsResult.summary || null,
+          team_mistakes: (Array.isArray(verdictsResult.verdicts) ? verdictsResult.verdicts : [])
+            .filter((v) => v && v.polarity === 'mistake' && v.scope === 'team' && v.confidence === 'high')
+            .slice(0, 4)
+            .map((v) => ({ id: v.id, code: v.code, round_number: v.round_number, area_callout: v.area_callout || null, confidence: v.confidence })),
+          top_high_mistakes: (Array.isArray(verdictsResult.verdicts) ? verdictsResult.verdicts : [])
+            .filter((v) => v && v.polarity === 'mistake' && v.confidence === 'high')
+            .slice(0, 6)
+            .map((v) => ({ id: v.id, code: v.code, scope: v.scope, confidence: v.confidence, round_number: v.round_number, area_callout: v.area_callout || null, player_id: v.player_id || null })),
+          top_good_plays: (Array.isArray(verdictsResult.good_plays) ? verdictsResult.good_plays : [])
+            .filter((v) => v && v.confidence === 'high')
+            .slice(0, 4)
+            .map((v) => ({ id: v.id, code: v.code, scope: v.scope, confidence: v.confidence, round_number: v.round_number, area_callout: v.area_callout || null, player_id: v.player_id || null })),
+        }
+      : null;
     const targetMetrics = targetObj ? enrichedPlayerMetrics.find((m) => m.player_id === String(targetObj.player_id)) || null : null;
     const persistedCoachingMetrics = primaryDoc.coaching_metrics && Array.isArray(primaryDoc.coaching_metrics.player_metrics)
       ? {
@@ -1559,6 +1651,7 @@ export function computeDossierCoachingInsights(primaryDoc, dataPlayers = [], dat
       economy_overview: economyOverviewOut,
       turning_points: turningPointsOut,
       map_callouts_overview: mapCalloutsOverviewOut,
+      ...(verdictsOverviewOut ? { verdicts_overview: verdictsOverviewOut } : {}),
       ...(persistedCoachingMetrics ? { precomputed_coaching_metrics: persistedCoachingMetrics } : {}),
       ...(targetMetrics
         ? {

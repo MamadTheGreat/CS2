@@ -57,14 +57,14 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
   const { CS2RadarMap: radarFa, CS2I18n: i18nFa } = loadRadarMapWithI18n('fa');
   const { CS2RadarMap: radarEn } = loadRadarMapWithI18n('en');
 
-  // 1. Metadata covers all 6 schema kinds with distinct bucket/class colors
+  // 1. Metadata covers all 7 schema kinds with distinct bucket/class colors
   const kinds = radarFa.REPLAY_CRITICAL_MOMENT_KINDS || [];
   const meta = radarFa.REPLAY_CRITICAL_KIND_META || {};
   const cssClasses = new Set(kinds.map((k) => meta[k]?.cssClass).filter(Boolean));
   const colors = new Set(kinds.map((k) => meta[k]?.color).filter(Boolean));
   check(
-    kinds.length === 6 && cssClasses.size === 6 && colors.size === 6,
-    'Critical moment metadata covers all 6 kinds with unique css classes and colors'
+    kinds.length === 7 && kinds.includes('good_play') && cssClasses.size === 7 && colors.size === 7,
+    'Critical moment metadata covers all 7 kinds (including good_play) with unique css classes and colors'
   );
 
   // 2. Round extraction: chronological sort, tick + null-tick sec fallback, clamping
@@ -115,6 +115,19 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
         summary_params: { elapsed_sec: 5.6 },
       },
       {
+        id: 'cm_good_play',
+        round_number: 4,
+        tick: 8100,
+        sec: 26.5,
+        kind: 'good_play',
+        severity: 'high',
+        callout: 'B Site',
+        level: 'lower',
+        summary_key: 'criticalMoments.good_play_key_opening_impact',
+        summary_params: { code: 'KEY_OPENING_IMPACT' },
+        evidence_refs: { good_play_code: 'KEY_OPENING_IMPACT', level: 'lower' },
+      },
+      {
         id: 'cm_unplaceable',
         round_number: 4,
         tick: null,
@@ -128,33 +141,42 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
   const extFa = radarFa.extractReplayCriticalMomentsForRound(sampleDeep, 4, 6400, 9600, {
     tickRate: 64,
     isFa: true,
+    mapName: 'de_nuke',
   });
   check(
     extFa.hasCriticalMomentsData === true
       && extFa.isLegacyFallback === false
-      && extFa.totalMatchMoments === 5
-      && extFa.moments.length === 3
+      && extFa.totalMatchMoments === 6
+      && extFa.moments.length === 4
       && extFa.moments[0].id === 'cm_untraded'
       && extFa.moments[1].id === 'cm_sec_fallback'
       && extFa.moments[1].tick === 7040
       && extFa.moments[2].id === 'cm_swing'
+      && extFa.moments[3].id === 'cm_good_play'
+      && extFa.moments[3].kind === 'good_play'
+      && extFa.moments[3].level === 'lower'
+      && extFa.moments[3].polarity === 'positive'
       && extFa.moments[0].ratio < extFa.moments[1].ratio
-      && extFa.moments[1].ratio < extFa.moments[2].ratio,
-    'extractReplayCriticalMomentsForRound filters round, resolves null tick via sec fallback & sorts chronologically'
+      && extFa.moments[1].ratio < extFa.moments[2].ratio
+      && extFa.moments[2].ratio < extFa.moments[3].ratio,
+    'extractReplayCriticalMomentsForRound filters round, resolves null tick via sec fallback, preserves good_play & level, and sorts chronologically'
   );
 
   // 3. Localized summary formatting in both FA & EN via real CS2I18n
   const extEn = radarEn.extractReplayCriticalMomentsForRound(sampleDeep, 4, 6400, 9600, {
     tickRate: 64,
     isFa: false,
+    mapName: 'de_nuke',
   });
   check(
     Boolean(i18nFa)
       && extFa.moments[1].label.includes('6')
       && extFa.moments[1].label.includes('مهار')
+      && extFa.moments[3].label.includes('اوپنینگ')
       && extEn.moments[1].label.includes('6s delay')
-      && extEn.moments[2].label.includes('-31.5%'),
-    'Summary keys render properly in both Persian (FA) and English (EN) via CS2I18n'
+      && extEn.moments[2].label.includes('-31.5%')
+      && extEn.moments[3].label.includes('opening kill'),
+    'Summary keys (including good_play verdicts) render properly in both Persian (FA) and English (EN) via CS2I18n'
   );
 
   // 4. HTML timeline controller rendering: color-coded pins, unboxed legend, and XSS escaping
@@ -179,12 +201,15 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
       && barHtml.includes('cs2-radar-replay-cm-pin is-cm-untraded-death')
       && barHtml.includes('cs2-radar-replay-cm-pin is-cm-tactical-denial')
       && barHtml.includes('cs2-radar-replay-cm-pin is-cm-swing')
+      && barHtml.includes('cs2-radar-replay-cm-pin is-cm-good-play')
+      && barHtml.includes('data-fs-cm-level="lower"')
+      && barHtml.includes('Good Play')
       && barHtml.includes('data-fs-cm-id="cm_sec_fallback"')
       && barHtml.includes('data-fs-cm-tick="7040"')
       && barHtml.includes('cs2-radar-replay-cm-strip')
       && !barHtml.includes('<script>alert(1)</script>')
       && barHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'),
-    'Replay controller HTML renders color-coded critical pins, clickable attributes, legend & escapes XSS'
+    'Replay controller HTML renders color-coded critical pins (including good_play), level attr, legend & escapes XSS'
   );
 
   // 5. Legacy demo safe fallback (missing critical_moments array)
@@ -255,10 +280,11 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
       && baseCss.includes('.cs2-radar-replay-cm-pin.is-cm-swing')
       && baseCss.includes('.cs2-radar-replay-cm-pin.is-cm-tactical-denial')
       && baseCss.includes('.cs2-radar-replay-cm-pin.is-cm-untraded-death')
+      && baseCss.includes('.cs2-radar-replay-cm-pin.is-cm-good-play')
       && baseCss.includes('.cs2-radar-replay-cm-strip')
       && baseCss.includes('prefers-reduced-motion')
-      && swVer >= 157,
-    'base.css styles all critical moment marker classes & reduced motion; sw.js bumped >= v157'
+      && swVer >= 195,
+    'base.css styles all 7 critical moment marker classes & reduced motion; sw.js bumped >= v195'
   );
 
   const passed = results.filter((r) => r.ok).length;

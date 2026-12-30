@@ -20,6 +20,7 @@ import {
   LINEUPS_FILE_NAME,
   STRATS_FILE_NAME,
   INSIGHTS_CACHE_FILE_NAME,
+  INSIGHTS_ANALYZER_VERSION,
   DRIVE_API_BASE,
   PROACTIVE_RENEW_BEFORE_MS,
   tokenMem,
@@ -1754,10 +1755,96 @@ export async function readPersonalDemoFileJson(fileId) {
   return JSON.parse(rawText);
 }
 
+export function isInsightsRecapFresh(recapEntry, expectedVersion = INSIGHTS_ANALYZER_VERSION) {
+  if (!recapEntry || typeof recapEntry !== 'object' || Array.isArray(recapEntry)) return false;
+  const target = String(expectedVersion || INSIGHTS_ANALYZER_VERSION).trim();
+  const ver = String(
+    recapEntry.verdict_engine_version ||
+    recapEntry.verdictEngineVersion ||
+    recapEntry?.roundKeyMoments?.verdictEngineVersion ||
+    ''
+  ).trim();
+  return Boolean(ver && ver === target);
+}
+
+export function isInsightsMistakesFresh(mistakesEntry, expectedVersion = INSIGHTS_ANALYZER_VERSION) {
+  if (!mistakesEntry || typeof mistakesEntry !== 'object' || Array.isArray(mistakesEntry)) return false;
+  if (mistakesEntry.status !== 'available') return false;
+  const target = String(expectedVersion || INSIGHTS_ANALYZER_VERSION).trim();
+  const ver = String(mistakesEntry.verdict_engine_version || '').trim();
+  return Boolean(ver && ver === target);
+}
+
+export function mergeVersionedMatchInsightsCacheDoc(
+  baseDoc,
+  partialPatch = {},
+  matchId = '',
+  expectedVersion = INSIGHTS_ANALYZER_VERSION
+) {
+  const cleanMatchId = String(matchId || baseDoc?.matchId || '').trim();
+  const target = String(expectedVersion || INSIGHTS_ANALYZER_VERSION).trim() || '7.0.0';
+  const prev = baseDoc && typeof baseDoc === 'object' && !Array.isArray(baseDoc) ? baseDoc : {};
+
+  const nextRecapByLocale = {};
+  const prevRecaps = prev.recapByLocale && typeof prev.recapByLocale === 'object' && !Array.isArray(prev.recapByLocale)
+    ? prev.recapByLocale
+    : {};
+  for (const [k, entry] of Object.entries(prevRecaps)) {
+    if (isInsightsRecapFresh(entry, target)) {
+      nextRecapByLocale[k] = entry;
+    }
+  }
+  const patchRecaps = partialPatch?.recapByLocale && typeof partialPatch.recapByLocale === 'object' && !Array.isArray(partialPatch.recapByLocale)
+    ? partialPatch.recapByLocale
+    : {};
+  for (const [k, entry] of Object.entries(patchRecaps)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const entryVer = String(entry.verdict_engine_version || entry.verdictEngineVersion || target).trim() || target;
+      nextRecapByLocale[k] = {
+        ...entry,
+        verdict_engine_version: entryVer,
+        verdictEngineVersion: entryVer,
+      };
+    }
+  }
+
+  const nextMistakesByLocale = {};
+  const prevMistakes = prev.mistakesByLocale && typeof prev.mistakesByLocale === 'object' && !Array.isArray(prev.mistakesByLocale)
+    ? prev.mistakesByLocale
+    : {};
+  for (const [k, entry] of Object.entries(prevMistakes)) {
+    if (isInsightsMistakesFresh(entry, target)) {
+      nextMistakesByLocale[k] = entry;
+    }
+  }
+  const patchMistakes = partialPatch?.mistakesByLocale && typeof partialPatch.mistakesByLocale === 'object' && !Array.isArray(partialPatch.mistakesByLocale)
+    ? partialPatch.mistakesByLocale
+    : {};
+  for (const [k, entry] of Object.entries(patchMistakes)) {
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const entryVer = String(entry.verdict_engine_version || target).trim() || target;
+      nextMistakesByLocale[k] = {
+        ...entry,
+        verdict_engine_version: entryVer,
+      };
+    }
+  }
+
+  return {
+    version: 1,
+    analyzerVersion: target,
+    verdict_engine_version: target,
+    matchId: cleanMatchId,
+    updatedAt: new Date().toISOString(),
+    recapByLocale: nextRecapByLocale,
+    mistakesByLocale: nextMistakesByLocale,
+  };
+}
+
 /**
  * Persists immutable match detail tab results (recap, mistakes) once inside the
  * match's personal Google Drive folder (`CS2 Data/<match>/match-insights-cache.json`)
- * so future tab visits never re-run server computation.
+ * stamped with INSIGHTS_ANALYZER_VERSION (`7.0.0`) so stale pre-v7 caches auto-invalidate.
  */
 export async function saveMatchInsightsCacheToDrive(matchId, partialPatch = {}, existingDoc = null) {
   const cleanMatchId = String(matchId || '').trim();
@@ -1809,20 +1896,12 @@ export async function saveMatchInsightsCacheToDrive(matchId, partialPatch = {}, 
     }
   }
 
-  const prev = baseDoc && typeof baseDoc === 'object' ? baseDoc : {};
-  const merged = {
-    version: 1,
-    matchId: cleanMatchId,
-    updatedAt: new Date().toISOString(),
-    recapByLocale: {
-      ...(prev.recapByLocale && typeof prev.recapByLocale === 'object' ? prev.recapByLocale : {}),
-      ...(partialPatch?.recapByLocale && typeof partialPatch.recapByLocale === 'object' ? partialPatch.recapByLocale : {}),
-    },
-    mistakesByLocale: {
-      ...(prev.mistakesByLocale && typeof prev.mistakesByLocale === 'object' ? prev.mistakesByLocale : {}),
-      ...(partialPatch?.mistakesByLocale && typeof partialPatch.mistakesByLocale === 'object' ? partialPatch.mistakesByLocale : {}),
-    },
-  };
+  const merged = mergeVersionedMatchInsightsCacheDoc(
+    baseDoc,
+    partialPatch,
+    cleanMatchId,
+    INSIGHTS_ANALYZER_VERSION
+  );
 
   const metadata = targetFileId
     ? { name: INSIGHTS_CACHE_FILE_NAME, mimeType: 'application/json' }

@@ -33,11 +33,69 @@ import {
 } from './normalizers.js';
 import { computeDossierCoachingInsights } from './coaching.js';
 import {
+  VERDICT_ENGINE_VERSION,
   MISTAKE_DEFINITIONS,
-  detectPlayerMistakes,
+  V7_INDIVIDUAL_VERDICT_CODES,
+  V7_UTILITY_VERDICT_CODES,
+  V7_TEAM_VERDICT_CODES,
+  evaluateMatchVerdicts,
+  evaluatePlayerVerdicts,
   summarizeMistakes,
   aggregateMistakeSummaries,
 } from './mistakes.js';
+
+const V7_RECAP_MISTAKE_CODE_SET = new Set([
+  ...(Array.isArray(V7_INDIVIDUAL_VERDICT_CODES) ? V7_INDIVIDUAL_VERDICT_CODES : []),
+  ...(Array.isArray(V7_UTILITY_VERDICT_CODES) ? V7_UTILITY_VERDICT_CODES : []),
+  ...(Array.isArray(V7_TEAM_VERDICT_CODES) ? V7_TEAM_VERDICT_CODES : []),
+]);
+
+function isKnownRecapMistakeCode(code) {
+  return Boolean(code && (MISTAKE_DEFINITIONS[code] || V7_RECAP_MISTAKE_CODE_SET.has(code)));
+}
+
+function buildRecapRoundKeyMoments(verdictsRes, loc = 'fa') {
+  if (!verdictsRes || typeof verdictsRes !== 'object') return null;
+  const isEn = loc === 'en';
+  const allVerdicts = Array.isArray(verdictsRes.verdicts) ? verdictsRes.verdicts : [];
+  const goodPlaysPool = Array.isArray(verdictsRes.good_plays)
+    ? verdictsRes.good_plays
+    : allVerdicts.filter((v) => v && v.polarity === 'good_play');
+  const formatItem = (v) => ({
+    id: v.id || null,
+    code: clean(v.code || '', 48),
+    polarity: v.polarity === 'good_play' ? 'good_play' : 'mistake',
+    scope: v.scope === 'team' ? 'team' : 'player',
+    confidence: 'high',
+    roundNumber: v.round_number != null && Number.isFinite(Number(v.round_number)) ? Math.round(Number(v.round_number)) : null,
+    roundElapsedSec: numOrNull(v.round_elapsed_sec),
+    callout: clean(v.area_callout || '', 60) || null,
+    summary: clean((isEn ? v.summary_en : v.summary_fa) || v.summary_en || v.summary_fa || v.code, 220),
+  });
+  const rankSort = (a, b) => (num(b.impact_score) - num(a.impact_score)) || (num(a.round_number) - num(b.round_number));
+  const highMistakes = allVerdicts
+    .filter((v) => v && v.polarity === 'mistake' && v.confidence === 'high' && isKnownRecapMistakeCode(v.code))
+    .slice()
+    .sort(rankSort)
+    .slice(0, 3)
+    .map(formatItem);
+  const highGoodPlays = goodPlaysPool
+    .filter((v) => v && v.confidence === 'high' && clean(v.code || '', 48))
+    .slice()
+    .sort(rankSort)
+    .slice(0, 2)
+    .map(formatItem);
+  if (!highMistakes.length && !highGoodPlays.length && verdictsRes.is_legacy_demo !== true) {
+    return null;
+  }
+  return {
+    verdictEngineVersion: verdictsRes.verdict_engine_version || null,
+    isLegacyDemo: typeof verdictsRes.is_legacy_demo === 'boolean' ? verdictsRes.is_legacy_demo : null,
+    recommendReupload: typeof verdictsRes.recommend_reupload === 'boolean' ? verdictsRes.recommend_reupload : null,
+    mistakes: highMistakes,
+    goodPlays: highGoodPlays,
+  };
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -695,12 +753,12 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       t_rounds: num(pm.t?.rounds),
     });
 
-    // Deterministic personal mistakes aggregation (uses already-loaded deep/overview docs only)
+    // Deterministic personal verdicts aggregation (uses already-loaded deep/overview docs only)
     const demoMapLabel = clean(pmMatch.mapName || insights.map_name || primaryDoc?.match?.map_name || '', 40);
     let demoMistakeRes = null;
     if (secondaryDoc && Array.isArray(secondaryDoc.rounds) && secondaryDoc.rounds.length > 0) {
       try {
-        demoMistakeRes = detectPlayerMistakes(secondaryDoc, primaryDoc, pm.player_id);
+        demoMistakeRes = evaluatePlayerVerdicts(secondaryDoc, primaryDoc, pm.player_id);
       } catch {
         demoMistakeRes = null;
       }
@@ -708,17 +766,21 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
       demoMistakeRes = {
         status: 'available',
         mistakes: matchedOvPlayer.mistakes,
+        good_plays: [],
+        verdicts: matchedOvPlayer.mistakes,
         summary: summarizeMistakes(matchedOvPlayer.mistakes, { status: 'available' }),
       };
     }
     if (demoMistakeRes?.summary && demoMistakeRes.summary.status !== 'unavailable') {
       mistakeSummaries.push(demoMistakeRes.summary);
-      const mList = Array.isArray(demoMistakeRes.mistakes) ? demoMistakeRes.mistakes : [];
+      const mList = Array.isArray(demoMistakeRes.verdicts) && demoMistakeRes.verdicts.length
+        ? demoMistakeRes.verdicts.filter((v) => v && v.polarity === 'mistake')
+        : (Array.isArray(demoMistakeRes.mistakes) ? demoMistakeRes.mistakes : []);
       for (const mk of mList) {
         if (!mk || typeof mk !== 'object') continue;
         const code = clean(mk.code || '', 48);
-        if (!code || !MISTAKE_DEFINITIONS[code]) continue;
-        const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code].severity || 'medium', 12);
+        if (!isKnownRecapMistakeCode(code)) continue;
+        const sev = clean(mk.severity || MISTAKE_DEFINITIONS[code]?.severity || 'medium', 12);
         const callout = clean(mk.area_callout || mk.callout || mk.zone || '', 48);
         if (callout) {
           const zKey = `${demoMapLabel}|${callout}|${code}`;
@@ -871,6 +933,9 @@ export async function extractPersonalDemoTacticalSummary(player, personalMatches
     high: aggMistakesRaw.high,
     medium: aggMistakesRaw.medium,
     low: aggMistakesRaw.low,
+    by_scope: aggMistakesRaw.by_scope || null,
+    by_confidence: aggMistakesRaw.by_confidence || null,
+    good_plays_total: aggMistakesRaw.good_plays_total ?? 0,
     by_code: aggMistakesRaw.by_code,
     topMistakeCodes: Object.entries(aggMistakesRaw.by_code || {})
       .filter(([, cnt]) => Number(cnt) > 0)
@@ -1261,6 +1326,35 @@ export function buildPersonalMatchRecap({
     discordLines.push('', isEn ? '_Scoreboard-only recap (no demo archive linked)._' : '_خلاصه بر پایهٔ اسکوربورد (دمویی لینک نشده است)._');
   }
 
+  let recapVerdictsRes = null;
+  if (hasDemo && secondaryDoc && Array.isArray(secondaryDoc.rounds) && secondaryDoc.rounds.length > 0 && typeof evaluateMatchVerdicts === 'function') {
+    try {
+      recapVerdictsRes = pm?.player_id
+        ? evaluatePlayerVerdicts(secondaryDoc, primaryDoc, pm.player_id)
+        : evaluateMatchVerdicts(secondaryDoc, primaryDoc);
+    } catch {
+      recapVerdictsRes = null;
+    }
+  } else if (hasDemo && primaryDoc?.verdicts && typeof primaryDoc.verdicts === 'object') {
+    recapVerdictsRes = primaryDoc.verdicts;
+  }
+  const roundKeyMoments = typeof buildRecapRoundKeyMoments === 'function' ? buildRecapRoundKeyMoments(recapVerdictsRes, loc) : null;
+  if (roundKeyMoments && (roundKeyMoments.mistakes.length || roundKeyMoments.goodPlays.length)) {
+    discordLines.push('', isEn ? '**Key Round Takeaways:**' : '**نکات کلیدی راندها:**');
+    roundKeyMoments.mistakes.forEach((mk) => {
+      const scopeTag = mk.scope === 'team' ? (isEn ? 'Team' : 'تیمی') : (isEn ? 'Individual' : 'فردی');
+      const rTag = mk.roundNumber != null ? (isEn ? `R${mk.roundNumber}` : `راند ${mk.roundNumber}`) : '';
+      const zTag = mk.callout ? ` [${mk.callout}]` : '';
+      discordLines.push(`- ${isEn ? 'Fix' : 'اصلاح'} (${scopeTag}${rTag ? ` · ${rTag}` : ''})${zTag}: ${mk.summary}`);
+    });
+    roundKeyMoments.goodPlays.forEach((gp) => {
+      const scopeTag = gp.scope === 'team' ? (isEn ? 'Team' : 'تیمی') : (isEn ? 'Individual' : 'فردی');
+      const rTag = gp.roundNumber != null ? (isEn ? `R${gp.roundNumber}` : `راند ${gp.roundNumber}`) : '';
+      const zTag = gp.callout ? ` [${gp.callout}]` : '';
+      discordLines.push(`- ${isEn ? 'Repeat' : 'تکرار'} (${scopeTag}${rTag ? ` · ${rTag}` : ''})${zTag}: ${gp.summary}`);
+    });
+  }
+
   const rawHgSingle = hasDemo
     ? (pm?.aimAndWeapons?.hitgroupBreakdown || pm?.tacticalMetrics?.hitgroup_breakdown || ovPlayer?.tactical_metrics?.hitgroup_breakdown || null)
     : null;
@@ -1280,6 +1374,11 @@ export function buildPersonalMatchRecap({
     ? (typeof normalizeMatchRatingV5 === 'function' ? normalizeMatchRatingV5(rawMatchRatingSingle) : rawMatchRatingSingle)
     : null;
 
+  const resolvedRecapEngineVersion = String(
+    recapVerdictsRes?.verdict_engine_version ||
+    (typeof VERDICT_ENGINE_VERSION === 'string' ? VERDICT_ENGINE_VERSION : '7.0.0')
+  );
+
   return {
     matchId: String(m.id || ''),
     mapLabel,
@@ -1293,6 +1392,8 @@ export function buildPersonalMatchRecap({
     dateLabel,
     hasDemo,
     demoReliable,
+    verdictEngineVersion: resolvedRecapEngineVersion,
+    verdict_engine_version: resolvedRecapEngineVersion,
     stats: { kills, deaths, assists, damage, adr, hs, ef, ud, mvp, kd, score10 },
     sideSplits,
     turningPoints,
@@ -1303,6 +1404,7 @@ export function buildPersonalMatchRecap({
     hitgroupBreakdown,
     aimMechanics,
     matchRating,
+    roundKeyMoments,
     discordText: discordLines.join('\n'),
   };
 }
@@ -1611,6 +1713,30 @@ export function buildInstantDemoCoachReport({
     ovPlayer?.match_rating || pm?.matchRating || pm?.match_rating || null
   );
 
+  let instantVerdictsRes = null;
+  if (secondaryDoc && Array.isArray(secondaryDoc.rounds) && secondaryDoc.rounds.length > 0 && typeof evaluateMatchVerdicts === 'function') {
+    try {
+      instantVerdictsRes = pm?.player_id
+        ? evaluatePlayerVerdicts(secondaryDoc, primaryDoc, pm.player_id)
+        : evaluateMatchVerdicts(secondaryDoc, primaryDoc);
+    } catch {
+      instantVerdictsRes = null;
+    }
+  }
+  const instantRoundKeyMoments = typeof buildRecapRoundKeyMoments === 'function' ? buildRecapRoundKeyMoments(instantVerdictsRes, loc) : null;
+  if (instantRoundKeyMoments?.goodPlays?.length && strengths.length < 3) {
+    const gp = instantRoundKeyMoments.goodPlays[0];
+    strengths.push(isEn
+      ? `${gp.roundNumber != null ? `R${gp.roundNumber}: ` : ''}${gp.summary}`
+      : `${gp.roundNumber != null ? `راند ${gp.roundNumber}: ` : ''}${gp.summary}`);
+  }
+  if (instantRoundKeyMoments?.mistakes?.length && fixes.length < 3) {
+    const mk = instantRoundKeyMoments.mistakes[0];
+    fixes.push(isEn
+      ? `${mk.roundNumber != null ? `R${mk.roundNumber}: ` : ''}${mk.summary}`
+      : `${mk.roundNumber != null ? `راند ${mk.roundNumber}: ` : ''}${mk.summary}`);
+  }
+
   return {
     locale: loc,
     geminiCallsUsed: 0,
@@ -1658,6 +1784,8 @@ export function buildInstantDemoCoachReport({
     hitgroupBreakdown: instantHitgroup,
     aimMechanics: instantAimMechanics,
     matchRating: instantMatchRating,
+    roundKeyMoments: instantRoundKeyMoments,
+    verdictsSummary: instantVerdictsRes?.summary || null,
     suggestedGoal,
     goalEvaluation: goalEvaluation || null,
   };

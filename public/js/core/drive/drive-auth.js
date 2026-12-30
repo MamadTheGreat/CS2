@@ -24,6 +24,7 @@ export const TODOS_FILE_NAME = 'todos.json';
 export const LINEUPS_FILE_NAME = 'lineups.json';
 export const STRATS_FILE_NAME = 'strats.json';
 export const INSIGHTS_CACHE_FILE_NAME = 'match-insights-cache.json';
+export const INSIGHTS_ANALYZER_VERSION = '7.0.0';
 export const SECRETS_VAULT_FILE_NAME = 'secrets-vault.enc.json';
 
 export const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';

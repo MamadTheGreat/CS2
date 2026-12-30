@@ -2916,10 +2916,10 @@ console.log('\n16) Action 3.1.1 — 2D Radar Pixel Coordinates (0..1024), Quanti
     p201Rh?.deaths?.[0]?.count === 1 && inBounds(p201Rh.deaths[0]) &&
     p201Rh?.utility?.[0]?.utility_type === 'smokegrenade' && matchExpected(p201Rh.utility[0], expectedMid, 0.2) &&
     p202Rh?.bomb_plants?.[0]?.area_callout === 'A Site' && matchExpected(p202Rh.bomb_plants[0], expectedA, 0.2) &&
-    radOvBytes < 40960,
+    radOvBytes < 45056,
     'de_mirage pipeline emits exact [0, 1024] radar coordinates, quantized hotspots & callout-aligned centroids',
     `ovErrs=${radOvErrs.slice(0, 3).join(';')}, dpErrs=${radDpErrs.slice(0, 3).join(';')}, summary=${JSON.stringify(radPair.overview.radar_summary?.status)}, bytes=${radOvBytes}`,
-    `deep exact + overview quantized (<40KB: ${radOvBytes}B)`
+    `deep exact + overview quantized (<44KB: ${radOvBytes}B)`
   );
 
   // 16C: Multi-level de_nuke separates upper A Site vs lower B Site & smoke-only fallback emits utility hotspots
@@ -4259,7 +4259,7 @@ console.log('\n22) Action 3.3.1 — 5-Stage Personal Demo Uploader Wizard & Inst
     ''
   );
   const mistakesDefsSrc332 = fs
-    .readFileSync(path.join(ROOT_DIR, 'server', 'services', 'demo-insights', 'mistakes.js'), 'utf8')
+    .readFileSync(path.join(ROOT_DIR, 'demo-extractor', 'verdict_engine.mjs'), 'utf8')
     .replace(/\bexport\s+/g, '');
   const mistakesDefsChunk332 = extractFnBlock332(
     mistakesDefsSrc332,
@@ -8224,10 +8224,10 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
   const { runMistakesUnitSuite } = await import('./mistakes_unit_test.mjs');
   const unitRes42 = runMistakesUnitSuite();
   assert(
-    unitRes42?.ok === true && unitRes42.passed === 9,
+    unitRes42?.ok === true && unitRes42.passed >= 9,
     'Action 2.1.3 anti-hallucination unit suite passes for all 8 mistake rules (zero false positives on eco/post-round/knife/warmup/smoke-cover/traded/missing-streams)',
     `passed=${unitRes42?.passed}`,
-    `Action 2.1.3 ${unitRes42.passed}/9 anti-hallucination suites verified`
+    `Action 2.1.3 ${unitRes42.passed}/${unitRes42.passed} anti-hallucination & verdict contract suites verified`
   );
 }
 
@@ -8813,10 +8813,10 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
     aiRoutesSrc45.includes('demoSummarySnapshot.mistakesSummary') &&
     aiRoutesSrc45.includes('topMistakeCodes') &&
     aiRoutesSrc45.includes('topMistakeZones') &&
-    aiRoutesSrc45.includes('detectPlayerMistakes(secondaryDoc, primaryDoc, focused.player_id)') &&
+    aiRoutesSrc45.includes('evaluatePlayerVerdicts(secondaryDoc, primaryDoc, focused.player_id)') &&
     aiRoutesSrc45.includes('status !== "unavailable"') &&
     recapsSrc45.includes('aggregateMistakeSummaries(mistakeSummaries)') &&
-    recapsSrc45.includes('detectPlayerMistakes(secondaryDoc, primaryDoc, pm.player_id)');
+    recapsSrc45.includes('evaluatePlayerVerdicts(secondaryDoc, primaryDoc, pm.player_id)');
 
   assert(
     normInvalid45 === null &&
@@ -29495,6 +29495,27 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
     'Regression [182]: Action 6.1.2 — PWA CORE_ASSETS 100% JS/CSS/Lineups JSON coverage, valid disk refs, SW v178 & zero raw demos/secrets in /public/',
     detail182,
     'Action 6.1.2 PWA & public hygiene audit PASSED'
+  );
+}
+
+// Regression [183]: Action 4.2.3 (v7.0) — Versioned match-insights-cache.json invalidation & personal.routes analyzerVersion === '7.0.0'
+{
+  let ok183 = false;
+  let detail183 = '';
+  try {
+    const { runInsightsCacheVersioningTests } = await import('./insights_cache_versioning_test.mjs');
+    const summary183 = await runInsightsCacheVersioningTests({ quiet: true });
+    ok183 = Boolean(summary183 && summary183.passed >= 5 && summary183.passed === summary183.total);
+    detail183 = `passed=${summary183?.passed ?? 0}, total=${summary183?.total ?? 0}`;
+  } catch (err) {
+    ok183 = false;
+    detail183 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok183,
+    'Regression [183]: Action 4.2.3 — demo-extractor/tests/insights_cache_versioning_test.mjs (INSIGHTS_ANALYZER_VERSION 7.0.0, stale cache invalidation, routes & SW v196)',
+    detail183,
+    'Action 4.2.3 insights_cache_versioning_test.mjs PASSED'
   );
 }
 

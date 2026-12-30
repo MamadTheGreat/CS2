@@ -175,6 +175,105 @@ export function runTacticalFactSheetTests({ quiet = false } = {}) {
     assert.equal(formatTacticalFactSheetForPrompt(undefined), '');
   });
 
+  // 8. v7.0.0 verified_verdicts caps (<=6 high mistakes, <=4 high good_plays), low exclusion & focusPlayerId keeps team scope
+  check('verified_verdicts enforces high-confidence caps, excludes low confidence & keeps scope=team on focusPlayerId', () => {
+    const manyMistakes = Array.from({ length: 8 }, (_, idx) => ({
+      id: `mk_${idx + 1}`,
+      code: idx === 0 ? 'TEAM_4V5_COLLAPSE' : `MISTAKE_${idx + 1}`,
+      polarity: 'mistake',
+      scope: idx === 0 ? 'team' : 'player',
+      confidence: idx === 7 ? 'low' : 'high',
+      round_number: idx + 1,
+      sec: 20 + idx,
+      tick: 1000 + idx * 64,
+      callout: idx === 0 ? 'Lower Tunnel' : 'Upper Site A',
+      level: idx === 0 ? 'lower' : 'upper',
+      player_id: idx === 0 ? null : 'p1',
+      impact_score: 90 - idx * 5,
+      evidence: { victim_active_weapon: 'm4a1_silencer', man_state: '4v5', teammate_nearest_m: 12.34 },
+    }));
+    const manyGoodPlays = Array.from({ length: 6 }, (_, idx) => ({
+      id: `gp_${idx + 1}`,
+      code: `GOOD_PLAY_${idx + 1}`,
+      polarity: 'good_play',
+      scope: idx === 1 ? 'team' : 'player',
+      confidence: idx === 5 ? 'low' : 'high',
+      round_number: idx + 1,
+      sec: 35 + idx,
+      tick: 2200 + idx * 64,
+      callout: 'Squeaky',
+      level: 'upper',
+      player_id: idx === 1 ? null : 'p1',
+      impact_score: 85 - idx * 4,
+      evidence: { man_state: '3v2', teammate_nearest_m: 5.5 },
+    }));
+
+    const sheet = buildTacticalFactSheet({
+      overview: { provenance: { match_id: 'vv_caps' }, match: { map_name: 'de_nuke' }, rounds: [{ round_number: 1, winner_side: 'CT' }] },
+      deep: { rounds: [{ round_number: 1, outcome: { winner_side: 'CT' } }] },
+      focusPlayerId: 'p1',
+      verdicts: { mistakes: manyMistakes, good_plays: manyGoodPlays },
+    });
+
+    assert.equal(sheet.schema_version, '7.0.0');
+    assert.equal(sheet.data_availability.has_verified_verdicts, true);
+    assert.equal(sheet.verified_verdicts.mistakes.length, 6);
+    assert.equal(sheet.verified_verdicts.good_plays.length, 4);
+    assert.ok(sheet.verified_verdicts.mistakes.every((m) => m.confidence === 'high'));
+    assert.ok(sheet.verified_verdicts.good_plays.every((g) => g.confidence === 'high'));
+    assert.ok(sheet.verified_verdicts.mistakes.some((m) => m.scope === 'team' && m.level === 'lower'));
+    assert.equal(sheet.verified_verdicts.mistakes[1].level, 'upper');
+    assert.equal(sheet.verified_verdicts.mistakes[1].evidence.victim_active_weapon, 'm4a1_silencer');
+    assert.equal(sheet.verified_verdicts.mistakes[1].evidence.man_state, '4v5');
+    assert.equal(sheet.verified_verdicts.mistakes[1].evidence.teammate_nearest_m, 12.3);
+    assert.equal(sheet.verified_verdicts.low_confidence_excluded, 2);
+    assert.ok(sheet.conclusion_bounds.data_gaps.includes('low_confidence_verdicts_excluded'));
+    assert.ok(sheet.conclusion_bounds.allowed_claims.some((c) => /scope=player/i.test(c) && /scope=team/i.test(c)));
+    assert.ok(sheet.conclusion_bounds.allowed_claims.some((c) => /de_nuke/.test(c)));
+    assert.ok(sheet.conclusion_bounds.forbidden_claims.some((c) => /confidence=low/i.test(c)));
+    assert.ok(sheet.conclusion_bounds.forbidden_claims.some((c) => /de_anubis/i.test(c)));
+  });
+
+  // 9. formatTacticalFactSheetForPrompt renders VerifiedMistake & VerifiedGoodPlay with elevation/evidence within budget
+  check('formatTacticalFactSheetForPrompt includes VerifiedMistake/VerifiedGoodPlay details within budget', () => {
+    const sheet = buildTacticalFactSheet({
+      overview: { provenance: { match_id: 'fmt_v7' }, match: { map_name: 'de_anubis' }, rounds: [{ round_number: 3, winner_side: 'T' }] },
+      verdicts: [
+        {
+          id: 'mk_anubis',
+          code: 'DRY_PEEK_WITHOUT_FLASH',
+          polarity: 'mistake',
+          scope: 'player',
+          confidence: 'high',
+          round_number: 3,
+          sec: 18.2,
+          tick: 1165,
+          callout: 'Canal',
+          player_id: 'p1',
+          impact_score: 79,
+          evidence: { victim_active_weapon: 'ak47', man_state: '5v5', teammate_nearest_m: 16.4 },
+        },
+        {
+          id: 'gp_anubis',
+          code: 'POSTPLANT_CROSSFIRE_WIN',
+          polarity: 'good_play',
+          scope: 'team',
+          confidence: 'high',
+          round_number: 3,
+          sec: 54.0,
+          tick: 3456,
+          callout: 'Bridge',
+          impact_score: 75,
+          evidence: { man_state: '2v2', teammate_nearest_m: 6.1 },
+        },
+      ],
+    });
+    const text = formatTacticalFactSheetForPrompt(sheet, { maxChars: 1800 });
+    assert.ok(text.includes('VerifiedMistake[player] R3 18.2s tick=1165 DRY_PEEK_WITHOUT_FLASH @Canal wpn=ak47 man=5v5 mate=16.4m conf=high'));
+    assert.ok(text.includes('VerifiedGoodPlay[team] R3 54s tick=3456 POSTPLANT_CROSSFIRE_WIN @Bridge man=2v2 mate=6.1m conf=high'));
+    assert.ok(text.length <= 1800);
+  });
+
   if (!quiet) {
     console.log(`\nRESULT: ${failed === 0 ? 'PASSED' : 'FAILED'} (${passed} passed, ${failed} failed)`);
   }

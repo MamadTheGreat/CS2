@@ -198,12 +198,32 @@ export function runReplayCriticalPauseCardTests({ quiet = false } = {}) {
     { id: 'm_untraded', kind: 'untraded_death', round_number: 7, tick: 3600, sec: 22, callout: 'Palace', evidence_refs: { teammate_nearest_m: 34 } },
     { id: 'm_swing', kind: 'swing', round_number: 8, tick: 4100, sec: 31, callout: 'A Site', summary_params: { delta_pct: 32.5 } },
     { id: 'm_clutch', kind: 'clutch', round_number: 9, tick: 4800, sec: 48, callout: 'B Site', summary_params: { situation: '1v2' } },
+    {
+      id: 'm_good_play',
+      kind: 'good_play',
+      round_number: 10,
+      tick: 5200,
+      sec: 28,
+      callout: 'B Site',
+      level: 'lower',
+      confidence: 'high',
+      summary_key: 'criticalMoments.good_play_clutch_conversion',
+      summary_params: { code: 'CLUTCH_CONVERSION', level: 'lower' },
+      evidence_refs: { good_play_code: 'CLUTCH_CONVERSION', level: 'lower' },
+    },
   ];
   const modelsFa = sampleKinds.map((m) => radarFa.buildCriticalMomentPauseCardModel(m, { isFa: true }));
+  const goodPlayEn = radarEn.buildCriticalMomentPauseCardModel(sampleKinds[6], { isFa: false });
   const utilFailEn = radarEn.buildCriticalMomentPauseCardModel(sampleKinds[2], { isFa: false });
   const utilDenialEn = radarEn.buildCriticalMomentPauseCardModel(sampleKinds[1], { isFa: false });
   check(
-    modelsFa.every((m) => m && typeof m.cause === 'string' && m.cause.length > 10 && m.metaItems.length >= 2)
+    modelsFa.length === 7
+      && modelsFa.every((m) => m && typeof m.cause === 'string' && m.cause.length > 10 && m.metaItems.length >= 2)
+      && modelsFa[6].kind === 'good_play'
+      && modelsFa[6].polarity === 'positive'
+      && modelsFa[6].level === 'lower'
+      && modelsFa[6].causeLabel.includes('به نفع')
+      && goodPlayEn.metaItems.some((item) => item.includes('Lower deck'))
       && modelsFa[1].utilityScore === 88
       && utilDenialEn.metaItems.some((item) => item.includes('88/100'))
       && modelsFa[2].utilityScore === null
@@ -211,7 +231,7 @@ export function runReplayCriticalPauseCardTests({ quiet = false } = {}) {
       && !modelsFa[2].metaItems.some((item) => item.includes('0/100'))
       && utilFailEn.metaItems.some((item) => item.includes('Insufficient spatial evidence (null)'))
       && radarFa.buildCriticalMomentPauseCardModel(null) === null,
-    'buildCriticalMomentPauseCardModel deterministically covers all 6 kinds & keeps Model C null honest (never 0/100)'
+    'buildCriticalMomentPauseCardModel deterministically covers all 7 kinds (including good_play & deck label) & keeps Model C null honest'
   );
 
   // 2. HTML rendering, XSS escaping, zero pill badges, dismissed state & 3 CTA buttons
@@ -258,6 +278,12 @@ export function runReplayCriticalPauseCardTests({ quiet = false } = {}) {
     { locale: 'fa', rawRound: replayData.rounds[0] }
   );
   const ctxObj = coachQuery?.coachSceneContext;
+  const nukeGoodCoachQuery = radarEn.buildCriticalMomentCoachQuery(
+    sampleKinds[6],
+    { mapKey: 'de_nuke', mapLabel: 'Nuke', matchId: 'm_nuke_7', focusPlayerId: 'steam:101', isMultiLevel: true },
+    { roundNumber: 10, tick: 5200, elapsedSec: 28 },
+    { locale: 'en' }
+  );
   check(
     Boolean(coachQuery)
       && coachQuery.prompt.length > 40
@@ -273,8 +299,12 @@ export function runReplayCriticalPauseCardTests({ quiet = false } = {}) {
       && ctxObj?.criticalMomentId === 'cm_r1_1'
       && Array.isArray(ctxObj?.nearbyEvents)
       && ctxObj.nearbyEvents.length === 1
-      && ctxObj.nearbyEvents[0].event_id === 'ev_kill_1200',
-    'buildCriticalMomentCoachQuery builds schema_version 6.0.0 replay_2d CoachSceneContext with zero club leakage'
+      && ctxObj.nearbyEvents[0].event_id === 'ev_kill_1200'
+      && nukeGoodCoachQuery?.radarFocus?.deckLevel === 'lower'
+      && nukeGoodCoachQuery?.coachSceneContext?.level === 'lower'
+      && nukeGoodCoachQuery?.coachSceneContext?.verdictCode === 'CLUTCH_CONVERSION'
+      && nukeGoodCoachQuery?.coachSceneContext?.verdictPolarity === 'positive',
+    'buildCriticalMomentCoachQuery builds schema_version 6.0.0 replay_2d CoachSceneContext (incl. good_play & deckLevel) with zero club leakage'
   );
 
   // 4. Strat Board Draft bridges live frame coordinates into [24..1000] elements & converts cleanly via strat-board.js

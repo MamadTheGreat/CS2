@@ -368,11 +368,315 @@ export function runReplayCriticalAutoPauseTests({ quiet = false } = {}) {
       && radarSrc.includes("rAct === 'toggle-auto-pause'")
       && radarSrc.includes("loadReplayAutoPausePreference(true)")
       && radarSrc.includes("saveReplayAutoPausePreference(!autoPauseCriticalEnabled)")
+      && radarSrc.includes('syncAutoDeckForMoment')
       && baseCss.includes('.cs2-radar-replay-cm-auto-btn.is-active')
       && baseCss.includes('.cs2-radar-replay-cm-nav-btn')
       && baseCss.includes('.cs2-radar-replay-cm-pin.is-active')
-      && swVer >= 158,
-    'Fullscreen modal wires `[`/`]` keyboard shortcuts & localStorage pref; CSS + SW >= v158 verified'
+      && swVer >= 195,
+    'Fullscreen modal wires `[`/`]`, auto-deck sync & localStorage pref; CSS + SW >= v195 verified'
+  );
+
+  // 8. v7.0 Action 4.2.2: good_play auto-pause, personal focus filtering & multi-level Nuke upper/lower auto-switching
+  const nukeDeep = {
+    coordinate_system: { map_name: 'de_nuke', tick_rate: 64, quantization_game_units: 1 },
+    player_index: [
+      { player_id: 'steam:101', display_name: 'Hero', team_id: 'team:t' },
+      { player_id: 'steam:202', display_name: 'Enemy', team_id: 'team:ct' },
+    ],
+    critical_moments: [
+      {
+        id: 'cm_nuke_good_upper',
+        round_number: 1,
+        tick: 1120,
+        sec: 1.875,
+        kind: 'good_play',
+        scope: 'player',
+        polarity: 'positive',
+        severity: 'high',
+        player_id: 'steam:101',
+        team_id: 'team:t',
+        side: 'T',
+        callout: 'A Site',
+        level: 'upper',
+        summary_key: 'criticalMoments.good_play_key_opening_impact',
+        summary_params: { code: 'KEY_OPENING_IMPACT' },
+        evidence_refs: { good_play_code: 'KEY_OPENING_IMPACT', level: 'upper' },
+      },
+      {
+        id: 'cm_nuke_enemy_good_hidden',
+        round_number: 1,
+        tick: 1200,
+        sec: 3.125,
+        kind: 'good_play',
+        scope: 'player',
+        polarity: 'positive',
+        severity: 'high',
+        player_id: 'steam:202',
+        team_id: 'team:ct',
+        side: 'CT',
+        callout: 'B Site',
+        level: 'lower',
+        summary_key: 'criticalMoments.good_play_clean_trade_execution',
+        summary_params: { code: 'CLEAN_TRADE_EXECUTION' },
+      },
+      {
+        id: 'cm_nuke_mistake_lower',
+        round_number: 1,
+        tick: 1320,
+        sec: 5.0,
+        kind: 'mistake',
+        scope: 'player',
+        severity: 'high',
+        player_id: 'steam:101',
+        team_id: 'team:t',
+        side: 'T',
+        callout: 'B Site',
+        summary_key: 'criticalMoments.mistake_exposed_repeek',
+        summary_params: { code: 'EXPOSED_REPEEK' },
+      },
+    ],
+    rounds: [
+      {
+        round_number: 1,
+        phase: 'regulation',
+        side_by_team: { 'team:t': 'T', 'team:ct': 'CT' },
+        boundaries: { live_start_tick: 1000, end_tick: 1600, official_end_tick: 1600 },
+        events: [],
+        utility_throws: [],
+        snapshots_by_player: [
+          {
+            player_id: 'steam:101',
+            rows: [
+              [1000, 620, -780, -250, 100, 100, 1, 90, 0, 'ak47', 1, 0],
+              [1120, 640, -790, -250, 100, 100, 1, 90, 0, 'ak47', 1, 0],
+              [1320, 600, -820, -680, 100, 100, 1, 90, 0, 'ak47', 1, 0],
+              [1600, 600, -820, -680, 100, 100, 1, 90, 0, 'ak47', 1, 0],
+            ],
+          },
+          {
+            player_id: 'steam:202',
+            rows: [
+              [1000, 900, -900, -680, 100, 100, 1, -90, 0, 'm4a1', 1, 0],
+              [1600, 900, -900, -680, 100, 100, 1, -90, 0, 'm4a1', 1, 0],
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  let nukeNow = 1000;
+  let nukeQueue = [];
+  let nukeSeq = 1;
+  const nukePauses = [];
+  const nukeEngine = radarFa.createReplayEngine(nukeDeep, {
+    roundNumber: 1,
+    locale: 'fa',
+    focusPlayerId: 'steam:101',
+    autoPauseCritical: true,
+    nowFn: () => nukeNow,
+    requestAnimationFrameFn: (cb) => {
+      const id = nukeSeq++;
+      nukeQueue.push({ id, cb });
+      return id;
+    },
+    cancelAnimationFrameFn: (id) => {
+      nukeQueue = nukeQueue.filter((j) => j.id !== id);
+    },
+    onCriticalPause: (moment) => nukePauses.push(moment.id),
+  });
+  const nukeMoments = nukeEngine.getCriticalMoments();
+  const deckFromExplicit = radarFa.resolveReplayDeckForMoment(
+    { kind: 'good_play', level: 'upper', callout: 'A Site' },
+    null,
+    { mapKey: 'de_nuke', isMultiLevel: true }
+  );
+  const deckFromCallout = radarFa.resolveReplayDeckForMoment(
+    { kind: 'mistake', callout: 'B Site' },
+    null,
+    { mapKey: 'de_nuke', isMultiLevel: true }
+  );
+  const deckMirageDisabled = radarFa.resolveReplayDeckForMoment(
+    { kind: 'good_play', level: 'lower', callout: 'B Site' },
+    null,
+    { mapKey: 'de_mirage', isMultiLevel: false }
+  );
+
+  nukeEngine.play();
+  for (let i = 0; i < 40 && nukeEngine.getState().playing; i += 1) {
+    nukeNow += 100;
+    const job = nukeQueue.shift();
+    if (job) job.cb(nukeNow);
+  }
+  const pausedAtGood = nukeEngine.getState().activeCriticalMoment?.id;
+  nukeEngine.play();
+  for (let i = 0; i < 50 && nukeEngine.getState().playing; i += 1) {
+    nukeNow += 100;
+    const job = nukeQueue.shift();
+    if (job) job.cb(nukeNow);
+  }
+  const pausedAtLower = nukeEngine.getState().activeCriticalMoment?.id;
+  nukeEngine.destroy();
+
+  check(
+    nukeMoments.length === 2
+      && nukeMoments[0].id === 'cm_nuke_good_upper'
+      && nukeMoments[1].id === 'cm_nuke_mistake_lower'
+      && !nukeMoments.some((m) => m.id === 'cm_nuke_enemy_good_hidden')
+      && nukePauses[0] === 'cm_nuke_good_upper'
+      && nukePauses[1] === 'cm_nuke_mistake_lower'
+      && pausedAtGood === 'cm_nuke_good_upper'
+      && pausedAtLower === 'cm_nuke_mistake_lower'
+      && deckFromExplicit === 'upper'
+      && deckFromCallout === 'lower'
+      && deckMirageDisabled === null,
+    'Verdicts keep focus player good_play, exclude enemy good_play, auto-pause on good_play, and resolve de_nuke upper/lower decks cleanly'
+  );
+
+  // 9. E2E openRadarFullscreen on Nuke auto-switches viewState.levelFilter upper <-> lower on jump/next/prev/[ and allows manual override
+  const fsDocListeners = new Map();
+  const makeMiniFsEl = (tag = 'div') => {
+    const attrs = new Map();
+    let _innerHTML = '';
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      className: '',
+      style: {},
+      disabled: false,
+      children: [],
+      classList: {
+        add: (...cls) => {
+          const s = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+          cls.forEach((c) => c && s.add(c));
+          el.className = Array.from(s).join(' ');
+        },
+        remove: (...cls) => {
+          const drop = new Set(cls);
+          el.className = String(el.className || '').split(/\s+/).filter((c) => c && !drop.has(c)).join(' ');
+        },
+        toggle: (cls, force) => {
+          const s = new Set(String(el.className || '').split(/\s+/).filter(Boolean));
+          const add = force !== undefined ? Boolean(force) : !s.has(cls);
+          if (add) s.add(cls); else s.delete(cls);
+          el.className = Array.from(s).join(' ');
+          return add;
+        },
+        contains: (cls) => String(el.className || '').split(/\s+/).includes(cls),
+      },
+      setAttribute: (k, v) => {
+        attrs.set(String(k), String(v));
+        if (k === 'id') el.id = String(v);
+        if (k === 'class') el.className = String(v);
+      },
+      getAttribute: (k) => (k === 'id' ? el.id : (k === 'class' ? el.className : (attrs.get(String(k)) ?? null))),
+      appendChild: (ch) => { el.children.push(ch); return ch; },
+      insertAdjacentHTML: () => {},
+      remove: () => { el.removed = true; },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 720 }),
+      closest: () => null,
+      matches: () => false,
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      querySelectorAll: (sel) => {
+        const s = String(sel || '').trim();
+        if (s.startsWith('#')) {
+          const id = s.slice(1);
+          if (new RegExp(`id=["']${id}["']`).test(_innerHTML)) {
+            const sub = makeMiniFsEl('div');
+            sub.id = id;
+            return [sub];
+          }
+          return [];
+        }
+        const m = s.match(/^\[([a-zA-Z0-9_-]+)(?:=["']?([^"'\]]+)["']?)?\]$/);
+        if (!m) return [];
+        const [, aName, aVal] = m;
+        const re = aVal !== undefined
+          ? new RegExp(`${aName}=["']${aVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`, 'g')
+          : new RegExp(`${aName}=["']([^"']*)["']`, 'g');
+        const out = [];
+        let match;
+        while ((match = re.exec(_innerHTML)) !== null) {
+          const sub = makeMiniFsEl('button');
+          sub.setAttribute(aName, aVal !== undefined ? aVal : match[1]);
+          out.push(sub);
+        }
+        return out;
+      },
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) { _innerHTML = String(v || ''); },
+    };
+    return el;
+  };
+  const bodyStub = makeMiniFsEl('body');
+  const htmlStub = makeMiniFsEl('html');
+  const fsSandboxWin = {
+    localStorage: { getItem: () => null, setItem: () => {} },
+    navigator: { language: 'fa-IR' },
+    location: { pathname: '/fa' },
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    document: {
+      body: bodyStub,
+      documentElement: htmlStub,
+      getElementById: (id) => bodyStub.children.find((c) => c.id === id) || null,
+      createElement: (tag) => makeMiniFsEl(tag),
+      addEventListener: (ev, fn) => fsDocListeners.set(ev, fn),
+      removeEventListener: (ev) => fsDocListeners.delete(ev),
+    },
+  };
+  fsSandboxWin.window = fsSandboxWin;
+  const fsCtx = {
+    window: fsSandboxWin,
+    document: fsSandboxWin.document,
+    globalThis: fsSandboxWin,
+    localStorage: fsSandboxWin.localStorage,
+    module: { exports: {} },
+    exports: {},
+    console,
+    Math,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(fs.readFileSync(I18N_JS_PATH, 'utf8'), fsCtx, { filename: 'public/i18n/i18n.js' });
+  vm.runInNewContext(radarSrc, fsCtx, { filename: 'public/radar-map.js' });
+  const radarFs = fsSandboxWin.CS2RadarMap;
+  const nukeDs = { mapKey: 'de_nuke', mapLabel: 'Nuke', supported: true, isMultiLevel: true, counts: {}, points: {} };
+  const viewStateFs = { levelFilter: 'all', layers: { kills: true, deaths: true, bomb_plants: true, utility: true } };
+  radarFs.openRadarFullscreen(nukeDs, viewStateFs, {
+    locale: 'fa',
+    deepDoc: nukeDeep,
+    focusPlayerId: 'steam:101',
+    initialMode: 'replay',
+    initialRoundNumber: 1,
+    initialCriticalMomentId: 'cm_nuke_good_upper',
+  });
+  const levelAfterLanding = viewStateFs.levelFilter;
+  const modalNode = bodyStub.children.find((c) => c.id === 'cs2-radar-fs-modal');
+  const nextBtnStub = makeMiniFsEl('button');
+  nextBtnStub.setAttribute('data-fs-replay-action', 'next-critical');
+  nextBtnStub.closest = (sel) => (sel === '[data-fs-replay-action]' ? nextBtnStub : null);
+  modalNode.onclick({ target: nextBtnStub });
+  const levelAfterNext = viewStateFs.levelFilter;
+  const keyFn = fsDocListeners.get('keydown');
+  if (keyFn) keyFn({ key: '[', target: null, preventDefault: () => {} });
+  const levelAfterPrevShortcut = viewStateFs.levelFilter;
+  const allDeckStub = makeMiniFsEl('button');
+  allDeckStub.setAttribute('data-fs-level', 'all');
+  allDeckStub.closest = (sel) => (sel === '[data-fs-level]' ? allDeckStub : null);
+  modalNode.onclick({ target: allDeckStub });
+  const levelAfterManualOverride = viewStateFs.levelFilter;
+  radarFs.closeRadarFullscreen();
+
+  check(
+    levelAfterLanding === 'upper'
+      && levelAfterNext === 'lower'
+      && levelAfterPrevShortcut === 'upper'
+      && levelAfterManualOverride === 'all',
+    'Fullscreen Nuke replay auto-switches deck upper -> lower -> upper on critical moment landing/next/[ and preserves manual override'
   );
 
   const passed = results.filter((r) => r.ok).length;

@@ -1319,3 +1319,82 @@ export function classifyClutchOutcome(won, survivedRoundEnd) {
   return 'lost';
 }
 
+export function normalizeVerdictsSummaryV7(raw, fallbackMapName = '') {
+  if (!raw || typeof raw !== 'object') return null;
+  const srcSummary = raw.summary && typeof raw.summary === 'object' ? raw.summary : raw;
+  const mapLabel = clean(fallbackMapName || '', 40);
+  const statusRaw = clean(srcSummary.status || raw.status || '', 24).toLowerCase();
+  if (statusRaw === 'unavailable') return null;
+
+  const toCount = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : null);
+
+  const rawByScope = srcSummary.by_scope && typeof srcSummary.by_scope === 'object' ? srcSummary.by_scope : null;
+  const rawByConf = srcSummary.by_confidence && typeof srcSummary.by_confidence === 'object' ? srcSummary.by_confidence : null;
+
+  let byScope = rawByScope
+    ? { player: toCount(rawByScope.player) ?? 0, team: toCount(rawByScope.team) ?? 0 }
+    : null;
+  let byConfidence = rawByConf
+    ? { high: toCount(rawByConf.high) ?? 0, medium: toCount(rawByConf.medium) ?? 0, low: toCount(rawByConf.low) ?? 0 }
+    : null;
+
+  const verdictsList = Array.isArray(raw.verdicts) ? raw.verdicts : [];
+  const rawMistakesList = Array.isArray(raw.mistakes)
+    ? raw.mistakes
+    : verdictsList.filter((v) => v && v.polarity === 'mistake');
+  if (!byScope && rawMistakesList.length > 0) {
+    let sp = 0;
+    let st = 0;
+    for (const mk of rawMistakesList) {
+      if (mk?.scope === 'team') st += 1;
+      else sp += 1;
+    }
+    byScope = { player: sp, team: st };
+  }
+  if (!byConfidence && rawMistakesList.length > 0) {
+    let ch = 0;
+    let cm = 0;
+    let cl = 0;
+    for (const mk of rawMistakesList) {
+      const c = String(mk?.confidence || '').toLowerCase();
+      if (c === 'high') ch += 1;
+      else if (c === 'low') cl += 1;
+      else cm += 1;
+    }
+    byConfidence = { high: ch, medium: cm, low: cl };
+  }
+
+  const rawGoodPlays = Array.isArray(raw.topGoodPlays)
+    ? raw.topGoodPlays
+    : (Array.isArray(raw.good_plays)
+        ? raw.good_plays
+        : verdictsList.filter((v) => v && v.polarity === 'good_play'));
+  const goodPlaysTotal = toCount(srcSummary.good_plays_total ?? raw.good_plays_total) ?? (rawGoodPlays.length > 0 ? rawGoodPlays.length : 0);
+
+  const confOrder = { high: 3, medium: 2, low: 1 };
+  const topGoodPlays = rawGoodPlays
+    .filter((gp) => gp && typeof gp === 'object' && clean(gp.code || '', 48))
+    .slice()
+    .sort((a, b) => (confOrder[String(b.confidence || '').toLowerCase()] || 0) - (confOrder[String(a.confidence || '').toLowerCase()] || 0) || (num(b.impact_score) - num(a.impact_score)))
+    .slice(0, 4)
+    .map((gp) => ({
+      code: clean(gp.code, 48),
+      scope: gp.scope === 'team' ? 'team' : 'player',
+      confidence: ['high', 'medium', 'low'].includes(String(gp.confidence || '').toLowerCase()) ? String(gp.confidence).toLowerCase() : 'medium',
+      round: toCount(gp.round ?? gp.round_number),
+      callout: clean(gp.callout || gp.area_callout || '', 48) || null,
+      mapName: clean(gp.mapName || mapLabel || '', 40) || null,
+    }));
+
+  return {
+    verdict_engine_version: clean(raw.verdict_engine_version || srcSummary.verdict_engine_version || '', 24) || null,
+    is_legacy_demo: typeof raw.is_legacy_demo === 'boolean' ? raw.is_legacy_demo : null,
+    recommend_reupload: typeof raw.recommend_reupload === 'boolean' ? raw.recommend_reupload : null,
+    by_scope: byScope,
+    by_confidence: byConfidence,
+    good_plays_total: goodPlaysTotal,
+    topGoodPlays,
+  };
+}
+
+

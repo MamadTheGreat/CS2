@@ -28,9 +28,9 @@
     },
     "critical_moments": {
       "type": "array",
-      "maxItems": 15,
+      "maxItems": 18,
       "items": { "$ref": "#/$defs/criticalMoment" },
-      "description": "v6.0 optional compact array of deterministic high-signal critical moments (0 AI tokens during playback)."
+      "description": "v6.0/v7.0 optional compact array of deterministic high-signal critical moments (0 AI tokens during playback)."
     },
     "verdict_engine_version": { "$ref": "#/$defs/nullableString" },
     "verdicts": {
@@ -419,15 +419,25 @@
       "additionalProperties": false,
       "required": ["code", "severity"],
       "properties": {
+        "id": { "$ref": "#/$defs/nullableString" },
         "mistake_id": { "$ref": "#/$defs/nullableString" },
         "player_id": { "$ref": "#/$defs/nullableString" },
+        "player_ids": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "player_name": { "$ref": "#/$defs/nullableString" },
         "team_id": { "$ref": "#/$defs/nullableString" },
         "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
         "round_id": { "$ref": "#/$defs/nullableString" },
         "round_number": { "type": ["integer", "null"], "minimum": 1 },
         "code": { "$ref": "#/$defs/mistakeCode" },
+        "polarity": { "type": "string", "enum": ["mistake", "good_play"] },
+        "scope": { "type": "string", "enum": ["player", "team"] },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
         "category": { "$ref": "#/$defs/nullableString" },
         "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+        "impact_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "area_callout": { "$ref": "#/$defs/nullableString" },
         "radar_position": {
           "oneOf": [
@@ -436,11 +446,22 @@
           ]
         },
         "tick": { "$ref": "#/$defs/nullableInt" },
+        "round_elapsed_sec": { "type": ["number", "null"], "minimum": 0 },
         "event_ids": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
         "weapon_id": { "$ref": "#/$defs/nullableString" },
         "metric_value": { "$ref": "#/$defs/nullableNumber" },
         "suggestion_key": { "$ref": "#/$defs/nullableString" },
+        "summary_fa": { "$ref": "#/$defs/nullableString" },
+        "summary_en": { "$ref": "#/$defs/nullableString" },
         "detail": { "$ref": "#/$defs/nullableString" },
+        "drill_hint_fa": { "$ref": "#/$defs/nullableString" },
+        "drill_hint_en": { "$ref": "#/$defs/nullableString" },
+        "evidence": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "additionalProperties": true }
+          ]
+        },
         "round_context": {
           "oneOf": [
             { "type": "null" },
@@ -989,7 +1010,7 @@
     },
     "criticalMomentKind": {
       "type": "string",
-      "enum": ["mistake", "swing", "utility_fail", "tactical_denial", "untraded_death", "clutch"]
+      "enum": ["mistake", "swing", "utility_fail", "tactical_denial", "untraded_death", "clutch", "good_play"]
     },
     "criticalMomentEvidenceRefs": {
       "type": "object",
@@ -1003,6 +1024,8 @@
         "affected_player_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
         "affected_team_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
         "mistake_code": { "type": "string" },
+        "good_play_code": { "type": "string" },
+        "verdict_id": { "type": "string" },
         "win_prob_delta_pct": { "type": "number" },
         "utility_impact_tier": { "type": "string", "enum": ["direct_impact", "tactical_denial", "neutral_insufficient", "wasted_failed"] },
         "utility_score": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
@@ -1039,11 +1062,14 @@
         "player_id": { "$ref": "#/$defs/nullableString" },
         "team_id": { "$ref": "#/$defs/nullableString" },
         "side": { "type": ["string", "null"], "enum": ["CT", "T", null] },
+        "level": { "type": ["string", "null"], "enum": ["upper", "lower", null] },
         "summary_key": { "type": "string", "minLength": 1 },
         "summary_params": {
           "type": "object",
           "additionalProperties": { "type": ["string", "number", "boolean"] }
         },
+        "polarity": { "type": "string", "enum": ["mistake", "good_play", "neutral_swing"] },
+        "scope": { "type": "string", "enum": ["player", "team"] },
         "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
         "score": { "type": "number", "minimum": 0, "maximum": 100 },
         "evidence_refs": { "$ref": "#/$defs/criticalMomentEvidenceRefs" }
@@ -1149,6 +1175,12 @@
         "by_code": {
           "type": "object",
           "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "data_availability": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "object", "additionalProperties": true }
+          ]
         },
         "limitation": { "$ref": "#/$defs/nullableString" }
       }

@@ -2717,6 +2717,11 @@ pre {
   background: #2dd4bf;
 }
 
+.cs2-radar-replay-cm-pin.is-cm-good-play,
+.cs2-radar-replay-cm-swatch.is-cm-good-play {
+  background: #10b981;
+}
+
 .cs2-radar-replay-cm-strip {
   display: flex;
   flex-wrap: wrap;

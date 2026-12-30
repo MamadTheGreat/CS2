@@ -3537,6 +3537,7 @@
     'clutch',
     'tactical_denial',
     'untraded_death',
+    'good_play',
   ]);
 
   const REPLAY_CRITICAL_KIND_META = Object.freeze({
@@ -3594,6 +3595,15 @@
       en: 'Untraded Death',
       i18nKey: 'criticalMoments.kindUntradedDeath',
     }),
+    good_play: Object.freeze({
+      kind: 'good_play',
+      bucket: 'good_play',
+      cssClass: 'is-cm-good-play',
+      color: '#10b981',
+      fa: 'حرکت درست',
+      en: 'Good Play',
+      i18nKey: 'criticalMoments.kindGoodPlay',
+    }),
   });
 
   function resolveCriticalMomentsList(deepDocOrList, overviewDoc = null) {
@@ -3632,6 +3642,11 @@
         const generic = i18nRef.t('criticalMoments.mistakeGeneric', { code: rawCode || 'Tactical' }, '');
         if (generic && generic !== 'criticalMoments.mistakeGeneric') return String(generic);
       }
+      if (key.startsWith('criticalMoments.good_play_')) {
+        const rawCode = String(params.code || moment.evidence_refs?.good_play_code || key.slice('criticalMoments.good_play_'.length) || '').replace(/_/g, ' ').trim();
+        const generic = i18nRef.t('criticalMoments.goodPlayGeneric', { code: rawCode || 'Key' }, '');
+        if (generic && generic !== 'criticalMoments.goodPlayGeneric') return String(generic);
+      }
     }
     const kind = REPLAY_CRITICAL_KIND_META[moment.kind] ? moment.kind : 'mistake';
     const meta = REPLAY_CRITICAL_KIND_META[kind];
@@ -3656,6 +3671,15 @@
       return el != null && Number.isFinite(el)
         ? (isFa ? `مرگ بدون ترید (${el}ثانیه)` : `Untraded death (${el}s)`)
         : (isFa ? meta.fa : meta.en);
+    }
+    if (kind === 'good_play') {
+      const utilType = params.utility_type || moment.evidence_refs?.utility_type;
+      const gpCode = String(params.code || moment.evidence_refs?.good_play_code || '').replace(/_/g, ' ').trim();
+      if (utilType) {
+        const uWord = formatUtilitySubtypeLabel(normalizeUtilitySubtype(utilType), isFa);
+        return isFa ? `پرتاب مؤثر ${uWord}` : `High-impact ${uWord} play`;
+      }
+      if (gpCode) return isFa ? `حرکت درست: ${gpCode}` : `Good play: ${gpCode}`;
     }
     if (kind === 'mistake') {
       const code = String(params.code || moment.evidence_refs?.mistake_code || '').replace(/_/g, ' ').trim();
@@ -3827,7 +3851,7 @@
     if (!focusInfo?.hasFocus) {
       // No focus player specified (e.g., club overview or legacy test): keep moment visible with honest polarity.
       let polarity = 'negative';
-      if (kind === 'tactical_denial') polarity = 'positive';
+      if (kind === 'tactical_denial' || kind === 'good_play') polarity = 'positive';
       else if (kind === 'clutch') polarity = (sp.outcome || ev.outcome) === 'lost' ? 'negative' : 'positive';
       else if (kind === 'swing') polarity = Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0) >= 0 ? 'positive' : 'negative';
       return { audience: 'team', polarity, actorRole: 'unknown', keepForPersonal: true };
@@ -3868,6 +3892,20 @@
           polarity = 'negative';
           keepForPersonal = false;
         }
+      }
+    } else if (kind === 'good_play') {
+      if (actorIsSelf) {
+        audience = 'personal';
+        polarity = 'positive';
+        keepForPersonal = true;
+      } else if (actorIsTeam) {
+        audience = 'team';
+        polarity = 'positive';
+        keepForPersonal = true;
+      } else {
+        audience = 'enemy';
+        polarity = 'negative';
+        keepForPersonal = false;
       }
     } else if (kind === 'utility_fail') {
       const impact = inferUtilityImpactOnFocus(cm, focusInfo);
@@ -3932,6 +3970,84 @@
     return { audience, polarity, actorRole, keepForPersonal };
   }
 
+  function normalizeDeckLevelValue(rawLevel) {
+    const s = String(rawLevel || '').trim().toLowerCase();
+    return s === 'upper' || s === 'lower' ? s : null;
+  }
+
+  function resolveReplayDeckForMoment(moment, frameOrCtx = null, dataset = null) {
+    if (!moment || typeof moment !== 'object') return null;
+    if (dataset && dataset.isMultiLevel === false) return null;
+    const rawMap =
+      frameOrCtx?.mapName ||
+      frameOrCtx?.mapKey ||
+      dataset?.mapKey ||
+      dataset?.mapLabel ||
+      moment.mapName ||
+      moment.map_name ||
+      '';
+    const mapKey = rawMap ? normalizeMapKey(rawMap) : null;
+    const mapMeta = mapKey ? MAP_RADAR_META[mapKey] : null;
+    if (mapMeta && mapMeta.z_threshold === null) return null;
+
+    const ev = (moment.evidenceRefs && typeof moment.evidenceRefs === 'object')
+      ? moment.evidenceRefs
+      : (moment.evidence_refs && typeof moment.evidence_refs === 'object' ? moment.evidence_refs : {});
+    const sp = (moment.summaryParams && typeof moment.summaryParams === 'object')
+      ? moment.summaryParams
+      : (moment.summary_params && typeof moment.summary_params === 'object' ? moment.summary_params : {});
+
+    const directLevel =
+      normalizeDeckLevelValue(moment.level) ||
+      normalizeDeckLevelValue(moment.deckLevel) ||
+      normalizeDeckLevelValue(moment.deck_level) ||
+      normalizeDeckLevelValue(ev.level) ||
+      normalizeDeckLevelValue(sp.level) ||
+      normalizeDeckLevelValue(moment.radarPos?.level) ||
+      normalizeDeckLevelValue(moment.radar_position?.level);
+    if (directLevel) return directLevel;
+
+    const explicitZ = toFinite(moment.z ?? ev.z ?? moment.radar_position?.z);
+    if (explicitZ !== null && mapMeta && Number.isFinite(Number(mapMeta.z_threshold))) {
+      return explicitZ < Number(mapMeta.z_threshold) ? 'lower' : 'upper';
+    }
+
+    const framePlayers = Array.isArray(frameOrCtx)
+      ? frameOrCtx
+      : (Array.isArray(frameOrCtx?.players) ? frameOrCtx.players : []);
+    if (framePlayers.length > 0) {
+      const targetActor =
+        moment.playerId ||
+        moment.player_id ||
+        ev.actor_id ||
+        ev.victim_id ||
+        frameOrCtx?.focusPlayerId ||
+        dataset?.focusPlayerId ||
+        '';
+      if (targetActor) {
+        const matched = framePlayers.find((p) => p && isReplayPlayerMatch(p, targetActor, p.playerId || p.player_id));
+        const playerLevel = normalizeDeckLevelValue(matched?.radarPos?.level ?? matched?.level);
+        if (playerLevel) return playerLevel;
+      }
+    }
+
+    const calloutRaw = String(moment.callout || ev.callout || '').trim().toLowerCase();
+    if (calloutRaw && mapKey && mapMeta && Number.isFinite(Number(mapMeta.z_threshold))) {
+      const zones = MAP_CALLOUT_ZONES[mapKey] || [];
+      const zMatch = zones.find((z) => z && String(z.name || '').trim().toLowerCase() === calloutRaw);
+      if (zMatch && zMatch.z_required && Array.isArray(zMatch.z) && zMatch.z.length >= 2) {
+        const zMin = Number(zMatch.z[0]);
+        const zMax = Number(zMatch.z[1]);
+        const thresh = Number(mapMeta.z_threshold);
+        if (Number.isFinite(zMin) && Number.isFinite(zMax)) {
+          if (zMax < thresh) return 'lower';
+          if (zMin >= thresh) return 'upper';
+        }
+      }
+    }
+    return null;
+  }
+
   function extractReplayCriticalMomentsForRound(deepDocOrList, roundNumber, startTick, endTick, options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     const overviewDoc = opts.overviewDoc || null;
@@ -3956,6 +4072,13 @@
       ? Number(opts.durationSec)
       : (span > 0 && tickRate > 0 ? span / tickRate : 0);
     const i18nRef = globalRef?.CS2I18n;
+    const deepObj = deepDocOrList && typeof deepDocOrList === 'object' && !Array.isArray(deepDocOrList) ? deepDocOrList : null;
+    const mapNameHint = String(
+      opts.mapName ||
+      deepObj?.coordinate_system?.map_name ||
+      overviewDoc?.match?.map_name ||
+      ''
+    ).trim();
     const focusInfo = resolveFocusIdentityForCriticalMoment(
       deepDocOrList,
       overviewDoc,
@@ -3998,6 +4121,12 @@
         : (isFa ? meta.fa : meta.en);
       const summaryText = formatCriticalMomentSummary(cm, isFa);
       const callout = cm.callout ? String(cm.callout).trim().slice(0, 64) : '';
+      const evRefs = cm.evidence_refs && typeof cm.evidence_refs === 'object' ? cm.evidence_refs : {};
+      const resolvedLevel = resolveReplayDeckForMoment(
+        cm,
+        mapNameHint ? { mapName: mapNameHint } : null,
+        mapNameHint ? { mapKey: normalizeMapKey(mapNameHint) } : null
+      );
       const id = String(cm.id || `cm_r${rn ?? 0}_${meta.kind}_${resolvedTick ?? Math.round(ratio * 1000)}_${i}`).slice(0, 96);
 
       moments.push({
@@ -4014,6 +4143,7 @@
           : meta.color,
         severity,
         callout,
+        level: resolvedLevel,
         playerId: cm.player_id ? String(cm.player_id) : null,
         teamId: cm.team_id ? String(cm.team_id) : null,
         side: cm.side === 'CT' || cm.side === 'T' ? cm.side : null,
@@ -4024,7 +4154,7 @@
         summaryParams: cm.summary_params && typeof cm.summary_params === 'object' ? cm.summary_params : {},
         confidence: cm.confidence === 'high' || cm.confidence === 'low' ? cm.confidence : 'medium',
         score: toFinite(cm.score),
-        evidenceRefs: cm.evidence_refs && typeof cm.evidence_refs === 'object' ? cm.evidence_refs : {},
+        evidenceRefs: evRefs,
         kindLabel,
         label: summaryText || kindLabel,
       });
@@ -4136,7 +4266,9 @@
     const actorRole = moment.actorRole || null;
     const polarity = moment.polarity === 'positive' || moment.polarity === 'negative'
       ? moment.polarity
-      : (meta.kind === 'tactical_denial' ? 'positive' : (meta.kind === 'clutch' ? ((sp.outcome || ev.outcome) === 'lost' ? 'negative' : 'positive') : (meta.kind === 'swing' ? (Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0) >= 0 ? 'positive' : 'negative') : 'negative')));
+      : ((meta.kind === 'tactical_denial' || meta.kind === 'good_play')
+          ? 'positive'
+          : (meta.kind === 'clutch' ? ((sp.outcome || ev.outcome) === 'lost' ? 'negative' : 'positive') : (meta.kind === 'swing' ? (Number(sp.delta_pct ?? ev.win_prob_delta_pct ?? 0) >= 0 ? 'positive' : 'negative') : 'negative')));
     const audienceLabel = audience === 'personal'
       ? tr('radarReplay.pauseCardAudiencePersonal', null, isFa ? 'شخصی' : 'Personal')
       : audience === 'team'
@@ -4270,8 +4402,10 @@
     const outcomeReason = String(ev.round_outcome_reason || ovRound?.round_outcome_reason || '').trim().toLowerCase();
 
     const detailParts = [];
-    const mistakeCode = String(ev.mistake_code || sp.code || '').trim();
+    const mistakeCode = String(ev.mistake_code || ev.good_play_code || sp.code || '').trim();
     if (mistakeCode) detailParts.push(mistakeCode.replace(/_/g, ' '));
+    const goodPlayReason = String(ev.good_play_reason || sp.good_play_reason || '').trim();
+    if (goodPlayReason) detailParts.push(goodPlayReason.replace(/_/g, ' '));
     if (sp.utility_type || ev.utility_type) {
       detailParts.push(formatUtilitySubtypeLabel(normalizeUtilitySubtype(sp.utility_type || ev.utility_type), isFa));
     }
@@ -4303,6 +4437,8 @@
     let cause = '';
     if (meta.kind === 'mistake') {
       cause = tr('radarReplay.pauseCardCauseMistake', { detail: detailStr }, isFa ? 'خطای تاکتیکی ثبت‌شده در زمینهٔ راند ({detail}).' : 'Tactical mistake flagged in round context ({detail}).');
+    } else if (meta.kind === 'good_play') {
+      cause = tr('radarReplay.pauseCardCauseGoodPlay', { detail: detailStr }, isFa ? 'اجرای درست ثبت‌شده در زمینهٔ راند ({detail}).' : 'Verified positive play in round context ({detail}).');
     } else if (meta.kind === 'utility_fail') {
       cause = tr('radarReplay.pauseCardCauseUtilityFail', { detail: detailStr }, isFa ? 'یوتیلیتی بدون اثر مطلوب طبق Model C ({detail}).' : 'Low-impact utility classified by Model C ({detail}).');
     } else if (meta.kind === 'tactical_denial') {
@@ -4357,6 +4493,13 @@
       cause = tr('radarReplay.pauseCardCauseFallback', { detail: detailStr }, isFa ? 'لحظهٔ حساس ثبت‌شده روی نقشهٔ راند.' : 'Critical tactical moment captured on this round.');
     }
 
+    const level =
+      normalizeDeckLevelValue(moment.level) ||
+      normalizeDeckLevelValue(moment.deckLevel) ||
+      normalizeDeckLevelValue(ev.level) ||
+      normalizeDeckLevelValue(sp.level) ||
+      null;
+
     const metaItems = [];
     const clockLocalized = formatPauseCardNumber(clockStr, isFa);
     if (roundNumber != null) {
@@ -4371,6 +4514,15 @@
       metaItems.push(clockLocalized);
     }
     if (callout) metaItems.push(callout);
+    if (level === 'upper' || level === 'lower') {
+      metaItems.push(
+        tr(
+          level === 'upper' ? 'radarReplay.pauseCardDeckUpper' : 'radarReplay.pauseCardDeckLower',
+          null,
+          level === 'upper' ? (isFa ? 'طبقهٔ بالا (Upper)' : 'Upper deck') : (isFa ? 'طبقهٔ پایین (Lower)' : 'Lower deck')
+        )
+      );
+    }
     metaItems.push(tr('radarReplay.pauseCardConfidence', { conf: confLabel }, isFa ? `اطمینان: ${confLabel}` : `Confidence: ${confLabel}`));
     if (meta.kind === 'utility_fail' || meta.kind === 'tactical_denial' || utilityTier || utilityScore != null) {
       if (utilityTier === 'neutral_insufficient' || utilityScore == null) {
@@ -4404,6 +4556,7 @@
       sec,
       clockStr,
       callout,
+      level,
       title,
       summary,
       cause,
@@ -4454,7 +4607,9 @@
     }
 
     const focusPlayerId = moment.playerId || moment.player_id || opts.focusPlayerId || dataset?.focusPlayerId || null;
-    const mistakeCodeRaw = ev.mistake_code || sp.code || null;
+    const mistakeCodeRaw = ev.mistake_code || (model.kind !== 'good_play' ? sp.code : null) || null;
+    const verdictCodeRaw = ev.mistake_code || ev.good_play_code || sp.code || null;
+    const resolvedLevel = resolveReplayDeckForMoment(moment, frameOrCtx, dataset) || model.level || null;
     const coachSceneContext = {
       schema_version: '6.0.0',
       source_page: 'replay_2d',
@@ -4464,6 +4619,9 @@
       sec: model.sec,
       eventId: ev.event_id ? String(ev.event_id) : model.id,
       mistakeCode: mistakeCodeRaw ? String(mistakeCodeRaw).toUpperCase() : null,
+      verdictCode: verdictCodeRaw ? String(verdictCodeRaw).toUpperCase() : null,
+      verdictPolarity: model.polarity,
+      level: resolvedLevel,
       focusPlayerId: focusPlayerId ? String(focusPlayerId) : null,
       mapName: mapKey || String(dataset?.mapLabel || '') || null,
       callout: model.callout || null,
@@ -4479,7 +4637,7 @@
       mapKey,
       mapName: mapLabel,
       areaCallout: model.callout || mapLabel,
-      deckLevel: 'all',
+      deckLevel: resolvedLevel || 'all',
       focusScope: 'player',
       activeLayers: ['kills', 'deaths', 'bomb_plants', 'utility'],
       eventFocus: model.kind,
@@ -4490,9 +4648,13 @@
 
     const rTxt = model.roundNumber != null ? `R${model.roundNumber}` : 'Round';
     const calloutPart = model.callout ? ` @ ${model.callout}` : '';
-    const prompt = isFa
-      ? `لحظهٔ حساس ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را عمیق تحلیل کن: «${model.summary}» | علت فاز ۳: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، خطای اصلی چه بود و جای‌گیری یا یوتیلیتی اصلاحی دقیق چیست؟`
-      : `Analyze critical moment ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Phase 3 cause: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this swung the round and give the exact positioning or utility adjustment.`;
+    const prompt = model.kind === 'good_play'
+      ? (isFa
+          ? `حرکت درستِ ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را تحلیل کن: «${model.summary}» | چرا مؤثر بود: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، دقیقاً چه عاملی این صحنه را برنده کرد و چطور در راندهای بعدی تکرار شود؟`
+          : `Analyze positive critical play ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Why it worked: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this execution succeeded and how to replicate it.`)
+      : (isFa
+          ? `لحظهٔ حساس ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را عمیق تحلیل کن: «${model.summary}» | علت فاز ۳: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، خطای اصلی چه بود و جای‌گیری یا یوتیلیتی اصلاحی دقیق چیست؟`
+          : `Analyze critical moment ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Phase 3 cause: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this swung the round and give the exact positioning or utility adjustment.`);
     const displayText = isFa
       ? `تحلیل عمیق ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`
       : `Deep Analysis ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`;
@@ -5489,7 +5651,7 @@
         ? ` (${tReplay('radarReplay.criticalJumpHint', isFa ? 'برای پرش به {time} کلیک کنید' : 'Click to jump to {time}', { time: clockStr })})`
         : '';
       const titleText = `${clockStr} · ${kindText}${calloutPart}${summaryPart}${jumpHint}`;
-      return `<button type="button" class="cs2-radar-replay-cm-pin ${cssCls}${sevCls}${activeCls}" style="inset-inline-start:${pct}%" data-fs-cm-id="${escHtml(cm.id)}" data-fs-cm-kind="${escHtml(cm.kind)}" data-fs-cm-tick="${cm.tick != null ? escHtml(String(cm.tick)) : ''}" data-fs-cm-ratio="${Number(cm.ratio || 0).toFixed(4)}" title="${escHtml(titleText)}" aria-label="${escHtml(titleText)}"${hasReplayFrames ? '' : ' disabled'}></button>`;
+      return `<button type="button" class="cs2-radar-replay-cm-pin ${cssCls}${sevCls}${activeCls}" style="inset-inline-start:${pct}%" data-fs-cm-id="${escHtml(cm.id)}" data-fs-cm-kind="${escHtml(cm.kind)}" data-fs-cm-level="${cm.level ? escHtml(cm.level) : ''}" data-fs-cm-tick="${cm.tick != null ? escHtml(String(cm.tick)) : ''}" data-fs-cm-ratio="${Number(cm.ratio || 0).toFixed(4)}" title="${escHtml(titleText)}" aria-label="${escHtml(titleText)}"${hasReplayFrames ? '' : ' disabled'}></button>`;
     }).join('');
 
     const cmLegendStripHtml = (() => {
@@ -5514,6 +5676,11 @@
             active: criticalMoments.some((m) => m.kind === 'tactical_denial'),
             cls: 'is-cm-tactical-denial',
             label: isFa ? 'مهار تاکتیکی' : 'Tactical Denial',
+          },
+          {
+            active: criticalMoments.some((m) => m.kind === 'good_play'),
+            cls: 'is-cm-good-play',
+            label: isFa ? 'حرکت درست' : 'Good Play',
           },
         ].filter((b) => b.active);
         const legendTitle = tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments');
@@ -5681,6 +5848,10 @@
     let currentReplayFrame = null;
     let dismissedPauseMomentId = null;
     let lastPauseCardKey = '';
+    let lastAutoDeckMomentId = '';
+    if (dataset.isMultiLevel && (callbacks.initialLevel === 'upper' || callbacks.initialLevel === 'lower')) {
+      viewState.levelFilter = callbacks.initialLevel;
+    }
     let isScrubbing = false;
     let scale = 1;
     let tx = 0;
@@ -5780,9 +5951,42 @@
       return cachedGhostData;
     };
 
+    const applyDeckFilterUi = (nextLevel) => {
+      if (!dataset.isMultiLevel || (nextLevel !== 'upper' && nextLevel !== 'lower' && nextLevel !== 'all')) return false;
+      if (viewState.levelFilter === nextLevel) return false;
+      viewState.levelFilter = nextLevel;
+      const levelBtns = modal.querySelectorAll ? modal.querySelectorAll('[data-fs-level]') : [];
+      if (levelBtns && typeof levelBtns.forEach === 'function') {
+        levelBtns.forEach((btn) => {
+          const btnLvl = btn.getAttribute ? btn.getAttribute('data-fs-level') : '';
+          if (btn.classList && typeof btn.classList.toggle === 'function') {
+            btn.classList.toggle('active', btnLvl === nextLevel);
+          }
+        });
+      }
+      return true;
+    };
+
+    const syncAutoDeckForMoment = (moment, frame = null, force = false) => {
+      if (!dataset.isMultiLevel || fsMode !== 'replay' || !moment) return false;
+      const mId = String(moment.id || '');
+      if (!force && mId && mId === lastAutoDeckMomentId) return false;
+      const resolvedDeck = resolveReplayDeckForMoment(moment, frame, dataset);
+      if (resolvedDeck === 'upper' || resolvedDeck === 'lower') {
+        if (mId) lastAutoDeckMomentId = mId;
+        return applyDeckFilterUi(resolvedDeck);
+      }
+      return false;
+    };
+
     const syncReplayFrameDom = (frame) => {
       currentReplayFrame = frame;
       if (fsMode !== 'replay') return;
+      if (frame?.playing) {
+        lastAutoDeckMomentId = '';
+      } else if (frame?.activeCriticalMoment) {
+        syncAutoDeckForMoment(frame.activeCriticalMoment, frame, false);
+      }
       const vp = modal.querySelector('#cs2-fs-viewport');
       const gData = getGhostDataForRound(frame?.roundNumber);
       if (vp) {
@@ -5928,6 +6132,9 @@
           overviewDoc,
           focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
           autoPauseCritical: autoPauseCriticalEnabled,
+          onCriticalPause: (moment, pausedFrame) => {
+            syncAutoDeckForMoment(moment, pausedFrame, true);
+          },
           onFrame: (frame) => syncReplayFrameDom(frame),
         });
         ownsReplayEngine = true;
@@ -5948,6 +6155,9 @@
           replayEngine.setAutoPauseCritical(autoPauseCriticalEnabled);
         }
         currentReplayFrame = replayEngine.sampleFrame();
+        if (currentReplayFrame?.activeCriticalMoment) {
+          syncAutoDeckForMoment(currentReplayFrame.activeCriticalMoment, currentReplayFrame, false);
+        }
       }
       return replayEngine;
     };
@@ -6035,6 +6245,7 @@
           if (!eng) return;
           dismissedPauseMomentId = null;
           lastPauseCardKey = '';
+          lastAutoDeckMomentId = '';
           eng.loadRound(Number(roundSel.value));
           currentReplayFrame = eng.sampleFrame();
           renderFsChrome();
@@ -6320,6 +6531,7 @@
         const eng = ensureReplayEngine();
         if (eng && typeof eng.jumpToPrevCriticalMoment === 'function') {
           dismissedPauseMomentId = null;
+          lastAutoDeckMomentId = '';
           eng.jumpToPrevCriticalMoment();
           syncReplayFrameDom(eng.sampleFrame());
         }
@@ -6330,6 +6542,7 @@
         const eng = ensureReplayEngine();
         if (eng && typeof eng.jumpToNextCriticalMoment === 'function') {
           dismissedPauseMomentId = null;
+          lastAutoDeckMomentId = '';
           eng.jumpToNextCriticalMoment();
           syncReplayFrameDom(eng.sampleFrame());
         }
@@ -6647,12 +6860,17 @@
         const eng = ensureReplayEngine();
         if (eng) {
           dismissedPauseMomentId = null;
+          lastAutoDeckMomentId = '';
           const cmId = fsCmPin.getAttribute('data-fs-cm-id');
           if (cmId && typeof eng.jumpToCriticalMomentById === 'function' && eng.jumpToCriticalMomentById(cmId)) {
             syncReplayFrameDom(eng.sampleFrame());
           } else {
             const tickVal = Number(fsCmPin.getAttribute('data-fs-cm-tick'));
             const ratioVal = Number(fsCmPin.getAttribute('data-fs-cm-ratio'));
+            const pinLevel = normalizeDeckLevelValue(fsCmPin.getAttribute('data-fs-cm-level'));
+            if (pinLevel && dataset.isMultiLevel && fsMode === 'replay') {
+              applyDeckFilterUi(pinLevel);
+            }
             eng.pause();
             if (Number.isFinite(tickVal) && tickVal > 0) {
               eng.seekTick(tickVal);
@@ -6738,10 +6956,12 @@
             eng.stepSeconds(5);
           } else if (rAct === 'prev-critical' && typeof eng.jumpToPrevCriticalMoment === 'function') {
             dismissedPauseMomentId = null;
+            lastAutoDeckMomentId = '';
             eng.jumpToPrevCriticalMoment();
             syncReplayFrameDom(eng.sampleFrame());
           } else if (rAct === 'next-critical' && typeof eng.jumpToNextCriticalMoment === 'function') {
             dismissedPauseMomentId = null;
+            lastAutoDeckMomentId = '';
             eng.jumpToNextCriticalMoment();
             syncReplayFrameDom(eng.sampleFrame());
           } else if (rAct === 'toggle-ghost') {
@@ -6807,6 +7027,9 @@
         const lvl = fsLevel.getAttribute('data-fs-level');
         if (['all', 'upper', 'lower'].includes(lvl)) {
           viewState.levelFilter = lvl;
+          if (currentReplayFrame?.activeCriticalMoment?.id) {
+            lastAutoDeckMomentId = String(currentReplayFrame.activeCriticalMoment.id);
+          }
           eventStackPopover = null;
           selectedEvent = null;
           renderFsChrome();
@@ -9289,6 +9512,7 @@
     REPLAY_AUTO_PAUSE_STORAGE_KEY,
     resolveCriticalMomentsList,
     formatCriticalMomentSummary,
+    resolveReplayDeckForMoment,
     extractReplayCriticalMomentsForRound,
     loadReplayAutoPausePreference,
     saveReplayAutoPausePreference,

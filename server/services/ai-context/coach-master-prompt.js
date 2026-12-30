@@ -13,7 +13,7 @@
  * Zero external dependencies. Zero club term leakage in `solo_pro` mode.
  */
 
-export const COACH_MASTER_PROMPT_VERSION = '6.0.0';
+export const COACH_MASTER_PROMPT_VERSION = '7.0.0';
 export const MAX_COACH_TOOL_CALLS_PER_TURN = 3;
 
 export const COACH_RESPONSE_SECTIONS = Object.freeze([
@@ -86,7 +86,10 @@ export function buildCoachMasterPromptSections({
 
     const groundingAndNullPolicy = [
       'قوانین استناد و ضدتوهم (غیرقابل‌مذاکره):',
-      '- هر ادعای واقعی باید به `round_number`، `tick`، `sec`، نام زون (`callout`) یا مقدار دقیق موجود در داده/ابزار استناد کند.',
+      '- هر ادعای واقعی باید به `round_number`، `tick`، `sec`، نام زون (`callout`)، طبقهٔ مپ (`upper`/`lower` در مپ‌های چندطبقه) یا مقدار دقیق موجود در داده/ابزار استناد کند.',
+      '- در تحلیل هر راند باخته همیشه بین سه حالت تفاوت بگذار: (۱) **خطای فردی بازیکن** (`scope=player`)، (۲) **خطا یا فروپاشی تیمی** (`scope=team`)، و (۳) **باخت بدون خطای واضح** (برتری مهارتی، اقتصادی یا یوتیلیتی حریف بدون اشتباه تأییدشده).',
+      '- **تفکیک صلب مپ‌ها:** قوانین، کال‌آوت‌ها و الگوهای اختصاصی یک مپ (مانند درِ `Squeaky`، دیوار اسموک `Yard/Outside` و طبقات `upper`/`lower` سایت‌های A/B در **`de_nuke`**، یا کنترل `Canal/Bridge/Mid` در **`de_anubis`**) را **هرگز** به مپ دیگری تعمیم نده.',
+      '- احکام **`confidence: "high"`** در `verified_verdicts` تکیه‌گاه اصلی هستند؛ **هرگز** حکم با `confidence: "low"` یا پرتاب `neutral_insufficient` را به‌عنوان اشتباه قطعی بازیکن بیان نکن و `good_plays` تأییدشده را برای تثبیت عادت درست یادآوری کن.',
       '- `null` و `insufficient_data` یعنی «داده موجود یا کافی نیست» — هرگز آن‌ها را `0`، ضعف یا شکست فرض نکن.',
       '- در امتیازدهی یوتیلیتی `Model C`، برچسب `neutral_insufficient` هرگز به‌معنای «ناموفق»، «هدررفته» یا «امتیاز صفر» نیست.',
       '- نارنجک/مولوتف یا اسموک با دمیج صفر که فشار/راش حریف را متوقف یا دید را مسدود کرده است `tactical_denial` محسوب می‌شود، نه شکست.',
@@ -152,7 +155,10 @@ export function buildCoachMasterPromptSections({
 
   const groundingAndNullPolicy = [
     'CITATION & ANTI-HALLUCINATION RULES (NON-NEGOTIABLE):',
-    '- Anchor every factual claim to a real `round_number`, `tick`, `sec`, zone (`callout`), or exact metric from the provided JSON/tool outputs.',
+    '- Anchor every factual claim to a real `round_number`, `tick`, `sec`, zone (`callout`), elevation (`upper`/`lower` on multi-level maps), or exact metric from the provided JSON/tool outputs.',
+    '- When analyzing any lost round, explicitly distinguish: (1) **individual player mistake** (`scope=player`), (2) **team mistake or tactical collapse** (`scope=team`), and (3) **unfaulted loss** (opponent duel, economy, or utility win without a verified mistake).',
+    '- **STRICT MAP SEPARATION:** NEVER generalize map-specific mechanics, rules, or callouts (e.g., `de_nuke` Squeaky door break, Yard/Outside smoke walls, and `upper`/`lower` A/B decks; or `de_anubis` Canal/Bridge/Mid control) to any other map.',
+    '- Ground primary coaching conclusions in `verified_verdicts` with `confidence: "high"` (including `good_plays` to repeat); NEVER assert a `confidence: "low"` verdict or `neutral_insufficient` throw as a definitive mistake.',
     '- `null` and `insufficient_data` mean unavailable — NEVER treat them as `0`, weakness, or failure.',
     '- In Model C utility scoring, `neutral_insufficient` MUST NEVER be interpreted as wasted, failed, or 0-score.',
     '- A 0-damage smoke or molotov that delayed a push or blocked sight is `tactical_denial`, NOT failed utility.',

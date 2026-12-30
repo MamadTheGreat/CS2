@@ -16,6 +16,7 @@ import {
   restoreSession,
 } from '../core/auth.js';
 import {
+  INSIGHTS_ANALYZER_VERSION,
   connectPersonalDrive,
   getDriveAccessToken,
   saveDriveGoals,
@@ -950,10 +951,29 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
       ]).then((results) => {
         const recapRes = results[0]?.status === 'fulfilled' ? results[0].value : null;
         const mistakesRes = results[1]?.status === 'fulfilled' ? results[1].value : null;
-        const patch = {};
-        if (recapRes?.recap) patch.recapByLocale = { [activeLoc]: recapRes.recap };
+        const patch = { analyzerVersion: INSIGHTS_ANALYZER_VERSION };
+        if (recapRes?.recap) {
+          const recapVer = String(
+            recapRes.recap.verdict_engine_version ||
+            recapRes.recap.verdictEngineVersion ||
+            recapRes.verdict_engine_version ||
+            recapRes.analyzerVersion ||
+            INSIGHTS_ANALYZER_VERSION
+          );
+          patch.recapByLocale = {
+            [activeLoc]: {
+              ...recapRes.recap,
+              verdict_engine_version: recapVer,
+              verdictEngineVersion: recapVer,
+            },
+          };
+        }
         if (mistakesRes?.status === 'available') {
-          patch.mistakesByLocale = { [cacheKey]: mistakesRes, [activeLoc]: mistakesRes };
+          const stampedMistakes = {
+            ...mistakesRes,
+            verdict_engine_version: mistakesRes.verdict_engine_version || INSIGHTS_ANALYZER_VERSION,
+          };
+          patch.mistakesByLocale = { [cacheKey]: stampedMistakes, [activeLoc]: stampedMistakes };
         }
         if (patch.recapByLocale || patch.mistakesByLocale) {
           void saveMatchInsightsCacheToDrive(activeVm.savedMatchId, patch).catch(() => {});

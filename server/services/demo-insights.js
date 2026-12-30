@@ -33,6 +33,7 @@ export {
   isValidOpeningKillEvent,
   calcTradeSummaryNullSafe,
   classifyClutchOutcome,
+  normalizeVerdictsSummaryV7,
 } from './demo-insights/normalizers.js';
 
 export {
@@ -62,13 +63,27 @@ export {
 } from './demo-insights/recaps.js';
 
 export {
+  VERDICT_ENGINE_VERSION,
+  VERDICT_POLARITIES,
+  VERDICT_SCOPES,
+  VERDICT_CONFIDENCES,
   MISTAKE_CODES,
+  V7_INDIVIDUAL_VERDICT_CODES,
+  V7_UTILITY_VERDICT_CODES,
+  V7_TEAM_VERDICT_CODES,
+  V7_GOOD_PLAY_CODES,
+  V7_VERDICT_THRESHOLDS,
   MISTAKE_DEFINITIONS,
   MISTAKE_THRESHOLDS,
   normalizeBuyTier,
   buildMistakeRoundContext,
+  detectDemoCapabilities,
   createMistakeRecord,
+  createVerdictRecord,
   summarizeMistakes,
+  evaluateMatchVerdicts,
+  evaluatePlayerVerdicts,
+  buildVerdictsCollection,
   detectMatchMistakes,
   detectPlayerMistakes,
   aggregateMistakeSummaries,
