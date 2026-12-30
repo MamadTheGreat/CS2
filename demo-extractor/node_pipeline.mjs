@@ -11533,6 +11533,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           ut.utility_score = mcRes.utility_score;
           ut.utility_confidence = mcRes.utility_confidence;
           ut.reason_tags = mcRes.reason_tags;
+          ut.good_play_reason = mcRes.good_play_reason ?? null;
           ut.evidence = mcRes.evidence;
           // Synchronize legacy failed/effective strictly with Model C verdict (v7.0 Action 1.2.3)
           if (mcRes.utility_impact_tier === 'wasted_failed') {

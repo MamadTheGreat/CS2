@@ -731,6 +731,159 @@ export function runUtilityModelCTests({ quiet = false } = {}) {
     pass('HE v2 nuke_door_break, coordinated_he_exec & 0-dmg blast-radius gate verified');
   }
 
+  // 22. Action 2.1.3: good_play_reason on high-scoring utility throws (>= 75) & null-safety
+  {
+    // Flashbang good play reasons
+    const flashAssist = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 2.0, flash_assists: 1 },
+    });
+    assert.ok(flashAssist.utility_score >= 75);
+    assert.equal(flashAssist.good_play_reason, 'flash_assist_entry');
+    assert.ok(flashAssist.reason_tags.includes('flash_assist_entry'));
+
+    const flashKill = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 1.8, kills_after_flash: 1 },
+    });
+    assert.ok(flashKill.utility_score >= 75);
+    assert.equal(flashKill.good_play_reason, 'flash_kill_followup');
+
+    const multiBlind = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 2.2, enemies_blinded: 2 },
+    });
+    assert.ok(multiBlind.utility_score >= 75);
+    assert.equal(multiBlind.good_play_reason, 'multi_enemy_full_blind');
+
+    const deepFlash = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 2.4, enemies_blinded: 1 },
+    });
+    assert.ok(deepFlash.utility_score >= 75);
+    assert.equal(deepFlash.good_play_reason, 'deep_entry_flash');
+
+    // HE good play reasons
+    const heBreakKill = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 45, kills: 1, smoke_break: true },
+    });
+    assert.ok(heBreakKill.utility_score >= 75);
+    assert.equal(heBreakKill.good_play_reason, 'smoke_break_kill');
+
+    const heBreakFollowup = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 30, smoke_break: true, smoke_break_followup: true },
+    });
+    assert.ok(heBreakFollowup.utility_score >= 75);
+    assert.equal(heBreakFollowup.good_play_reason, 'smoke_break_followup');
+
+    const heCoord = evaluateUtilityThrow({
+      mapName: 'de_anubis',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 35, coordinated_he_exec: true },
+    });
+    assert.ok(heCoord.utility_score >= 75);
+    assert.equal(heCoord.good_play_reason, 'coordinated_exec_damage');
+
+    const heElim = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 65, kills: 1 },
+    });
+    assert.ok(heElim.utility_score >= 75);
+    assert.equal(heElim.good_play_reason, 'he_elimination');
+
+    const heHeavy = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'hegrenade', damage_dealt: 48 },
+    });
+    assert.ok(heHeavy.utility_score >= 75);
+    assert.equal(heHeavy.good_play_reason, 'he_heavy_damage');
+
+    // Smoke good play reasons
+    const smokeRetake = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center, post_plant: true },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 2, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.ok(smokeRetake.utility_score >= 75);
+    assert.equal(smokeRetake.good_play_reason, 'post_plant_retake_smoke');
+
+    const nukeYardChoke = nuke.choke_points.find((c) => c.id === 'nuke_upper_yard') || nukeUpperChoke;
+    const smokeYard = evaluateUtilityThrow({
+      mapName: 'de_nuke',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: { ...nukeYardChoke.center, z: -400 }, nuke_yard_chain: true },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 2, blocked_sightline_ids: ['nuke_sl_outside_yard'], confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.ok(smokeYard.utility_score >= 75);
+    assert.equal(smokeYard.good_play_reason, 'yard_wall_chain_smoke');
+
+    const smokeMultiSight = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: infernoSightlineMid },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 3, blocked_sightline_ids: [infernoSightline.id], push_delayed_sec: 4.5, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.ok(smokeMultiSight.utility_score >= 75);
+    assert.equal(smokeMultiSight.good_play_reason, 'multi_enemy_sightline_block');
+
+    const smokeDeepChoke = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'smokegrenade', end_position: bananaChoke.center },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 2, enemy_retreated: true, push_delayed_sec: 6.0, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.ok(smokeDeepChoke.utility_score >= 75);
+    assert.equal(smokeDeepChoke.good_play_reason, 'deep_choke_denial');
+
+    // Molotov good play reasons
+    const moloElim = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'molotov', damage_dealt: 55, kills: 1 },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1 },
+    });
+    assert.ok(moloElim.utility_score >= 75);
+    assert.equal(moloElim.good_play_reason, 'molotov_elimination');
+
+    const moloHeavy = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'molotov', damage_dealt: 45 },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 1 },
+    });
+    assert.ok(moloHeavy.utility_score >= 75);
+    assert.equal(moloHeavy.good_play_reason, 'molotov_heavy_burn');
+
+    const moloAntiRush = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'molotov', damage_dealt: 0, end_position: bananaChoke.center },
+      behaviorWindow: { has_positional_evidence: true, enemy_nearby_count: 2, enemy_halted: true, push_delayed_sec: 6.8, confidence: 'high' },
+      options: { space: 'radar' },
+    });
+    assert.ok(moloAntiRush.utility_score >= 75);
+    assert.equal(moloAntiRush.good_play_reason, 'anti_rush_choke_halt');
+
+    // Decoy high impact
+    const decoyHeavy = evaluateUtilityThrow({
+      mapName: 'de_inferno',
+      utilityThrow: { utility_type: 'decoy', damage_dealt: 8 },
+    });
+    assert.ok(decoyHeavy.utility_score >= 75);
+    assert.equal(decoyHeavy.good_play_reason, 'decoy_impact_damage');
+
+    // Negative / low-scoring checks: good_play_reason MUST be null
+    const chipHe = evaluateUtilityThrow({ mapName: 'de_inferno', utilityThrow: { utility_type: 'hegrenade', damage_dealt: 12 } });
+    assert.equal(chipHe.good_play_reason, null);
+
+    const midairMolo = evaluateUtilityThrow({ mapName: 'de_inferno', utilityThrow: { utility_type: 'molotov', popped_midair: true } });
+    assert.equal(midairMolo.good_play_reason, null);
+
+    const grazeFlash = evaluateUtilityThrow({ mapName: 'de_inferno', utilityThrow: { utility_type: 'flashbang', enemy_blind_duration_sec: 0.3 } });
+    assert.equal(grazeFlash.good_play_reason, null);
+
+    pass('Action 2.1.3: good_play_reason assigned on throws >= 75 across all grenade types & null on < 75/wasted');
+  }
+
   return { passed: checks.length, failed: 0, checks };
 }
 

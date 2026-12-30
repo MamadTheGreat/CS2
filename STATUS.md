@@ -1,9 +1,9 @@
 # نقشهٔ راه و ردیاب انسجام توسعهٔ نسل هفتم **`MatchMind CS2`** (`v7.0`)
 
 > **تاریخ تدوین:** ۳۰ دسامبر ۲۰۲۶  
-> **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v6.0` ([`docs/archive/STATUS_V6.md`](./docs/archive/STATUS_V6.md) — `۷۲ / ۷۲ ✅`) + تب بازرسی رویدادها (`matches-audit.js`) — سرویس‌ورکر فعلی **`cs2-lobby-pwa-v193`**  
-> **فاز فعلی پروژه:** 🟡 **فاز ۲ در حال اجرا (`گام ۲.۱`) — `۱ / ۵` فاز · `۳ / ۱۳` گام · پیشرفت کل: `۱۸ / ۴۲` (`۴۳٪`)**  
-> **اقدام عملی بعدی:** **`2.1.3`** — ثبت `good_play_reason` روی پرتاب‌های مؤثر برای اتصال به احکام مثبت و `critical_moments` ([`V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md`](./docs/V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md))
+> **پایهٔ معماری:** نسخهٔ تکمیل‌شدهٔ `v6.0` ([`docs/archive/STATUS_V6.md`](./docs/archive/STATUS_V6.md) — `۷۲ / ۷۲ ✅`) + تب بازرسی رویدادها (`matches-audit.js`) — سرویس‌ورکر فعلی **`cs2-lobby-pwa-v194`**  
+> **فاز فعلی پروژه:** 🟡 **فاز ۲ در حال اجرا (`گام ۲.۲`) — `۱ / ۵` فاز · `۴ / ۱۳` گام · پیشرفت کل: `۱۹ / ۴۲` (`۴۵٪`)**  
+> **اقدام عملی بعدی:** **`2.2.1`** — افزودن نوع `good_play` و فیلدهای `polarity`/`scope`/`confidence` در `critical_moments.mjs` ([`V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md`](./docs/V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md))
 >
 > ⚠️ **نقش این سند و اسناد مکمل `V7_PHASE*_SPEC.md`:**  
 > - تمام **جزئیات فنی، فرمول‌ها، اسکیماها، آستانه‌ها، فایل‌های هدف و معیارهای پذیرش (`DoD`)** در ۵ فایل مکمل [`/docs/V7_PHASE*_SPEC.md`](./docs/) نگهداری می‌شوند و مبنای دقیق پیاده‌سازی هستند.  
@@ -54,11 +54,11 @@
 | فاز | عنوان فاز | گام‌ها | اقدامات | انجام‌شده | وضعیت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
 | **۱** | بنیاد مکانی، اسنپ‌شات لحظه‌ای و علت ریشهٔ راند | ۳ | ۱۶ | ۱۶ / ۱۶ | ✅ تکمیل‌شده |
-| **۲** | کالیبراسیون `Model C v2` و سهمیه‌بندی `critical_moments` | ۲ | ۶ | ۲ / ۶ | 🟡 در حال اجرا |
+| **۲** | کالیبراسیون `Model C v2` و سهمیه‌بندی `critical_moments` | ۲ | ۶ | ۳ / ۶ | 🟡 در حال اجرا |
 | **۳** | موتور یکپارچهٔ احکام بازی (`Play Verdict Engine`) | ۳ | ۷ | ۰ / ۷ | ⏳ در انتظار شروع |
 | **۴** | هم‌ترازی مربی هوشمند، رادار ۲بعدی و نسخه‌دار کردن کش | ۲ | ۵ | ۰ / ۵ | ⏳ در انتظار شروع |
 | **۵** | رابط کاربری، تب بازرسی، دوزبانه‌سازی و ممیزی رگرسیون | ۳ | ۸ | ۰ / ۸ | ⏳ در انتظار شروع |
-| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v7.0`** | **۱۳** | **۴۲** | **۱۸ / ۴۲** | **۴۳٪** |
+| **جمع** | **کل نقشهٔ راه `MatchMind CS2 v7.0`** | **۱۳** | **۴۲** | **۱۹ / ۴۲** | **۴۵٪** |
 
 ---
 
@@ -91,13 +91,13 @@
 
 ---
 
-### فاز ۲ — کالیبراسیون `Model C v2` و سهمیه‌بندی `critical_moments` · `۲ / ۶` 🟡
+## فاز ۲ — کالیبراسیون `Model C v2` و سهمیه‌بندی `critical_moments` · `۳ / ۶` 🟡
 *مرجع جزئیات اجرایی:* [`V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md`](./docs/V7_PHASE2_UTILITY_AND_MOMENTS_SPEC.md)
 
-#### گام ۲.۱ — راستی‌آزمایی هندسی/رفتاری و `Model C v2` (`۲ / ۳`)
+#### گام ۲.۱ — راستی‌آزمایی هندسی/رفتاری و `Model C v2` (`۳ / ۳` ✅)
 - [x] **`2.1.1`** اعمال گیت دیوار واسط، هم‌راستایی مسیر و حذف کمپ‌کردن/پاک‌سازی در `tactical_behavior.mjs` (`§۲.۱.۱`).
 - [x] **`2.1.2`** کالیبراسیون `utility_effectiveness.mjs` (`model_c_2.0.0`): کنترل سقف امتیاز `tactical_denial` و تفکیک ناحیهٔ خالی/اسموک تکراری (`§۲.۱.۲`).
-- [ ] **`2.1.3`** ثبت `good_play_reason` روی پرتاب‌های مؤثر برای اتصال به احکام مثبت و `critical_moments` (`§۲.۱.۳`).
+- [x] **`2.1.3`** ثبت `good_play_reason` روی پرتاب‌های مؤثر برای اتصال به احکام مثبت و `critical_moments` (`§۲.۱.۳`).
 
 #### گام ۲.۲ — سهمیه‌بندی و تنوع‌بخشی `critical_moments` (`۰ / ۳`)
 - [ ] **`2.2.1`** افزودن نوع `good_play` و فیلدهای `polarity`/`scope`/`confidence` در `critical_moments.mjs` (`§۳.۲.۱`).
@@ -244,3 +244,9 @@
   - منطق `evaluateSmoke` و `evaluateRoundUtilityEffectiveness` کالیبره شد: تشخیص زنجیرهٔ ۲+ اسموک یارد Nuke (`nuke_yard_chain` / `yard_wall_chain` با حضور دشمن واقعی)، حذف `tactical_denial`های کاذب روی `pushed_through_smoke` بی‌مکث (`smoke_pushed_uncontested` ← `wasted_failed`)، کنترل `post_wipe_noise` و `post_plant_cover` (`>= 1` مدافع زنده)، تنزل `preventive_cover` بدون دشمن به `low` (`<= 58`) و تبدیل اسموک گلوگاه بدون خط دید/دشمن به `neutral_insufficient`.
   - منطق `evaluateMolotov` (کالیبراسیون `60..76` روی مهار بدون دمیج، رد مولوتف پس‌ازوایب و طبقه‌بندی مولوتف در زون خالی با `nearest_enemy_at_detonate_m > 1200u` به `wasted_failed` با `empty_zone`)، `evaluateFlashbang` (آستانهٔ `full_blind >= 1.5s`، تنزل `brief_blind < 0.8s` به `neutral_insufficient`/`team_flash` و جریمهٔ سنگین `team_blind_heavy`) و `evaluateHeGrenade` (`nuke_door_break`، `coordinated_he_exec` و رد `area_pressure` بدون مجاورت `<= 8.5m` یا دمیج) کالیبره شدند.
   - ۱۰ کلید متناظر `reason_*` در `fa.utilityModelC` و `en.utilityModelC` داخل `/public/i18n/i18n.js` افزوده و سرویس‌ورکر `/public/sw.js` به **`cs2-lobby-pwa-v193`** ارتقا یافت؛ ۵ تست جدید (`17..21`) در `/demo-extractor/tests/utility_model_c_test.mjs` (`21 passed, 0 failed`) و تمام گیت‌های قراردادی، امنیت، اسکیما و قوانین Firestore عبور کردند و اقدام عملی بعدی به **`2.1.3`** منتقل شد.
+- **۳۰ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.3` و اتمام گام `2.1` (`۳ / ۳` ✅ — ثبت `good_play_reason` روی پرتاب‌های مؤثر `>= 75`):**
+  - در `/demo-extractor/utility_effectiveness.mjs` تابع `makeResult` برای محاسبهٔ خودکار `good_play_reason` (به‌شرط `finalScore >= 75`، لایهٔ `direct_impact` یا `tactical_denial` و اطمینان بالاتر از `low`) به‌روزرسانی شد و اختصاص تگ‌های مثبت در ۵ خانواده نارنجک پیاده‌سازی گردید: `molotov_elimination` / `molotov_heavy_burn` / `anti_rush_choke_halt` در مولوتف، `post_plant_retake_smoke` / `yard_wall_chain_smoke` / `multi_enemy_sightline_block` / `deep_choke_denial` / `effective_tactical_smoke` در اسموک، `flash_assist_entry` / `flash_kill_followup` / `multi_enemy_full_blind` / `deep_entry_flash` در فلش‌بنگ، `smoke_break_kill` / `smoke_break_followup` / `coordinated_exec_damage` / `he_elimination` / `he_heavy_damage` در نارنجک جنگی و `decoy_impact_damage` در دکوی؛ همچنین در دموهای خطای پوچ/دمیج ناچیز/وایب صریحاً مقدار `null` حفظ شد.
+  - در `/demo-extractor/node_pipeline.mjs` خط ۱۱۵۳۶ فیلد `ut.good_play_reason = mcRes.good_play_reason ?? null;` روی تمام راندهای `deep.json` تزریق و در `/demo-extractor/critical_moments.mjs` به `summary_params` و `evidence_refs` نامزدهای `tactical_denial` متصل گردید.
+  - در اسکیماهای `/demo-extractor/Schema for AI/cs2-ai-deep.schema.json` فیلد اختیاری `good_play_reason` روی `$defs.utilityThrow` و `$defs.criticalMomentEvidenceRefs` افزوده شد.
+  - ۱۷ کلید متقارن `reason_*` در دیکشنری‌های `fa.utilityModelC` و `en.utilityModelC` در `/public/i18n/i18n.js` اضافه و سرویس‌ورکر `/public/sw.js` به **`cs2-lobby-pwa-v194`** ارتقا یافت.
+  - تست ۲۲ در `/demo-extractor/tests/utility_model_c_test.mjs` (`22 passed, 0 failed`) و تست‌های مثبت/منفی اسکیما در `/demo-extractor/tests/v5_schema_contract_test.mjs` اضافه و تمام تست‌های قراردادی، سه‌گانه مپ مرجع، ردمیرج و ممیزی ۴۳گانهٔ Red-Team با موفقیت پاس شدند؛ گام **`2.1`** با **`۳ / ۳ ✅`** به پایان رسید و اقدام عملی بعدی به **`2.2.1`** منتقل گردید.

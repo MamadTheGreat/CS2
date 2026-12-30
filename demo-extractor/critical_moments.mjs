@@ -292,11 +292,13 @@ function buildUtilityCandidates(dr, boundaries, tickRate, roundOutcomeReason) {
           utility_type: family,
           ...(delaySec !== null ? { delay_sec: round1(delaySec) } : {}),
           ...(utilScore !== null ? { utility_score: Math.round(utilScore) } : {}),
+          ...(nonEmptyStr(ut.good_play_reason) ? { good_play_reason: nonEmptyStr(ut.good_play_reason) } : {}),
         }),
         confidence,
         score: clampScore(score),
         evidence_refs: {
           throw_id: throwId,
+          ...(nonEmptyStr(ut.good_play_reason) ? { good_play_reason: nonEmptyStr(ut.good_play_reason) } : {}),
           ...(nonEmptyStr(ut.player_id) ? { actor_id: nonEmptyStr(ut.player_id) } : {}),
           ...(Array.isArray(ut.affected_player_ids) && ut.affected_player_ids.length
             ? { affected_player_ids: ut.affected_player_ids.map((id) => nonEmptyStr(id)).filter(Boolean).slice(0, 10) }

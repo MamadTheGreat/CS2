@@ -727,6 +727,7 @@
             { "$ref": "#/$defs/utilityThrowSnapshot" }
           ]
         },
+        "good_play_reason": { "$ref": "#/$defs/nullableString" },
         "trajectory": { "$ref": "#/$defs/trajectory" }
       }
     },
@@ -996,6 +997,7 @@
       "properties": {
         "event_id": { "type": "string" },
         "throw_id": { "type": "string" },
+        "good_play_reason": { "type": "string" },
         "actor_id": { "type": "string" },
         "victim_id": { "type": "string" },
         "affected_player_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },

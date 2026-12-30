@@ -352,6 +352,7 @@ export function runV5SchemaContractTests() {
       dpNull.rounds[0].utility_throws[0].throw_snapshot = null;
       dpNull.rounds[0].utility_throws[0].failed = null;
       dpNull.rounds[0].utility_throws[0].effective = null;
+      dpNull.rounds[0].utility_throws[0].good_play_reason = null;
     }
     const killNull = dpNull.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
     if (killNull?.data) {
@@ -453,6 +454,7 @@ export function runV5SchemaContractTests() {
       summary: sampleVerdictsSummary,
     };
     if (dpPop.rounds[0].utility_throws?.[0]) {
+      dpPop.rounds[0].utility_throws[0].good_play_reason = 'deep_choke_denial';
       dpPop.rounds[0].utility_throws[0].throw_snapshot = {
         thrower_alive_teammates: 4,
         enemy_alive_count: 5,
@@ -517,6 +519,11 @@ export function runV5SchemaContractTests() {
       const th = dp.rounds.flatMap((r) => r.utility_throws || [])[0];
       assert.ok(th, 'Fixture must have utility_throws');
       th.throw_snapshot = { man_state: '5v5', rogue_flag: true };
+    }, true);
+    expectReject('invalid good_play_reason type (must be string or null)', (dp) => {
+      const th = dp.rounds.flatMap((r) => r.utility_throws || [])[0];
+      assert.ok(th, 'Fixture must have utility_throws');
+      th.good_play_reason = 12345;
     }, true);
     expectReject('invalid verdict polarity enum', (dp) => {
       dp.rounds[0].verdicts = [{ code: 'TEST', polarity: 'neutral', scope: 'player', confidence: 'high' }];

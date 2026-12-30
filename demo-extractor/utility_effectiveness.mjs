@@ -113,6 +113,7 @@ function makeResult({
   score,
   confidence,
   reasonTags,
+  goodPlayReason = null,
   legacyFailed,
   evidence,
 }) {
@@ -122,6 +123,9 @@ function makeResult({
     ? Math.min(TACTICAL_DENIAL_SCORE_CAP, rawScore)
     : rawScore;
   const finalConfidence = UTILITY_CONFIDENCE_LEVELS.includes(confidence) ? confidence : 'none';
+  const finalGoodPlay = (finalScore !== null && finalScore >= 75 && (finalTier === 'direct_impact' || finalTier === 'tactical_denial') && finalConfidence !== 'low' && finalConfidence !== 'none')
+    ? (goodPlayReason ?? null)
+    : null;
   return {
     model_version: UTILITY_MODEL_VERSION,
     utility_type: utilityType,
@@ -129,6 +133,7 @@ function makeResult({
     utility_score: finalScore,
     utility_confidence: finalConfidence,
     reason_tags: reasonTags,
+    good_play_reason: finalGoodPlay,
     legacy_failed: legacyFailed ?? null,
     evidence,
   };
@@ -182,12 +187,17 @@ function evaluateMolotov(throwObj, behavior, spatial, legacyFailed) {
     if (delayTag) pushUnique(tags, delayTag);
 
     const score = 70 + Math.min(20, (dmg ?? 0) * 0.35) + (kills >= 1 ? 10 : 0) + (halted || retreated ? 6 : 0);
+    const goodPlayReason = score >= 75
+      ? (kills >= 1 ? 'molotov_elimination' : (dmg !== null && dmg >= 40 ? 'molotov_heavy_burn' : null))
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'molotov_inc',
       tier: 'direct_impact',
       score,
       confidence: hasPos ? 'high' : 'medium',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -205,12 +215,18 @@ function evaluateMolotov(throwObj, behavior, spatial, legacyFailed) {
     const bonusNearby = Math.min(6, Math.max(0, nearby - 1) * 3);
     const bonusDelay = Math.min(12, delaySec * 1.8);
     const score = 60 + bonusDelay + bonusNearby + (dmg !== null && dmg > 0 ? 4 : 0);
+    const cappedScore = Math.min(76, clampScore(score));
+    const goodPlayReason = (cappedScore >= 75 && (halted || retreated) && (delaySec >= 4.0 || nearby >= 2))
+      ? 'anti_rush_choke_halt'
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'molotov_inc',
       tier: 'tactical_denial',
-      score: Math.min(76, score),
+      score: cappedScore,
       confidence: behavior?.confidence === 'high' ? 'high' : 'medium',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -411,12 +427,26 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
     if (delayTag) pushUnique(tags, delayTag);
 
     const score = 62 + Math.min(10, delaySec * 1.6) + (blocksSightline ? 5 : 0) + Math.min(5, nearby * 1.5);
+    const cappedScore = Math.min(TACTICAL_DENIAL_SCORE_CAP, clampScore(score));
+    const goodPlayReason = cappedScore >= 75
+      ? (throwObj?.post_plant === true
+        ? 'post_plant_retake_smoke'
+        : (isNukeYardChain
+          ? 'yard_wall_chain_smoke'
+          : (blocksSightline && nearby >= 2
+            ? 'multi_enemy_sightline_block'
+            : (delaySec >= 4.0 || halted || retreated
+              ? 'deep_choke_denial'
+              : 'effective_tactical_smoke'))))
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'smokegrenade',
       tier: 'tactical_denial',
       score,
       confidence: behavior?.confidence === 'high' ? 'high' : 'medium',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -446,12 +476,20 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
     const enemyCountBonus = Math.min(8, Math.max(1, nearby) * 3);
     const yardBonus = isNukeYardChain ? 4 : 0;
     const score = 62 + enemyCountBonus + (onChokeOrEntry ? 4 : 0) + yardBonus;
+    const cappedScore = Math.min(TACTICAL_DENIAL_SCORE_CAP, clampScore(score));
+    const goodPlayReason = cappedScore >= 75
+      ? (isNukeYardChain
+        ? 'yard_wall_chain_smoke'
+        : (nearby >= 2 ? 'multi_enemy_sightline_block' : 'deep_choke_denial'))
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'smokegrenade',
       tier: 'tactical_denial',
       score,
       confidence: (hasPos && nearby > 0 && behavior?.confidence === 'high') ? 'high' : 'medium',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -463,12 +501,16 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
     pushUnique(tags, 'post_plant_cover');
     if (blocksSightline) pushUnique(tags, 'sightline_blocked');
     if (onChokeOrEntry) pushUnique(tags, 'choke_smoke');
+    const score = (hasPos && nearby > 0) ? 76 : 60;
+    const goodPlayReason = score >= 75 ? 'post_plant_retake_smoke' : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'smokegrenade',
       tier: 'tactical_denial',
-      score: (hasPos && nearby > 0) ? 66 : 60,
+      score,
       confidence: (hasPos && nearby > 0 && behavior?.confidence === 'high') ? 'high' : 'medium',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -595,12 +637,17 @@ function evaluateFlashbang(throwObj, spatial, legacyFailed) {
     if (tSec >= 1.0) pushUnique(tags, 'team_flash_penalty');
     if (heavyTeamBlind) pushUnique(tags, 'team_blind_heavy');
     const score = 82 + Math.min(16, eSec * 4.5 + (flashAssists + killsAfterFlash) * 4) - friendlyPenalty * 0.5;
+    const goodPlayReason = score >= 75
+      ? (flashAssists >= 1 ? 'flash_assist_entry' : 'flash_kill_followup')
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'flashbang',
       tier: 'direct_impact',
       score,
       confidence: 'high',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -612,12 +659,17 @@ function evaluateFlashbang(throwObj, spatial, legacyFailed) {
     if (tSec >= 1.0) pushUnique(tags, 'team_flash_penalty');
     if (heavyTeamBlind) pushUnique(tags, 'team_blind_heavy');
     const score = 70 + Math.min(22, (eSec - 1.5) * 6 + Math.max(0, (enemiesBlinded ?? 1) - 1) * 6) - friendlyPenalty;
+    const goodPlayReason = score >= 75
+      ? (((enemiesBlinded ?? 0) >= 2 || tags.includes('multi_enemy_flash')) ? 'multi_enemy_full_blind' : 'deep_entry_flash')
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'flashbang',
       tier: 'direct_impact',
       score: Math.max(55, score),
       confidence: 'high',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -747,12 +799,24 @@ function evaluateHeGrenade(throwObj, behavior, spatial, legacyFailed) {
         evidence,
       });
     }
+    const score = 74 + Math.min(24, (dmg ?? 0) * 0.35 + (kills >= 1 ? 10 : 0));
+    const goodPlayReason = score >= 75
+      ? (kills >= 1
+        ? 'smoke_break_kill'
+        : ((dmg !== null && dmg >= 25) || throwObj?.smoke_break_followup === true
+          ? 'smoke_break_followup'
+          : (throwObj?.coordinated_he_exec === true && (dmg ?? 0) >= 20
+            ? 'coordinated_exec_damage'
+            : null)))
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'hegrenade',
       tier: 'direct_impact',
-      score: 74 + Math.min(24, (dmg ?? 0) * 0.35 + (kills >= 1 ? 10 : 0)),
+      score,
       confidence: 'high',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -762,12 +826,22 @@ function evaluateHeGrenade(throwObj, behavior, spatial, legacyFailed) {
     if (kills >= 1) pushUnique(tags, 'he_kill');
     if (dmg !== null && dmg >= 25) pushUnique(tags, 'he_high_dmg');
     if (throwObj?.coordinated_he_exec === true) pushUnique(tags, 'coordinated_he_exec');
+    const score = 70 + Math.min(28, (dmg ?? 0) * 0.32 + (kills >= 1 ? 12 : 0));
+    const goodPlayReason = score >= 75
+      ? (throwObj?.coordinated_he_exec === true && ((dmg ?? 0) >= 20 || kills >= 1)
+        ? 'coordinated_exec_damage'
+        : (kills >= 1
+          ? 'he_elimination'
+          : ((dmg ?? 0) >= 40 ? 'he_heavy_damage' : null)))
+      : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'hegrenade',
       tier: 'direct_impact',
-      score: 70 + Math.min(28, (dmg ?? 0) * 0.32 + (kills >= 1 ? 12 : 0)),
+      score,
       confidence: 'high',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
@@ -854,12 +928,16 @@ function evaluateDecoy(throwObj, spatial, legacyFailed) {
 
   if (dmg !== null && dmg >= 1) {
     pushUnique(tags, 'decoy_dmg');
+    const score = 60 + Math.min(20, dmg * 2);
+    const goodPlayReason = score >= 75 ? 'decoy_impact_damage' : null;
+    if (goodPlayReason) pushUnique(tags, goodPlayReason);
     return makeResult({
       utilityType: 'decoy',
       tier: 'direct_impact',
-      score: 60 + Math.min(20, dmg * 2),
+      score,
       confidence: 'high',
       reasonTags: tags,
+      goodPlayReason,
       legacyFailed,
       evidence,
     });
