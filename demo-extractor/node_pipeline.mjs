@@ -12,6 +12,7 @@ import {
   isMapSupportedForCallouts,
   resolveBombPlantCallout,
   resolveCalloutFromEvent,
+  resolveCalloutFromEventDetailed,
   worldToRadarPixel,
   worldToRadarPoint,
 } from './map_callouts.mjs';
@@ -4113,21 +4114,25 @@ function inferMapNameFromWorldCoords({ bombEvents = [], spawnEvents = [], deathE
   const deaths = deathEvents.map(toPos).filter(Boolean).slice(0, 150);
   if (!plants.length && spawns.length < 10 && deaths.length < 10) return null;
 
+  const exactCallout = (mapKey, pt) => {
+    const res = resolveCalloutFromEventDetailed(mapKey, pt);
+    return res.callout_precision === 'exact' ? res.area_callout : null;
+  };
   const scores = [];
   for (const mapKey of Object.keys(MAP_CALLOUT_ZONES)) {
     let sc = 0;
     for (const p of plants) {
-      const c = resolveCalloutFromEvent(mapKey, p);
+      const c = exactCallout(mapKey, p);
       if (c === 'A Site' || c === 'B Site') sc += 20;
       else if (c) sc += 3;
     }
     for (const s of spawns) {
-      const c = resolveCalloutFromEvent(mapKey, s);
+      const c = exactCallout(mapKey, s);
       if (c === 'CT Spawn' || c === 'T Spawn') sc += 5;
       else if (c) sc += 1;
     }
     for (const d of deaths) {
-      if (resolveCalloutFromEvent(mapKey, d)) sc += 2;
+      if (exactCallout(mapKey, d)) sc += 2;
     }
     scores.push([mapKey, sc]);
   }

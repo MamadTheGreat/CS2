@@ -42,12 +42,15 @@ import { runV5SchemaContractTests } from './v5_schema_contract_test.mjs';
 import { runCalibrationAudit } from './calibration_audit_test.mjs';
 import {
   CALLOUT_MAPPING_VERSION,
+  NEAREST_CALLOUT_MAX_DIST_U,
   SUPPORTED_CALLOUT_MAPS,
   MAP_CALLOUT_ZONES,
   normalizeMapName,
   isMapSupportedForCallouts,
   resolveAreaCallout,
+  resolveAreaCalloutDetailed,
   resolveCalloutFromEvent,
+  resolveCalloutFromEventDetailed,
   RADAR_CANVAS_SIZE,
   getMapRadarMeta,
   worldToRadarPixel,
@@ -2072,7 +2075,7 @@ console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels &
     expectedMaps.every((m) => SUPPORTED_CALLOUT_MAPS.includes(m) && isMapSupportedForCallouts(m)) &&
     sampleMismatches.length === 0 &&
     allZonesInRadar,
-    'All 9 CS2 maps registered, famous callouts accurate & all 111 zone centers inside official 1024x1024 radar bounds',
+    'All 9 CS2 maps registered, famous callouts accurate & all 148 zone centers inside official 1024x1024 radar bounds',
     `mismatches=${JSON.stringify(sampleMismatches)}, allZonesInRadar=${allZonesInRadar}`,
     `9 maps, ${samples.length} landmark checks exact`
   );
@@ -2121,6 +2124,60 @@ console.log('\n12) Action 1.4.2 — Map Callout Resolver (9 CS2 Maps, Z-Levels &
     'Map alias/workshop normalization, quantized event coords & strict null returns on out-of-bounds/invalid inputs',
     `workshop=${workshopMir}, dust=${dustAlias}, evPos=${evPos}, evQuant=${evQuant}, oob=${outOfBounds}, unsup=${unsupported}`,
     'normalization exact + all invalid/OOB inputs return null'
+  );
+
+  // 12D: Action 1.1.1 — Same-deck nearest_callout fallback (<= 180u), null-safety beyond 180u & Nuke deck lock
+  const detExact = resolveCalloutFromEventDetailed('de_anubis', { x: 1234, y: 1997, z: 0 });
+  const detNearestAnubis = resolveAreaCalloutDetailed('de_anubis', 1900, 1997, 0); // 80u east of A Site
+  const detTooFarAnubis = resolveAreaCalloutDetailed('de_anubis', -2364, -164, -174); // > 180u outside B Long
+  const detNukeLowerNear = resolveAreaCalloutDetailed('de_nuke', 1200, -1750, -680); // lower deck edge near Secret (960..1680, -1860..-1061)
+  const detNukeLowerNoUpperLeak = resolveAreaCalloutDetailed('de_nuke', 2400, -2400, -700); // > 180u from lower zones, even if near upper CT/Outside in XY
+  const detNukeNoZ = resolveAreaCalloutDetailed('de_nuke', 600, -1000, null);
+  const detNukeNewZones = [
+    resolveAreaCallout('de_nuke', 740, -1250, -350) === 'Mini',
+    resolveAreaCallout('de_nuke', 1100, -900, -400) === 'Hell',
+    resolveAreaCallout('de_nuke', 420, -1360, -650) === 'Decon',
+    resolveAreaCallout('de_nuke', 1050, -800, -650) === 'Dark',
+    resolveAreaCallout('de_nuke', -600, -1000, -100) === 'T Roof',
+    resolveAreaCallout('de_anubis', 1000, -1000, 0) === 'Alley',
+    resolveAreaCallout('de_anubis', -1700, 600, 0) === 'Back B',
+    resolveAreaCallout('de_anubis', -1100, 1200, 0) === 'Temple',
+    resolveAreaCallout('de_dust2', 1729, 314, 57) === 'Pit',
+    resolveAreaCallout('de_dust2', 757, 846, 2) === 'Long Doors',
+    resolveAreaCallout('de_dust2', -419, 2377, -101) === 'CT Mid',
+    resolveAreaCallout('de_dust2', -1648, 267, 1) === 'Outside Tunnels',
+    resolveAreaCallout('de_dust2', 264, -536, -1) === 'Top Mid',
+    resolveAreaCallout('de_inferno', 1668, 2812, 124) === 'Church',
+    resolveAreaCallout('de_inferno', 2445, 1130, 173) === 'Graveyard',
+    resolveAreaCallout('de_inferno', 1446, 797, 136) === 'Short A',
+    resolveAreaCallout('de_inferno', 1400, 320, 128) === 'Boiler',
+    resolveAreaCallout('de_inferno', -76, 1347, 119) === 'Bottom Banana',
+    resolveAreaCallout('de_mirage', -750, -1327, 0) === 'Stairs',
+    resolveAreaCallout('de_mirage', -1320, -550, 0) === 'Ladder Room',
+    resolveAreaCallout('de_mirage', 400, 600, 0) === 'TV Room',
+    resolveAreaCallout('de_mirage', 1000, -1400, 0) === 'Back Alley',
+    resolveAreaCallout('de_mirage', -150, -2127, 0) === 'Palace',
+    resolveAreaCallout('de_mirage', -1610, 463, 0) === 'B Apartments',
+    resolveAreaCallout('de_ancient', 1000, 600, 0) === 'Lane',
+    resolveAreaCallout('de_ancient', 800, -1200, 0) === 'B Alley',
+    resolveAreaCallout('de_ancient', -1900, 0, 0) === 'A Long',
+    resolveAreaCallout('de_ancient', -1800, -900, 0) === 'Ruins',
+    resolveAreaCallout('de_ancient', -1200, -1500, 0) === 'Water',
+    resolveAreaCallout('de_ancient', -833, 824, 0) === 'Donut',
+  ].every(Boolean);
+
+  assert(
+    NEAREST_CALLOUT_MAX_DIST_U === 180 &&
+    detExact.area_callout === 'A Site' && detExact.callout_precision === 'exact' && detExact.distance_u === 0 &&
+    detNearestAnubis.area_callout === 'A Site' && detNearestAnubis.callout_precision === 'nearest' && detNearestAnubis.distance_u === 80 &&
+    detTooFarAnubis.area_callout === null && detTooFarAnubis.callout_precision === null &&
+    detNukeLowerNear.area_callout === 'Secret' && detNukeLowerNear.callout_precision === 'exact' &&
+    detNukeLowerNoUpperLeak.area_callout === null &&
+    detNukeNoZ.area_callout === null &&
+    detNukeNewZones,
+    'Action 1.1.1: same-deck nearest_callout (<=180u), >180u null guard, Nuke vertical deck lock & expanded Anubis/Nuke zones',
+    `exact=${JSON.stringify(detExact)}, nearAnb=${JSON.stringify(detNearestAnubis)}, farAnb=${JSON.stringify(detTooFarAnubis)}, lowerLeak=${JSON.stringify(detNukeLowerNoUpperLeak)}, newZones=${detNukeNewZones}`,
+    'exact/nearest/null within 180u + upper/lower deck isolation'
   );
 }
 
@@ -2957,15 +3014,15 @@ console.log('\n17) Action 3.1.2 — Interactive 2D Tactical Radar Component (9 M
 
   assert(
     mapsMeta.length === 9 &&
-    totalZonesVerified === 111 &&
+    totalZonesVerified === 148 &&
     CS2RadarMap.normalizeMapKey('Dust II') === 'de_dust2' &&
     CS2RadarMap.normalizeMapKey('de_vertigo') === 'de_vertigo' &&
     allRectsValid &&
     allSvgsRendered &&
     renderElapsedMs < 250,
-    'All 9 competitive CS2 maps normalize, align 111 callouts inside [0,1024], and render LTR SVG fast',
+    'All 9 competitive CS2 maps normalize, align 148 callouts inside [0,1024], and render LTR SVG fast',
     `maps=${mapsMeta.length}, zones=${totalZonesVerified}, rectOk=${allRectsValid}, svgOk=${allSvgsRendered}, ms=${renderElapsedMs}`,
-    '9 maps, 111 zones, fast SVG render (<250ms)'
+    '9 maps, 148 zones, fast SVG render (<250ms)'
   );
 
   // 17B: Multi-level deck separation (de_nuke, de_train, de_vertigo)

@@ -1,6 +1,6 @@
 # مشخصات فنی فاز ۱ (`v7.0`): بنیاد مکانی، اسنپ‌شات سبک لحظه‌ای، قرارداد داده و علت ریشهٔ راند
 
-> **سند بالادستی:** [`/STATUS.md`](../STATUS.md) (`فاز ۱` · گام‌های `۱.۱` تا `۱.۳` · اقدامات `1.1.1` تا `1.3.2` — جمع `۱۰` اقدام اتمی)  
+> **سند بالادستی:** [`/STATUS.md`](../STATUS.md) (`فاز ۱` · گام‌های `۱.۱` تا `۱.۳` · اقدامات `1.1.1`, `1.1.2a`..`1.1.2g`, `1.1.3`..`1.3.2` — جمع `۱۶` اقدام اتمی)  
 > **هدف این سند:** مرجع اجرایی دقیق برای رفع شکاف‌های بنیادین لایهٔ استخراج (`demo-extractor/`) پیش از بازنویسی تحلیل‌ها؛ به‌گونه‌ای که مختصات بدون کال‌آوت (`null`)، نبود سلاح/یوتیلیتی در لحظهٔ مرگ و برچسب‌گذاری ساده‌انگارانهٔ علت راند ریشه‌کن شوند.
 
 ---
@@ -33,12 +33,16 @@
      - اگر نقطه داخل هیچ باکس دقیقی نبود (`exactZone === null`)، نزدیک‌ترین باکسِ **هم‌طبقه** (شرط اجباری تطابق `level`/`z` در مپ‌های چندطبقه) با فاصلهٔ اقلیدسی `2D <= 180 game units` انتخاب شود و فیلدهای اختیاری `area_callout` + `callout_precision: 'exact' | 'nearest'` برگردانده شوند؛ در فاصلهٔ بیشتر از `180u` همچنان `null` بماند (`null`-safe).
 - **معیار پذیرش (`DoD`):** نرخ `area_callout === null` روی دموهای مرجع **`Anubis.prime`** (از `۳۲٪–۴۷٪`) و **`Nuke.prime`** (از `۱۶٪–۲۲٪` پرتاب‌ها و مرگ‌ها) به **`<= 5%`** برسد؛ `0` نشت طبقهٔ `upper/lower` در `Nuke`.
 
-### اقدام `1.1.2` — تکمیل پوشش `۷` مپ دیگر و هم‌ترازی کامل جدول مناطق در `radar-map.js`
-- **فایل‌های هدف:** `demo-extractor/map_callouts.mjs` و `public/radar-map.js` (حفظ ساختار تک‌فایل کلاسیک `radar-map.js`).
-- **مشخصات فنی پیاده‌سازی:**
-  1. تکمیل لبه‌ها و کریدورهای انتقال در ۷ مپ دیگر: `de_dust2`، `de_inferno`، `de_mirage`، `de_ancient`، `de_overpass`، `de_train` (`z_required: true` روی بخش‌های دوطبقه)، `de_vertigo` (`z_required: true`).
-  2. هم‌ترازی صددرصدی `MAP_CALLOUT_ZONES` بین `map_callouts.mjs` و `public/radar-map.js` (شامل هم‌گام‌سازی منطق `nearest_callout` در نمایشگر کلاینت در صورت نیاز).
-- **معیار پذیرش (`DoD`):** تست هم‌ترازی ۹ مپ و نرخ `null <= 5%` روی فیکسچرهای مرجع `Dust2` و `Inferno` بدون شکست در `smoke_contract_test.mjs`.
+### اقدام‌های `1.1.2a` تا `1.1.2g` — تکمیل پوشش `۷` مپ دیگر و هم‌ترازی جدول مناطق در `radar-map.js` (تفکیک‌شده به ازای هر مپ)
+- **فایل‌های هدف مشترک:** `demo-extractor/map_callouts.mjs`، `public/radar-map.js` (حفظ ساختار تک‌فایل کلاسیک `radar-map.js`)، `public/sw.js` و `demo-extractor/tests/smoke_contract_test.mjs`.
+- **قاعدهٔ مشترک هر اقدام اتمی:** در پایان هر اقدام، فقط جدول همان یک مپ به پوشش کامل کریدورها/لبه‌ها برسد، `MAP_CALLOUT_ZONES` در `radar-map.js` با `map_callouts.mjs` هم‌تراز شود، لاین‌آپ‌های همان مپ در `/public/data/lineups/<map>.json` (`from_callout`) ۱۰۰٪ تطابق داشته باشد، `inferMapNameFromWorldCoords` تداخل میان‌مپ ندهد و شمارندهٔ کل زون‌ها + `sw.js` بدون شکست از `smoke_contract_test.mjs --strict` عبور کند:
+  1. **`1.1.2a` — `de_dust2`:** تکمیل لبه‌ها و کریدورهای انتقال (`Tunnels`، `Long/Doors`، `Short/Catwalk`، `CT Mid/B Doors`، `T Ramp`) + بنچمارک نرخ `null <= 5%` روی فیکسچر مرجع `Dust2-prime` + تطابق `dust2.json`.
+  2. **`1.1.2b` — `de_inferno`:** تکمیل لبه‌ها و زون‌های انتقالی (`Boiler/Short`، `Balcony/Pit`، `Banana/T Ramp`، `CT/Arch/Library`، `Graveyard`) + بنچمارک نرخ `null <= 5%` روی `Inferno-prime` و `inferno_regulation_reference` + تطابق `inferno.json`.
+  3. **`1.1.2c` — `de_mirage`:** تکمیل لبه‌ها و زون‌های انتقالی (`Tetris/Stairs/Sandwich`، `Connector/Jungle`، `Underpass/Short`، `Bench/Van/Market`، `Ramp/Palace`) + بنچمارک نرخ `null <= 5%` روی `mirage_ot_reference` + تطابق `mirage.json`.
+  4. **`1.1.2d` — `de_ancient`:** تکمیل کریدورهای انتقال (`Lane/Donut`، `Elbow/Alley`، `Cave/B Long`، `Main/Temple`) + تطابق کامل لاین‌آپ‌های `ancient.json` و مرکز زون‌ها داخل `1024x1024`.
+  5. **`1.1.2e` — `de_overpass`:** تکمیل لبه‌ها و بازه‌های ارتفاعی `z` (`Fountain/Party/Playground`، `Toilets/Connector`، `Heaven/Graffiti/ABC`، `Water/Short`) + تطابق `overpass.json`.
+  6. **`1.1.2f` — `de_train` (`z_threshold: -50`):** بازبینی سه‌بعدی با قفل `z_required: true` روی طبقات روی‌هم (`B Upper` vs `B Lower` و تونل‌ها/پاپ‌داگ/ایوی/الکتریک) + `0` نشت طبقه + تطابق `train.json`.
+  7. **`1.1.2g` — `de_vertigo` (`z_threshold: 11700`):** بازبینی سه‌بعدی با قفل `z_required: true` روی هر دو طبقه (`A Ramp/Crane/Headshot`، `Mid/Elevator`، `Lower Mid/Stairs/B Main`) + `0` نشت طبقه + تطابق `vertigo.json` و قفل نهایی `smoke_contract_test.mjs` برای کل ۹ مپ.
 
 ### اقدام `1.1.3` — گارد بتن بین طبقات در `tactical_geometry.mjs` و دیوارهای انسداد `Anubis` و `Nuke`
 - **فایل‌های هدف:** `demo-extractor/tactical_geometry.mjs`، `demo-extractor/data/map_tactics/de_anubis.json` و `demo-extractor/data/map_tactics/de_nuke.json`.
