@@ -87,11 +87,11 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
     { steamid: '302', name: 'T2', team_name: 'Bravo', side: 'T' },
   ];
 
-  // Round 1: comprehensive kill scenarios on de_mirage
+  // Round 1: comprehensive kill scenarios on walkable Mirage Mid (-430, -547, -160)
   //  - Kill A (tick 2000): CT1 dies holding smokegrenade, blind active (1.4s left), 2 leftover util (flash + HE = $500) after 1 thrown near death,
   //    CT2/CT3/CT4/CT5 alive nearby -> traded by CT2 at tick 2120 -> trade_window_status: 'traded'
-  //  - Kill B (tick 2120): T1 killed by CT2 (trade kill), T2 is close (~8m) so T1's death is 'missed_close_teammate', victim holds c4
-  //  - Kill C (tick 2400): CT3 dies isolated-but-smoke-blocked? Wait: place smoke on CT4->T2 line outside 15m trade radius -> 'blocked_by_smoke'
+  //  - Kill B (tick 2120): T1 killed by CT2 (trade kill), T2 is close (~4.6m on open Mid) so T1's death is 'missed_close_teammate', victim holds c4
+  //  - Kill C (tick 2400): CT3 dies with active smoke on CT4->T2 & CT4->CT3 line (>15m trade radius) -> 'blocked_by_smoke'
   //  - Kill D (tick 3500): CT4 killed after round end_tick (3200) -> 'round_end_or_save'
   const rounds = [
     {
@@ -118,8 +118,8 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
       victim_side: 'CT',
       weapon: 'ak47',
       headshot: true,
-      attacker_position: { x: 400, y: 0, z: 0 },
-      victim_position: { x: 0, y: 0, z: 0 },
+      attacker_position: { x: -180, y: -547, z: -160 },
+      victim_position: { x: -430, y: -547, z: -160 },
     },
     {
       round_num: 1,
@@ -132,10 +132,10 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
       victim_side: 'T',
       weapon: 'm4a1_silencer',
       headshot: false,
-      attacker_position: { x: 100, y: 260, z: 0 },
-      victim_position: { x: 400, y: 0, z: 0 },
+      attacker_position: { x: -430, y: -762, z: -160 },
+      victim_position: { x: -180, y: -547, z: -160 },
     },
-    // Kill C: CT3 killed at tick 2400 by T2; CT4 is 20m away (>15m tradeable) with active smoke between CT4 & T2
+    // Kill C: CT3 killed at tick 2400 by T2; CT4 is ~15.3m away (>15m tradeable) with active smoke between CT4 & T2/CT3
     {
       round_num: 1,
       tick: 2400,
@@ -147,8 +147,8 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
       victim_side: 'CT',
       weapon: 'awp',
       headshot: false,
-      attacker_position: { x: 600, y: 0, z: 0 },
-      victim_position: { x: 0, y: 0, z: 0 },
+      attacker_position: { x: -5, y: -547, z: -160 },
+      victim_position: { x: -430, y: -547, z: -160 },
     },
     // Kill D: CT4 killed post-round-end (tick 3500 > end_tick 3200)
     {
@@ -162,29 +162,29 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
       victim_side: 'CT',
       weapon: 'ak47',
       headshot: false,
-      attacker_position: { x: 600, y: 0, z: 0 },
-      victim_position: { x: -200, y: 0, z: 0 },
+      attacker_position: { x: -5, y: -547, z: -160 },
+      victim_position: { x: -580, y: -547, z: -160 },
     },
   ];
 
   const playerTicks = [
     // Tick 1996 (4 ticks before Kill A - preferred <= killTick over 2002!)
-    { round_num: 1, tick: 1996, steamid: '201', X: 0, Y: 0, Z: 0, velocity_X: 180, velocity_Y: 240, active_weapon_name: 'weapon_smokegrenade', is_alive: true },
-    { round_num: 1, tick: 2002, steamid: '201', X: 0, Y: 0, Z: 0, velocity_X: 0, velocity_Y: 0, active_weapon_name: 'weapon_ak47', is_alive: false },
-    { round_num: 1, tick: 1996, steamid: '202', X: 100, Y: 260, Z: 0, active_weapon_name: 'weapon_m4a1_silencer', is_alive: true },
-    { round_num: 1, tick: 1996, steamid: '203', X: -200, Y: 0, Z: 0, active_weapon_name: 'weapon_ak47', is_alive: true },
-    { round_num: 1, tick: 1996, steamid: '204', X: -350, Y: 0, Z: 0, active_weapon_name: 'weapon_deagle', is_alive: true },
-    { round_num: 1, tick: 1996, steamid: '205', X: -500, Y: 0, Z: 0, active_weapon_name: 'weapon_awp', is_alive: true },
-    // Kill B (tick 2120) — T1 holding c4, T2 close (~8m)
-    { round_num: 1, tick: 2118, steamid: '301', X: 400, Y: 0, Z: 0, velocity_X: 60, velocity_Y: 80, active_weapon_name: 'weapon_c4', is_alive: true },
-    { round_num: 1, tick: 2118, steamid: '302', X: 700, Y: 0, Z: 0, active_weapon_name: 'weapon_ak47', is_alive: true },
-    // Kill C (tick 2400) — CT3 killed by T2 (600,0); CT4 at (100, 600) (~15.5m from CT3, ~19m from T2, line passes through smoke at (350, 300))
-    { round_num: 1, tick: 2398, steamid: '203', X: 0, Y: 0, Z: 0, velocity_X: 0, velocity_Y: 0, active_weapon_name: 'weapon_knife_karambit', is_alive: true },
-    { round_num: 1, tick: 2398, steamid: '204', X: 100, Y: 600, Z: 0, active_weapon_name: 'weapon_m4a1', is_alive: true },
-    { round_num: 1, tick: 2398, steamid: '205', X: -1800, Y: 0, Z: 0, active_weapon_name: 'weapon_awp', is_alive: true },
+    { round_num: 1, tick: 1996, steamid: '201', X: -430, Y: -547, Z: -160, velocity_X: 180, velocity_Y: 240, active_weapon_name: 'weapon_smokegrenade', is_alive: true },
+    { round_num: 1, tick: 2002, steamid: '201', X: -430, Y: -547, Z: -160, velocity_X: 0, velocity_Y: 0, active_weapon_name: 'weapon_ak47', is_alive: false },
+    { round_num: 1, tick: 1996, steamid: '202', X: -430, Y: -762, Z: -160, active_weapon_name: 'weapon_m4a1_silencer', is_alive: true },
+    { round_num: 1, tick: 1996, steamid: '203', X: -580, Y: -547, Z: -160, active_weapon_name: 'weapon_ak47', is_alive: true },
+    { round_num: 1, tick: 1996, steamid: '204', X: -655, Y: -547, Z: -160, active_weapon_name: 'weapon_deagle', is_alive: true },
+    { round_num: 1, tick: 1996, steamid: '205', X: -755, Y: -547, Z: -160, active_weapon_name: 'weapon_awp', is_alive: true },
+    // Kill B (tick 2120) — T1 holding c4, T2 close (~4.6m on open Mid)
+    { round_num: 1, tick: 2118, steamid: '301', X: -180, Y: -547, Z: -160, velocity_X: 60, velocity_Y: 80, active_weapon_name: 'weapon_c4', is_alive: true },
+    { round_num: 1, tick: 2118, steamid: '302', X: -5, Y: -547, Z: -160, active_weapon_name: 'weapon_ak47', is_alive: true },
+    // Kill C (tick 2400) — CT3 killed by T2 (-5,-547); CT4 at (-130, -137) (~12.9m straight / >13.5m nav path, line to T2 passes through smoke at (-67, -342))
+    { round_num: 1, tick: 2398, steamid: '203', X: -430, Y: -547, Z: -160, velocity_X: 0, velocity_Y: 0, active_weapon_name: 'weapon_knife_karambit', is_alive: true },
+    { round_num: 1, tick: 2398, steamid: '204', X: -130, Y: -137, Z: -160, active_weapon_name: 'weapon_m4a1', is_alive: true },
+    { round_num: 1, tick: 2398, steamid: '205', X: -1730, Y: -547, Z: -160, active_weapon_name: 'weapon_awp', is_alive: true },
     // Kill D (tick 3500) — post round end
-    { round_num: 1, tick: 3498, steamid: '204', X: -200, Y: 0, Z: 0, active_weapon_name: 'weapon_m4a1', is_alive: true },
-    { round_num: 1, tick: 3498, steamid: '205', X: -1800, Y: 0, Z: 0, active_weapon_name: 'weapon_awp', is_alive: true },
+    { round_num: 1, tick: 3498, steamid: '204', X: -580, Y: -547, Z: -160, active_weapon_name: 'weapon_m4a1', is_alive: true },
+    { round_num: 1, tick: 3498, steamid: '205', X: -1730, Y: -547, Z: -160, active_weapon_name: 'weapon_awp', is_alive: true },
   ];
 
   // CT1 had 2 flashes + 1 HE + 1 smoke in snapshot at 1998, but threw 1 smoke at 1999 -> net unused = 2 flash + 1 HE ($700)
@@ -205,8 +205,8 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
       grenade_type: 'smokegrenade',
       tick: 1999,
       end_tick: 2150,
-      x: 0, y: 0, z: 0,
-      end_x: 200, end_y: 0, end_z: 0,
+      x: -430, y: -547, z: -160,
+      end_x: -230, end_y: -547, end_z: -160,
     },
   ];
   const blinds = [
@@ -214,8 +214,8 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
     { round_num: 1, tick: 1960, attacker_steamid: '301', attacker_side: 'T', victim_steamid: '201', victim_side: 'CT', duration: 2.0 },
   ];
   const smokes = [
-    // Active smoke covering (350, 300) during Kill C (tick 2400)
-    { round_num: 1, tick: 2300, end_tick: 3200, thrower_steamid: '302', x: 350, y: 300, z: 0 },
+    // Active smoke covering (-67, -342) during Kill C (tick 2400)
+    { round_num: 1, tick: 2300, end_tick: 3200, thrower_steamid: '302', x: -67, y: -342, z: -160 },
   ];
 
   const { deep } = buildAiPairFromParsed(

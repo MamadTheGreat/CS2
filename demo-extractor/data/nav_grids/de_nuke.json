@@ -97,11 +97,13 @@
   "layer_stats": {
     "upper": {
       "walkable_cells": 9227,
-      "total_cells": 65536
+      "total_cells": 65536,
+      "components_4conn": 1
     },
     "lower": {
       "walkable_cells": 2728,
-      "total_cells": 65536
+      "total_cells": 65536,
+      "components_4conn": 1
     }
   },
   "generated_at": "2026-12-31"

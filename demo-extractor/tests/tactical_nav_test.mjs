@@ -25,20 +25,24 @@ export function runTacticalNavTests({ quiet = false } = {}) {
     if (!quiet) console.log(`  [PASS] ${label}${detail ? ` — ${detail}` : ''}`);
   };
 
-  if (!quiet) console.log('=== Tactical Nav-Grid & A* Pathfinding Tests (de_nuke) ===');
+  if (!quiet) console.log('=== Tactical Nav-Grid & A* Pathfinding Tests (de_nuke & de_mirage) ===');
 
   // 1. Calibration availability & null-safety
   assert.equal(hasNavGrid('de_nuke'), true);
   assert.ok(loadNavGrid('nuke') !== null);
-  assert.equal(hasNavGrid('de_mirage'), false);
-  const mirageNull = computeWalkablePath('de_mirage', { x: 0, y: 0, z: 0 }, { x: 100, y: 200, z: 0 });
-  assert.equal(mirageNull.available, false);
-  assert.equal(mirageNull.path_m, null);
-  assert.equal(mirageNull.reachable, null);
+  assert.equal(hasNavGrid('de_mirage'), true);
+  assert.ok(loadNavGrid('mirage') !== null);
+  assert.equal(hasNavGrid('de_inferno'), true);
+  assert.ok(loadNavGrid('inferno') !== null);
+  assert.equal(hasNavGrid('de_custom_uncalibrated'), false);
+  const uncalNull = computeWalkablePath('de_custom_uncalibrated', { x: 0, y: 0, z: 0 }, { x: 100, y: 200, z: 0 });
+  assert.equal(uncalNull.available, false);
+  assert.equal(uncalNull.path_m, null);
+  assert.equal(uncalNull.reachable, null);
   const missingZNull = computeWalkablePath('de_nuke', { radar_x: 515, radar_y: 595 }, { radar_x: 585, radar_y: 540, level: 'upper' });
   assert.equal(missingZNull.available, false);
   assert.equal(missingZNull.reason, 'missing_z_level');
-  pass('Nav-grid loader, uncalibrated mirage fallback & missing-Z null-safety');
+  pass('Nav-grid loader (Nuke, Mirage, Inferno), uncalibrated fallback & missing-Z null-safety');
 
   // 2. Lobby <-> Real Yard wall detour vs unobstructed Mini <-> Yard
   const lobbyToYard = computeWalkablePath(
@@ -149,7 +153,151 @@ export function runTacticalNavTests({ quiet = false } = {}) {
   assert.ok(supportLobbyYard.teammate_nearest_m < 12.0);
   assert.ok(supportLobbyYard.teammate_nearest_path_m >= 35.0);
   assert.ok(supportLobbyYard.wall_blocked_support || supportLobbyYard.path_blocked_support);
-  pass('analyzeDeathSupportContext suppresses Lobby<->Yard trade via walkable pathing');
+  pass('analyzeDeathSupportContext suppresses Nuke Lobby<->Yard trade via walkable pathing');
+
+  // 6. de_mirage wall detours, solid tall obstacles & open support paths (Action 7.1.1)
+  const bAptsToCatwalk = isTradePathFeasible(
+    'de_mirage',
+    { radar_x: 455, radar_y: 235 },
+    { radar_x: 445, radar_y: 355 },
+  );
+  assert.equal(bAptsToCatwalk.available, true);
+  assert.equal(bAptsToCatwalk.feasible, false);
+  assert.ok(bAptsToCatwalk.nav.straight_m <= 16.0);
+  assert.ok(bAptsToCatwalk.nav.path_m >= 50.0, `Expected B Apts<->Catwalk >= 50m, got ${bAptsToCatwalk.nav.path_m}`);
+
+  const marketToLadder = isTradePathFeasible(
+    'de_mirage',
+    { radar_x: 272, radar_y: 461 },
+    { radar_x: 392, radar_y: 452 },
+  );
+  assert.equal(marketToLadder.feasible, false);
+  assert.ok(marketToLadder.nav.straight_m <= 16.0);
+  assert.ok(marketToLadder.nav.path_m >= 25.0, `Expected Market<->Ladder >= 25m, got ${marketToLadder.nav.path_m}`);
+
+  const palaceToRamp = computeWalkablePath('de_mirage', { radar_x: 692, radar_y: 796 }, { radar_x: 692, radar_y: 656 });
+  assert.equal(palaceToRamp.reachable, true);
+  assert.ok(palaceToRamp.path_m >= 22.0);
+
+  const tripleDetour = computeWalkablePath('de_mirage', { radar_x: 495, radar_y: 760 }, { radar_x: 540, radar_y: 760 });
+  assert.equal(tripleDetour.reachable, true);
+  assert.ok(tripleDetour.detour_ratio >= 1.3, `Expected A Site Triple Box detour >= 1.3, got ${tripleDetour.detour_ratio}`);
+
+  const jungleToStairs = isTradePathFeasible('de_mirage', { radar_x: 444, radar_y: 643 }, { radar_x: 516, radar_y: 626 });
+  assert.equal(jungleToStairs.feasible, true);
+  assert.ok(jungleToStairs.nav.path_m <= 12.0);
+  pass('Mirage wall detours, A Site Triple Box obstacle & open support paths');
+
+  // 7. analyzeDeathSupportContext on de_mirage (Nav-Grid catches building wall missed by manual occlusion_walls)
+  const supportMiragePalaceRamp = analyzeDeathSupportContext({
+    mapName: 'de_mirage',
+    deathEvent: {
+      tick: 3200,
+      victim_id: 'steam:200',
+      victim_side: 'T',
+      victim_position: { radar_x: 752, radar_y: 772, z: -120, level: 'shared' },
+      attacker_position: { radar_x: 616, radar_y: 768, z: -120, level: 'shared' },
+    },
+    teammates: [
+      { player_id: 'steam:201', side: 'T', alive: true, radar_x: 752, radar_y: 684, z: -120, level: 'shared' },
+    ],
+  });
+  assert.equal(supportMiragePalaceRamp.tradeable_window, false);
+  assert.ok(supportMiragePalaceRamp.teammate_nearest_m <= 12.0);
+  assert.ok(supportMiragePalaceRamp.teammate_nearest_path_m >= 35.0);
+  assert.equal(supportMiragePalaceRamp.path_blocked_support, true);
+  pass('analyzeDeathSupportContext suppresses Mirage Palace<->A Ramp trade purely via walkable pathing');
+
+  // 8. de_inferno wall detours, one-way Balcony drops & open support paths (Action 7.2)
+  const bananaToArch = isTradePathFeasible(
+    'de_inferno',
+    { radar_x: 492, radar_y: 432 },
+    { radar_x: 704, radar_y: 544 },
+  );
+  assert.equal(bananaToArch.available, true);
+  assert.equal(bananaToArch.feasible, false);
+  assert.ok(bananaToArch.nav.straight_m <= 32.0);
+  assert.ok(bananaToArch.nav.path_m >= 60.0, `Expected Banana<->Arch >= 60m, got ${bananaToArch.nav.path_m}`);
+
+  const bananaToMid = isTradePathFeasible(
+    'de_inferno',
+    { radar_x: 492, radar_y: 432 },
+    { radar_x: 569, radar_y: 667 },
+  );
+  assert.equal(bananaToMid.feasible, false);
+  assert.ok(bananaToMid.nav.path_m >= 40.0, `Expected Banana<->Mid >= 40m, got ${bananaToMid.nav.path_m}`);
+
+  const balconyDropPit = computeWalkablePath(
+    'de_inferno',
+    { radar_x: 912, radar_y: 796 },
+    { radar_x: 944, radar_y: 735 },
+  );
+  assert.equal(balconyDropPit.reachable, true);
+  assert.ok(balconyDropPit.path_m <= 10.0, `Expected Balcony drop to Pit <= 10m, got ${balconyDropPit.path_m}`);
+  assert.ok(balconyDropPit.used_portals.includes('inferno_balcony_drop_pit'));
+
+  const pitRotateBalcony = computeWalkablePath(
+    'de_inferno',
+    { radar_x: 944, radar_y: 735 },
+    { radar_x: 912, radar_y: 796 },
+  );
+  assert.equal(pitRotateBalcony.reachable, true);
+  assert.ok(pitRotateBalcony.path_m >= 24.0, `Expected Pit to Balcony rotation >= 24m, got ${pitRotateBalcony.path_m}`);
+  assert.ok(!pitRotateBalcony.used_portals.includes('inferno_balcony_drop_pit'));
+
+  const balconyDropSite = computeWalkablePath(
+    'de_inferno',
+    { radar_x: 888, radar_y: 796 },
+    { radar_x: 852, radar_y: 682 },
+  );
+  assert.equal(balconyDropSite.reachable, true);
+  assert.ok(balconyDropSite.path_m <= 18.0);
+  assert.ok(balconyDropSite.used_portals.includes('inferno_balcony_drop_a_site'));
+
+  const siteRotateBalcony = computeWalkablePath(
+    'de_inferno',
+    { radar_x: 852, radar_y: 682 },
+    { radar_x: 888, radar_y: 796 },
+  );
+  assert.equal(siteRotateBalcony.reachable, true);
+  assert.ok(siteRotateBalcony.path_m >= 20.0, `Expected A Site to Balcony rotation >= 20m, got ${siteRotateBalcony.path_m}`);
+
+  const porchToSite = isTradePathFeasible(
+    'de_inferno',
+    { radar_x: 812, radar_y: 682 },
+    { radar_x: 852, radar_y: 682 },
+  );
+  assert.equal(porchToSite.feasible, true);
+  assert.ok(porchToSite.nav.path_m <= 8.0);
+
+  const archToLibrary = isTradePathFeasible(
+    'de_inferno',
+    { radar_x: 704, radar_y: 544 },
+    { radar_x: 831, radar_y: 545 },
+  );
+  assert.equal(archToLibrary.feasible, true);
+  assert.ok(archToLibrary.nav.path_m <= 18.0);
+  pass('Inferno wall detours, one-way Balcony drops & open support paths');
+
+  // 9. analyzeDeathSupportContext on de_inferno (Pit teammate cannot trade Balcony death due to elevation/wall)
+  const supportInfernoBalconyPit = analyzeDeathSupportContext({
+    mapName: 'de_inferno',
+    deathEvent: {
+      tick: 4100,
+      victim_id: 'steam:300',
+      victim_side: 'CT',
+      victim_position: { radar_x: 912, radar_y: 796, z: 100, level: 'shared' },
+      attacker_position: { radar_x: 852, radar_y: 682, z: 100, level: 'shared' },
+    },
+    teammates: [
+      { player_id: 'steam:301', side: 'CT', alive: true, radar_x: 944, radar_y: 735, z: 100, level: 'shared' },
+    ],
+  });
+  assert.equal(supportInfernoBalconyPit.tradeable_window, false);
+  assert.ok(supportInfernoBalconyPit.teammate_nearest_m <= 10.0);
+  assert.ok(supportInfernoBalconyPit.teammate_nearest_path_m >= 24.0);
+  assert.equal(supportInfernoBalconyPit.path_blocked_support, true);
+  pass('analyzeDeathSupportContext suppresses Inferno Pit<->Balcony trade via walkable pathing');
 
   if (!quiet) {
     console.log('===========================================================');

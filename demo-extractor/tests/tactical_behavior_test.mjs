@@ -266,18 +266,18 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   // Action 3.2.2 — Death Teammate Support Context Tests
   // -------------------------------------------------------------------------
 
-  // 9. Crossfire support (clear line, >=25 deg angle, within 12m trade range)
+  // 9. Crossfire support (clear line, >=25 deg angle, within 12m trade range in walkable Mirage Mid)
   const deathBase = {
     event_id: 'kill_1',
     tick: 2000,
     victim_id: 'ct1',
     victim_side: 'CT',
-    victim_position: { x: 0, y: 0, z: 0 },
+    victim_position: { x: -430, y: -547, z: -160 },
     attacker_id: 't1',
     attacker_side: 'T',
-    attacker_position: { x: 400, y: 0, z: 0 }, // ~10.16m east
+    attacker_position: { x: -30, y: -547, z: -160 }, // ~10.16m east
   };
-  const crossfireMate = { steamid: 'ct2', side: 'CT', alive: true, x: 100, y: 260, z: 0 }; // ~7.1m north-east (~41 deg crossfire)
+  const crossfireMate = { steamid: 'ct2', side: 'CT', alive: true, x: -330, y: -287, z: -160 }; // ~7.1m north-east (~41 deg crossfire)
   const rCross = analyzeDeathSupportContext({
     mapName: 'de_mirage',
     deathEvent: deathBase,
@@ -294,7 +294,7 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   pass('3.2.2: Clear-line crossfire teammate detected accurately', `nearest=${rCross.teammate_nearest_m}m`);
 
   // 10. Same crossfire teammate EXCEPT active same-deck smoke blocks their sightline to attacker
-  const blockingSmoke = { center: { x: 250, y: 130, z: 0 } };
+  const blockingSmoke = { center: { x: -180, y: -417, z: -160 } };
   const rSmokeBlk = analyzeDeathSupportContext({
     mapName: 'de_mirage',
     deathEvent: deathBase,
@@ -308,7 +308,7 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
   pass('3.2.2: Active smoke disables crossfire_support and flags smoke_blocked_support');
 
   // 11. Isolated untradeable death vs forced clutch solo vs traded
-  const farMate = { steamid: 'ct2', side: 'CT', alive: true, x: -1000, y: 0, z: 0 }; // ~25.4m
+  const farMate = { steamid: 'ct2', side: 'CT', alive: true, x: -1430, y: -547, z: -160 }; // ~25.4m
   const rIso = analyzeDeathSupportContext({ mapName: 'de_mirage', deathEvent: deathBase, teammates: [farMate] });
   assert.equal(rIso.tradeable_window, false);
   assert.equal(rIso.crossfire_support, false);
@@ -318,11 +318,11 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
 
   // Max 4 nearby teammates sorted by distance ascending within 25m
   const fiveCloseMates = [
-    { steamid: 'ct_far', side: 'CT', alive: true, x: -700, y: 0, z: 0 },   // ~17.8m
-    { steamid: 'ct_m1', side: 'CT', alive: true, x: -100, y: 0, z: 0 },    // ~2.5m
-    { steamid: 'ct_m3', side: 'CT', alive: true, x: -350, y: 0, z: 0 },    // ~8.9m
-    { steamid: 'ct_m2', side: 'CT', alive: true, x: -200, y: 0, z: 0 },    // ~5.1m
-    { steamid: 'ct_m4', side: 'CT', alive: true, x: -500, y: 0, z: 0 },    // ~12.7m
+    { steamid: 'ct_far', side: 'CT', alive: true, x: -1130, y: -547, z: -160 }, // ~17.8m
+    { steamid: 'ct_m1', side: 'CT', alive: true, x: -530, y: -547, z: -160 },   // ~2.5m
+    { steamid: 'ct_m3', side: 'CT', alive: true, x: -780, y: -547, z: -160 },   // ~8.9m
+    { steamid: 'ct_m2', side: 'CT', alive: true, x: -630, y: -547, z: -160 },   // ~5.1m
+    { steamid: 'ct_m4', side: 'CT', alive: true, x: -930, y: -547, z: -160 },   // ~12.7m
   ];
   const rFive = analyzeDeathSupportContext({ mapName: 'de_mirage', deathEvent: deathBase, teammates: fiveCloseMates });
   assert.deepEqual(rFive.nearby_teammate_ids, ['ct_m1', 'ct_m2', 'ct_m3', 'ct_m4']);
@@ -376,7 +376,7 @@ export function runTacticalBehaviorTests({ quiet = false } = {}) {
     mapName: 'de_mirage',
     deaths: [deathBase],
     activeSmokes: [{ ...blockingSmoke, bloom_tick: 2100, expire_tick: 3200 }], // NOT active at tick 2000!
-    snapshots: [{ tick: 2000, players: [{ steamid: 'ct2', side: 'CT', alive: true, x: 100, y: 260, z: 0 }] }],
+    snapshots: [{ tick: 2000, players: [{ steamid: 'ct2', side: 'CT', alive: true, x: -330, y: -287, z: -160 }] }],
     tickRate: TICK_RATE,
   });
   assert.equal(batchDeaths[0]?.crossfire_support, true, 'Future smoke must not block death at tick 2000');

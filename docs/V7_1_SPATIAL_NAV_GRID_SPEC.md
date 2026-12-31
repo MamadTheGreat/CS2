@@ -1,6 +1,6 @@
 # زیرسند توسعهٔ `v7.1`: تکمیل درک فضایی و گراف پیاده‌روی (`Nav-Grid + A*`) برای هر ۹ مپ CS2
 
-> **وضعیت سند:** 🟡 **فعال (`v7.1` — در حال اجرا)** · **فاز ۰ (`de_nuke` + موتور سراسری): ✅ تکمیل‌شده (`cs2-lobby-pwa-v209`)** · **فازهای ۱ تا ۳ (`۸` مپ باقی‌مانده و تست یکپارچه): ⏳ در انتظار اجرا**  
+> **وضعیت سند:** 🟡 **فعال (`v7.1` — در حال اجرا)** · **پیشرفت کل: `۴ / ۱۱ ✅` (`پیش‌نیاز` + `de_nuke` + `de_mirage` + `de_inferno`)** · **اقدام بعدی:** `7.1.3 — de_dust2`  
 > **سند بالادستی و مراجع:** [`/STATUS.md`](../STATUS.md) · [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/archive/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./archive/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md)  
 > **مخزن دموهای خام تست (Raw Fixtures):** `npm run demos:fetch` (`scripts/fetch-test-demos.mjs` → `/demo-extractor/tests/fixtures/raw/`)
 
@@ -27,10 +27,10 @@
 ## ۲. وضعیت فعلی مپ‌ها و نقشهٔ اجرایی `v7.1`
 
 | کد اقدام | مپ | وضعیت | منبع دارایی رادار در مخزن | نوع ارتفاع | `scale` / ابعاد سلول `256` | تعداد زون / `occlusion_walls` فعلی |
-| :---: | :--- | :---: | :--- | :---: | :---: | :---: |
+| :---: | :--- | :--- :---: | :--- | :---: | :---: | :---: |
 | **فاز ۰** | **`de_nuke`** | ✅ **تکمیل‌شده (مبنا)** | `svg/de_nuke.svg` + `hd/de_nuke_lower.png` | دوطبقه (`z_threshold: -495`) | `7.0` (`0.711 m/cell`) | `23` زون / `19` دیوار |
-| **`7.1.1`** | **`de_mirage`** | ⏳ فاز ۱ (SVG) | `svg/de_mirage.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `21` زون / `9` دیوار |
-| **`7.1.2`** | **`de_inferno`** | ⏳ فاز ۱ (SVG) | `svg/de_inferno.svg` | تک‌طبقه (`shared`) | `4.9` (`0.498 m/cell`) | `19` زون / `8` دیوار |
+| **`7.1.1`** | **`de_mirage`** | ✅ **تکمیل‌شده (`۴٬۴۱۷ B` / `17,419` سلول)** | `svg/de_mirage.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `21` زون / `9` دیوار + `5` مانع صلب |
+| **`7.1.2`** | **`de_inferno`** | ✅ **تکمیل‌شده (`۵٬۸۲۴ B` / `17,794` سلول)** | `svg/de_inferno.svg` | تک‌طبقه (`shared`) | `4.9` (`0.498 m/cell`) | `19` زون / `8` دیوار + `7` مانع صلب + `2` پورتال |
 | **`7.1.3`** | **`de_dust2`** | ⏳ فاز ۱ (SVG) | `svg/de_dust2.svg` | تک‌طبقه (`shared`) | `4.4` (`0.447 m/cell`) | `18` زون / `8` دیوار |
 | **`7.1.4`** | **`de_ancient`** | ⏳ فاز ۱ (SVG) | `svg/de_ancient.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `17` زون / `8` دیوار |
 | **`7.1.5`** | **`de_anubis`** | ⏳ فاز ۱ (SVG) | `svg/de_anubis.svg` | تک‌طبقه (`shared`) | `5.22` (`0.530 m/cell`) | `20` زون / `16` دیوار |
@@ -110,7 +110,7 @@
 
 ---
 
-### اقدام `7.1.2` — کالیبراسیون `de_inferno`
+### اقدام `7.1.2` — کالیبراسیون `de_inferno` (✅ تکمیل‌شده)
 - **مشخصات پایه:**
   - منبع: `public/assets/radars/svg/de_inferno.svg` (`clipPaths: 1`, `strokeWalls: 35`, `fill87888a: 1`, `crates: 104`, **`transform="translate(69 66)"`**)
   - متا: `scale: 4.9` ← `cell_u = 19.6u` (`0.498 m/cell`) · لایه: `shared` · مساحت پایه در آزمایش: `~18,003` سلول (`1` مؤلفه).
@@ -281,14 +281,14 @@
 
 ---
 
-## ۸. چک‌لیست کلان پیشرفت `v7.1` (`۱ / ۱۱ ✅`)
+## ۸. چک‌لیست کلان پیشرفت `v7.1` (`۴ / ۱۱ ✅`)
 
 | ردیف | کد | شرح اقدام | وضعیت |
 | :---: | :---: | :--- | :---: |
 | ۱ | `فاز ۰` | موتور `tactical_nav.mjs`، کامپایلر `build-nav-grid.mjs` و کالیبراسیون `de_nuke` (`5/5` تست) | ✅ انجام‌شده |
-| ۲ | `پیش‌نیاز` | ارتقای `build-nav-grid.mjs` (`translate()`, `fill="#87888a"`, رستر PNG پیشرفته با `alphaMin` و `pixelMaskFn`, تست مؤلفه‌ها) | ⏳ در انتظار |
-| ۳ | `7.1.1` | کالیبراسیون `de_mirage` (Window/Underpass/Palace Drop + جعبه‌های سایت) | ⏳ در انتظار |
-| ۴ | `7.1.2` | کالیبراسیون `de_inferno` (Banana↔Mid، بالکن Apts یک‌طرفه، Boiler، مسیر fill) | ⏳ در انتظار |
+| ۲ | `پیش‌نیاز` | ارتقای `build-nav-grid.mjs` (`translate()`, `fill="#87888a"`, `blockRects/openRects`, رستر PNG پیشرفته با `alphaMin`/`pixelMaskFn`, چک مؤلفهٔ ۴همبند و `verifyAssertions`) | ✅ انجام‌شده |
+| ۳ | `7.1.1` | کالیبراسیون `de_mirage` (`de_mirage.json` — `17,419` سلول، `1` مؤلفه، `5` مانع جامد، `21` چک‌پوینت و `7/7` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۴ | `7.1.2` | کالیبراسیون `de_inferno` (`de_inferno.json` — `17,794` سلول، `1` مؤلفه، مانع صلب Banana↔Mid، سقوط یک‌طرفه Balcony→Pit/A Site، `20` چک‌پوینت و `9/9` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
 | ۵ | `7.1.3` | کالیبراسیون `de_dust2` (۷ دیوار fill درهای Mid/B، سقوط یک‌طرفه Short→CT، Tunnels) | ⏳ در انتظار |
 | ۶ | `7.1.4` | کالیبراسیون `de_ancient` (راهروهای Donut/Cave/Elbow و ستون‌های سایت) | ⏳ در انتظار |
 | ۷ | `7.1.5` | کالیبراسیون `de_anubis` (سقوط یک‌طرفه Bridge/Canal، ۱۶ دیوار، تست Golden Set) | ⏳ در انتظار |

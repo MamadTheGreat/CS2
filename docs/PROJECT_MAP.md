@@ -207,13 +207,13 @@
     ├── web_pipeline.py · extractor.py · fast_bz2.py · ai_export_builder.py · dossier_builder.py
     ├── data/
     │   ├── map_tactics/                   # ۹ فایل کالیبرهٔ دانش فضایی (۹۴ دیوار انسداد) + map_tactics.schema.json
-    │   ├── nav_grids/                     # 🆕 گریدهای پیاده‌روی 256×256 (de_nuke.json فعال؛ ۸ مپ دیگر در v7.1)
+    │   ├── nav_grids/                     # 🆕 گریدهای پیاده‌روی 256×256 (`de_nuke.json` + `de_mirage.json` + `de_inferno.json` فعال؛ ۶ مپ دیگر در v7.1)
     │   └── strat_board/strat.schema.v2.json
     ├── Schema for AI/
     │   ├── AI_MASTER_PROMPT.md · cs2-ai-overview.schema.json · cs2-ai-deep.schema.json
     └── tests/                             # ۵۷ فایل آزمون .mjs + fixtures/
         ├── smoke_contract_test.mjs (۲۵۳ بررسی) · security_redteam_test.mjs (۴۳ بررسی RT-1..RT-10)
-        ├── tactical_nav_test.mjs (🆕 ۵/۵ تست گراف پیاده‌روی و ارتفاع Nuke) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
+        ├── tactical_nav_test.mjs (🆕 ۹/۹ تست گراف پیاده‌روی Nuke، Mirage و Inferno) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
         ├── win_prob_calibration_test.mjs · metrics_reconciliation_test.mjs · utility_model_c_test.mjs (۲۲)
         ├── coach_prompt_golden_test.mjs (۹) · strat_phase5_security_contract_test.mjs (۶) · v5_schema_contract_test.mjs (۱۳)
         └── critical_moments_test.mjs (۱۲) · verdict_* · death_snapshot_test.mjs · calibration_audit_test.mjs
