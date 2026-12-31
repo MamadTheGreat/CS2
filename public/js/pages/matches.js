@@ -1336,6 +1336,105 @@ export async function mount(ctx) {
     }
   };
 
+  const buildPrecomputedMistakesResult = (deepDoc, overviewDoc, rawPid, locale) => {
+    const preCol = deepDoc?.verdicts && typeof deepDoc.verdicts === 'object' && !Array.isArray(deepDoc.verdicts)
+      ? deepDoc.verdicts
+      : null;
+    if (!preCol || preCol.verdict_engine_version !== INSIGHTS_ANALYZER_VERSION || !Array.isArray(preCol.verdicts)) {
+      return null;
+    }
+    const preStatus = preCol.summary?.status;
+    if (preStatus !== 'available' && preStatus !== 'limited') return null;
+
+    const normSteam = (raw) => String(raw || '').replace(/^steam:/i, '').trim();
+    const targetPid = normSteam(rawPid);
+    const resolvedPid = targetPid ? `steam:${targetPid}` : '';
+    const matchesPlayer = (item) => {
+      if (!item || !resolvedPid) return false;
+      const ids = Array.isArray(item.player_ids) && item.player_ids.length
+        ? item.player_ids.map((x) => `steam:${normSteam(x)}`)
+        : (item.player_id ? [`steam:${normSteam(item.player_id)}`] : []);
+      return ids.includes(resolvedPid);
+    };
+
+    const allVerdicts = preCol.verdicts;
+    const allMistakes = Array.isArray(preCol.mistakes)
+      ? preCol.mistakes
+      : allVerdicts.filter((v) => v?.polarity !== 'good_play');
+    const allGoodPlays = Array.isArray(preCol.good_plays)
+      ? preCol.good_plays
+      : allVerdicts.filter((v) => v?.polarity === 'good_play');
+    const playersList = Array.isArray(overviewDoc?.players) ? overviewDoc.players : [];
+    const playerExists = Boolean(
+      resolvedPid &&
+      (playersList.some((p) => normSteam(p?.player_id) === targetPid) ||
+        allVerdicts.some(matchesPlayer))
+    );
+    const usePlayerScope = Boolean(resolvedPid && playerExists);
+    const mistakes = usePlayerScope
+      ? allMistakes.filter((m) => m?.player_id && `steam:${normSteam(m.player_id)}` === resolvedPid)
+      : allMistakes;
+    const goodPlays = usePlayerScope ? allGoodPlays.filter(matchesPlayer) : allGoodPlays;
+    const verdicts = usePlayerScope ? allVerdicts.filter(matchesPlayer) : allVerdicts;
+
+    let summary = preCol.summary;
+    if (usePlayerScope) {
+      let high = 0;
+      let medium = 0;
+      let low = 0;
+      let scopePlayer = 0;
+      let scopeTeam = 0;
+      const byCode = {};
+      const byConfidence = { high: 0, medium: 0, low: 0 };
+      for (const m of mistakes) {
+        if (m?.severity === 'high') high += 1;
+        else if (m?.severity === 'medium') medium += 1;
+        else if (m?.severity === 'low') low += 1;
+        if (m?.confidence === 'high') byConfidence.high += 1;
+        else if (m?.confidence === 'medium') byConfidence.medium += 1;
+        else if (m?.confidence === 'low') byConfidence.low += 1;
+        if (m?.scope === 'team') scopeTeam += 1;
+        else scopePlayer += 1;
+        if (m?.code) byCode[m.code] = (byCode[m.code] || 0) + 1;
+      }
+      const total = mistakes.length;
+      summary = {
+        status: preStatus,
+        total,
+        total_mistakes: total,
+        good_plays_total: goodPlays.length,
+        high,
+        medium,
+        low,
+        by_confidence: byConfidence,
+        by_scope: { player: scopePlayer, team: scopeTeam },
+        by_code: byCode,
+        data_availability: preCol.summary?.data_availability || null,
+        limitation: preCol.summary?.limitation ?? null,
+      };
+    }
+
+    return {
+      ok: true,
+      geminiCallsUsed: 0,
+      analyzerVersion: INSIGHTS_ANALYZER_VERSION,
+      locale,
+      scope: usePlayerScope ? 'player' : 'match',
+      status: preStatus,
+      verdict_engine_version: preCol.verdict_engine_version,
+      is_legacy_demo: typeof preCol.is_legacy_demo === 'boolean' ? preCol.is_legacy_demo : null,
+      recommend_reupload: typeof preCol.recommend_reupload === 'boolean' ? preCol.recommend_reupload : null,
+      reupload_reason_code: preCol.reupload_reason_code || null,
+      capabilities: preCol.capabilities || null,
+      mistakes,
+      good_plays: goodPlays,
+      verdicts,
+      summary,
+      evaluations: {},
+      fromPrecomputed: true,
+    };
+  };
+
   const loadMistakes = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
@@ -1346,6 +1445,30 @@ export async function mount(ctx) {
     const player = getActivePlayer();
     const pid = String(player?.steamId || m.steamId || '');
     const cacheKey = `${locale}:${pid || 'default'}`;
+    if (
+      localState.mistakesResult &&
+      isInsightsMistakesFresh(localState.mistakesResult, INSIGHTS_ANALYZER_VERSION) &&
+      localState.mistakesLoadedKey === `${m.id}:${cacheKey}`
+    ) {
+      return;
+    }
+
+    // 0-network instant path: reuse precomputed v7.0 verdicts already embedded in deepDoc
+    const precomputedRes = buildPrecomputedMistakesResult(localState.deepDoc, localState.overviewDoc, pid, locale);
+    if (precomputedRes) {
+      if (!disposed) {
+        localState.mistakesResult = precomputedRes;
+        localState.mistakesLoadedKey = `${m.id}:${cacheKey}`;
+        if (localState.activeTab === 'audit') ensureAuditState();
+        render();
+      }
+      persistMatchInsightsPatch(m, {
+        analyzerVersion: INSIGHTS_ANALYZER_VERSION,
+        mistakesByLocale: { [cacheKey]: precomputedRes, [locale]: precomputedRes },
+      });
+      return;
+    }
+
     localState.mistakesLoading = true;
     render();
     try {
@@ -1356,7 +1479,10 @@ export async function mount(ctx) {
         ? cachedByKey
         : (isInsightsMistakesFresh(cachedByLocale, INSIGHTS_ANALYZER_VERSION) ? cachedByLocale : null);
       if (cachedMistakes) {
-        if (!disposed) localState.mistakesResult = cachedMistakes;
+        if (!disposed) {
+          localState.mistakesResult = cachedMistakes;
+          localState.mistakesLoadedKey = `${m.id}:${cacheKey}`;
+        }
         return;
       }
       const res = await post('/api/personal/match-mistakes', {
@@ -1373,7 +1499,8 @@ export async function mount(ctx) {
           verdict_engine_version: res.verdict_engine_version || INSIGHTS_ANALYZER_VERSION,
         };
         localState.mistakesResult = versionedRes;
-        if (versionedRes.status === 'available') {
+        localState.mistakesLoadedKey = `${m.id}:${cacheKey}`;
+        if (versionedRes.status === 'available' || versionedRes.status === 'limited') {
           persistMatchInsightsPatch(m, {
             analyzerVersion: INSIGHTS_ANALYZER_VERSION,
             mistakesByLocale: { [cacheKey]: versionedRes, [locale]: versionedRes },

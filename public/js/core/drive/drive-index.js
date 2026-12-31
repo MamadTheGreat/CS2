@@ -1769,7 +1769,7 @@ export function isInsightsRecapFresh(recapEntry, expectedVersion = INSIGHTS_ANAL
 
 export function isInsightsMistakesFresh(mistakesEntry, expectedVersion = INSIGHTS_ANALYZER_VERSION) {
   if (!mistakesEntry || typeof mistakesEntry !== 'object' || Array.isArray(mistakesEntry)) return false;
-  if (mistakesEntry.status !== 'available') return false;
+  if (mistakesEntry.status !== 'available' && mistakesEntry.status !== 'limited') return false;
   const target = String(expectedVersion || INSIGHTS_ANALYZER_VERSION).trim();
   const ver = String(mistakesEntry.verdict_engine_version || '').trim();
   return Boolean(ver && ver === target);

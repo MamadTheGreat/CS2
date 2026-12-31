@@ -416,7 +416,6 @@ export async function fetchDemoUrlFollowingSafeRedirects(
         'User-Agent': userAgent,
         Accept: 'application/octet-stream, application/x-bzip2, application/gzip, */*',
         'Accept-Encoding': 'identity',
-        Connection: 'close',
         ...extraHeaders,
       },
     });

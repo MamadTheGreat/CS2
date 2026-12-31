@@ -273,12 +273,14 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           stage: 'uploading',
           stagePct: 0,
           overallPct: 0,
-          detail: 'آماده دریافت تکه‌های فایل دمو...',
+          detail: initLocale411 === 'en'
+            ? 'Ready to receive demo file chunks...'
+            : 'آماده دریافت تکه‌های فایل دمو...',
           stages: { uploading: 0 },
         },
         createdAt: now,
         updatedAt: now,
-        locale: resolveRequestLocale(req),
+        locale: initLocale411,
         quotaMeta: null,
       };
       demoJobs.set(jobId, job);
@@ -474,10 +476,13 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           job.receivedChunks = job.receivedChunkSet.size;
           job.receivedBytes = Object.values(job.receivedChunkSizes).reduce((sum, n) => sum + Number(n || 0), 0);
           const uploadPct = Math.round((job.receivedChunks / job.totalChunks) * 100);
+          const chunkIsEn = String(job.locale || resolveRequestLocale(req)).toLowerCase().startsWith('en');
           updateJobProgress(job, {
             stage: 'uploading',
             stagePct: uploadPct,
-            detail: `آپلود بخش ${job.receivedChunks} از ${job.totalChunks}`,
+            detail: chunkIsEn
+              ? `Uploading chunk ${job.receivedChunks} of ${job.totalChunks}`
+              : `آپلود بخش ${job.receivedChunks} از ${job.totalChunks}`,
           });
           if (job.receivedChunks === job.totalChunks || job.receivedChunks % 4 === 0) {
             await persistDemoJobMeta(job);
@@ -937,6 +942,7 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
       };
 
       const startedAt = Date.now();
+      const streamIsEn = String(resolveRequestLocale(req) || job.locale || 'fa').toLowerCase().startsWith('en');
       const emitTransferProgress = () => {
         const done = progressByFile.primary + progressByFile.secondary + progressByFile.report + progressByFile.replay;
         const pct = Math.min(96, Math.max(18, 18 + Math.round((done / totalBytes) * 78)));
@@ -945,7 +951,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
           pct,
           uploadedBytes: done,
           totalBytes,
-          detail: `انتقال مستقیم سرور به گوگل درایو (بدون مصرف نت شما): ${(done / 1048576).toFixed(1)} از ${(totalBytes / 1048576).toFixed(1)} MB`,
+          detail: streamIsEn
+            ? `Direct server-to-Drive transfer (zero user bandwidth): ${(done / 1048576).toFixed(1)} / ${(totalBytes / 1048576).toFixed(1)} MB`
+            : `انتقال مستقیم سرور به گوگل درایو (بدون مصرف نت شما): ${(done / 1048576).toFixed(1)} از ${(totalBytes / 1048576).toFixed(1)} MB`,
         });
       };
 
@@ -954,7 +962,9 @@ export function registerDemoRoutes(app, { express, requireAdminOrPlayer }) {
         pct: 18,
         uploadedBytes: 0,
         totalBytes,
-        detail: `شروع انتقال مستقیم ${fileCount} فایل دمو (${(totalBytes / 1048576).toFixed(1)} MB) از سرور به گوگل درایو...`,
+        detail: streamIsEn
+          ? `Starting direct transfer of ${fileCount} demo files (${(totalBytes / 1048576).toFixed(1)} MB) to Google Drive...`
+          : `شروع انتقال مستقیم ${fileCount} فایل دمو (${(totalBytes / 1048576).toFixed(1)} MB) از سرور به گوگل درایو...`,
       });
 
       try {

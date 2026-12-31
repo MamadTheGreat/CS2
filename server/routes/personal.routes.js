@@ -306,11 +306,79 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         if (matched?.player_id) resolvedPlayerId = `steam:${normSteam(matched.player_id)}`;
       }
 
+      const matchesPlayerScope = (item, targetPid) => {
+        if (!item || !targetPid) return false;
+        const ids = Array.isArray(item.player_ids) && item.player_ids.length
+          ? item.player_ids.map((x) => `steam:${normSteam(x)}`)
+          : (item.player_id ? [`steam:${normSteam(item.player_id)}`] : []);
+        return ids.includes(targetPid);
+      };
+
       let scope = resolvedPlayerId ? 'player' : 'match';
       let result = null;
 
-      // Run deterministic engine whenever deepDoc round streams exist
-      if (deepDoc && Array.isArray(deepDoc.rounds) && deepDoc.rounds.length > 0) {
+      // Fast-path: reuse precomputed verdicts stored in deepDoc during initial demo extraction
+      const preCol = deepDoc?.verdicts && typeof deepDoc.verdicts === 'object' && !Array.isArray(deepDoc.verdicts)
+        ? deepDoc.verdicts
+        : null;
+      const preStatus = preCol?.summary?.status || null;
+      const hasFreshPrecomputed = Boolean(
+        preCol &&
+        preCol.verdict_engine_version === INSIGHTS_ANALYZER_VERSION &&
+        Array.isArray(preCol.verdicts) &&
+        (preStatus === 'available' || preStatus === 'limited')
+      );
+
+      if (hasFreshPrecomputed) {
+        const allVerdicts = preCol.verdicts;
+        const allMistakes = Array.isArray(preCol.mistakes)
+          ? preCol.mistakes
+          : allVerdicts.filter((v) => v?.polarity !== 'good_play');
+        const allGoodPlays = Array.isArray(preCol.good_plays)
+          ? preCol.good_plays
+          : allVerdicts.filter((v) => v?.polarity === 'good_play');
+        const targetNorm = resolvedPlayerId ? `steam:${normSteam(resolvedPlayerId)}` : '';
+        const playerExistsInDoc = Boolean(
+          targetNorm &&
+          (playersList.some((p) => normSteam(p?.player_id) === normSteam(targetNorm)) ||
+            allVerdicts.some((v) => matchesPlayerScope(v, targetNorm)))
+        );
+        const usePlayerScope = Boolean(targetNorm && playerExistsInDoc);
+        scope = usePlayerScope ? 'player' : 'match';
+
+        const scopedMistakes = usePlayerScope
+          ? allMistakes.filter((m) => m?.player_id && `steam:${normSteam(m.player_id)}` === targetNorm)
+          : allMistakes;
+        const scopedGoodPlays = usePlayerScope
+          ? allGoodPlays.filter((g) => matchesPlayerScope(g, targetNorm))
+          : allGoodPlays;
+        const scopedVerdicts = usePlayerScope
+          ? allVerdicts.filter((v) => matchesPlayerScope(v, targetNorm))
+          : allVerdicts;
+
+        result = {
+          status: preStatus,
+          verdict_engine_version: preCol.verdict_engine_version,
+          is_legacy_demo: typeof preCol.is_legacy_demo === 'boolean' ? preCol.is_legacy_demo : null,
+          recommend_reupload: typeof preCol.recommend_reupload === 'boolean' ? preCol.recommend_reupload : null,
+          reupload_reason_code: preCol.reupload_reason_code || null,
+          capabilities: preCol.capabilities || null,
+          mistakes: scopedMistakes,
+          good_plays: scopedGoodPlays,
+          verdicts: scopedVerdicts,
+          summary: usePlayerScope
+            ? summarizeMistakes(scopedMistakes, {
+                status: preStatus,
+                limitation: preCol.summary?.limitation ?? null,
+                goodPlays: scopedGoodPlays,
+                dataAvailability: preCol.summary?.data_availability || null,
+              })
+            : preCol.summary,
+          evaluations: {},
+          fromPrecomputed: true,
+        };
+      } else if (deepDoc && Array.isArray(deepDoc.rounds) && deepDoc.rounds.length > 0) {
+        // Legacy fallback: run deterministic engine when precomputed v7.0 verdicts are absent/stale
         result = resolvedPlayerId
           ? detectPlayerMistakes(deepDoc, primaryDoc, resolvedPlayerId)
           : detectMatchMistakes(deepDoc, primaryDoc);
@@ -362,11 +430,13 @@ export function registerPersonalRoutes(app, { requirePlayerAuth }) {
         is_legacy_demo: typeof result.is_legacy_demo === 'boolean' ? result.is_legacy_demo : null,
         recommend_reupload: typeof result.recommend_reupload === 'boolean' ? result.recommend_reupload : null,
         reupload_reason_code: result.reupload_reason_code || null,
+        capabilities: result.capabilities || null,
         mistakes: result.mistakes,
         good_plays: Array.isArray(result.good_plays) ? result.good_plays : [],
         verdicts: Array.isArray(result.verdicts) ? result.verdicts : result.mistakes,
         summary: result.summary,
         evaluations: result.evaluations || {},
+        ...(result.fromPrecomputed ? { fromPrecomputed: true } : {}),
       });
     } catch (err) {
       next(err);

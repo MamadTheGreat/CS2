@@ -65,8 +65,57 @@ const STARTERS_FA = [
   'یک هدف مشخص برای بازی بعدی پیشنهاد بده',
 ];
 
+function stripLeakedCoachJson(raw) {
+  let text = String(raw || '');
+  if (!text.includes('{')) return text;
+  text = text.replace(/```(?:json)?\s*\{\s*"(?:goalSuggestions|followUps|options|responseShape|needsClarification|proposedActions|reply)"[\s\S]*?```/gi, '');
+  const keyStartRe = /\{\s*"(?:goalSuggestions|followUps|options|responseShape|needsClarification|proposedActions|reply)"\s*:/g;
+  const removals = [];
+  let match;
+  while ((match = keyStartRe.exec(text)) !== null) {
+    const startIdx = match.index;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let endIdx = -1;
+    for (let i = startIdx; i < text.length; i += 1) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i;
+          break;
+        }
+      }
+    }
+    if (endIdx > startIdx) {
+      removals.push([startIdx, endIdx + 1]);
+      keyStartRe.lastIndex = endIdx + 1;
+    }
+  }
+  if (removals.length > 0) {
+    let rebuilt = '';
+    let cursor = 0;
+    for (const [s, e] of removals) {
+      rebuilt += text.slice(cursor, s).replace(/\s*[:：]\s*$/, '');
+      cursor = e;
+    }
+    rebuilt += text.slice(cursor);
+    text = rebuilt.trim();
+  }
+  return text;
+}
+
 function formatSafeReplyText(raw) {
-  const safe = esc(raw || '');
+  const safe = esc(stripLeakedCoachJson(raw));
   return safe
     .replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>')
     .replace(/\n/g, '<br>');

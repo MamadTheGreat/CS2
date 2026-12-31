@@ -1081,6 +1081,56 @@ async function finalizeActiveDemoMatch(expectedToken = activeVm.runToken) {
   }
 }
 
+function formatUploadProgressDetail(progress, locale = getLocale(), fallbackText = '') {
+  const raw = String(progress?.detail || '').trim();
+  const stage = String(progress?.stage || '').toLowerCase();
+  const isEn = String(locale || '').toLowerCase().startsWith('en');
+  if (!isEn) return raw || fallbackText;
+  if (raw && !/[\u0600-\u06FF]/.test(raw)) return raw;
+
+  const pairMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:از|\/)\s*(\d+(?:\.\d+)?)\s*(?:MB|مگابایت)/i);
+  const singleMb = raw.match(/(\d+(?:\.\d+)?)\s*(?:MB|مگابایت)/i);
+  const chunkMatch = raw.match(/بخش\s*(\d+)\s*از\s*(\d+)/);
+
+  if (pairMatch && /دانلود/.test(raw)) return `Downloading from Steam: ${pairMatch[1]} / ${pairMatch[2]} MB`;
+  if (pairMatch && /گوگل درایو|انتقال/.test(raw)) return `Direct server-to-Drive transfer: ${pairMatch[1]} / ${pairMatch[2]} MB`;
+  if (chunkMatch) return `Uploading chunk ${chunkMatch[1]} of ${chunkMatch[2]}`;
+  if (/شروع استخراج/.test(raw)) return 'Starting high-speed .bz2 demo extraction...';
+  if (/آزاد شد|استخراج فایل \.dem/.test(raw) && !/کامل شد/.test(raw)) {
+    return `Decompressing .dem from .bz2${singleMb ? ` (${singleMb[1]} MB)` : ''}...`;
+  }
+  if (/کامل شد/.test(raw) && /\.dem/i.test(raw)) {
+    return `Extracted .dem file${singleMb ? ` (${singleMb[1]} MB)` : ''}`;
+  }
+  if (/باز کردن فایل دمو|خواندن هدر/.test(raw)) return 'Opening demo file and reading CS2 header...';
+  if (/آماده‌سازی دیکدر/.test(raw)) return 'Validating demo file and initializing decoder...';
+  if (/فهرست‌برداری رویدادها/.test(raw)) return 'Indexing demo events...';
+  if (/دیکدینگ کامل کیل‌ها/.test(raw)) return 'Decoding kills, damage, utility, and rounds...';
+  if (/مسیر حرکت نیدها|اسموک‌ها/.test(raw)) return 'Extracting grenade and smoke trajectories...';
+  if (/دسته‌بندی رویدادها|بازسازی جدول راندها/.test(raw)) return 'Categorizing events and rebuilding round timeline...';
+  if (/فریم‌های بازپخش|بردار حرکت/.test(raw)) return 'Extracting movement vectors and 2D replay frames...';
+  if (/replay\.bin\.gz|فشرده‌سازی ریپلی/.test(raw)) return 'Compressing binary replay (replay.bin.gz)...';
+  if (/ساخت فایل شواهد عمیق/.test(raw)) return 'Building deep.json and overview.json analytics...';
+  if (/ذخیره فایل شواهد عمیق/.test(raw)) return 'Saving deep evidence archive (deep.json)...';
+  if (/ذخیره فایل خلاصه/.test(raw)) return 'Saving match summary (overview.json)...';
+  if (/با موفقیت آماده شدند|با موفقیت پردازش شد/.test(raw)) return 'Demo processed successfully.';
+  if (/خواندن فایل‌های خروجی/.test(raw)) return 'Reading generated JSON outputs and matching players...';
+  if (/آماده‌سازی جدول آمار/.test(raw)) return 'Preparing match scoreboard and round analytics...';
+  if (/برقراری ارتباط|اتصال به سرور/.test(raw)) return 'Connecting to replay server...';
+  if (/آماده‌سازی دانلود مستقیم/.test(raw)) return 'Preparing direct demo download from Steam...';
+  if (/آماده دریافت تکه‌ها/.test(raw)) return 'Ready to receive demo file chunks...';
+  if (/کش ناشناس/.test(raw)) return 'Reusing verified anonymous match cache...';
+  if (/ارتباط قطع شد/.test(raw)) return 'Connection dropped — resuming demo download...';
+
+  if (stage === 'uploading') return singleMb ? `Downloading from Steam: ${singleMb[1]} MB received...` : 'Downloading replay from Steam...';
+  if (stage === 'decompressing') return 'Decompressing .dem archive...';
+  if (stage === 'decoding') return 'Decoding demo events & rounds...';
+  if (stage === 'generating') return 'Generating match analytics...';
+  if (stage === 'finalizing') return 'Finalizing match outputs...';
+  if (stage === 'ready') return 'Demo processed and ready.';
+  return fallbackText || 'Processing demo...';
+}
+
 async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runToken) {
   if (!jobId || expectedToken !== activeVm.runToken) return;
   try {
@@ -1099,7 +1149,7 @@ async function pollActiveExtractionStatus(jobId, expectedToken = activeVm.runTok
       String(st?.progress?.stage || '') === 'uploading'
         ? (getLocale() === 'fa' ? 'در حال دانلود فایل دمو از استیم...' : 'Downloading replay from Steam...')
         : (getLocale() === 'fa' ? 'در حال استخراج راندها...' : 'Extracting rounds & zones...');
-    activeVm.progressDetail = String(st?.progress?.detail || defaultDetail);
+    activeVm.progressDetail = formatUploadProgressDetail(st?.progress, getLocale(), defaultDetail);
 
     if (st?.status === 'ready') {
       activeVm.preview = st.preview || {};
@@ -1322,7 +1372,9 @@ async function startActiveRunFromUrl(rawUrl) {
       const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, res.progress, res.status);
       activeVm.steps = synced.steps;
       activeVm.progressPct = synced.progressPct;
-      if (res.progress.detail) activeVm.progressDetail = res.progress.detail;
+      if (res.progress.detail) {
+        activeVm.progressDetail = formatUploadProgressDetail(res.progress, getLocale(), activeVm.progressDetail);
+      }
     }
     notifyPaint();
     activePollTimer = setTimeout(() => void pollActiveExtractionStatus(res.jobId, token), 700);
@@ -1347,7 +1399,11 @@ async function tryResumeStoredOrCachedJob() {
         const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, st.progress, st.status);
         activeVm.steps = synced.steps;
         activeVm.progressPct = synced.progressPct;
-        activeVm.progressDetail = String(st.progress?.detail || (getLocale() === 'fa' ? 'در حال ادامهٔ پردازش...' : 'Resuming demo job...'));
+        activeVm.progressDetail = formatUploadProgressDetail(
+          st.progress,
+          getLocale(),
+          getLocale() === 'fa' ? 'در حال ادامهٔ پردازش...' : 'Resuming demo job...'
+        );
         notifyPaint();
         emitUploadTourEvent('demo-busy', { phase: st.status === 'ready' ? 'awaiting' : 'resume' });
         await pollActiveExtractionStatus(storedJobId, activeVm.runToken);
@@ -1370,7 +1426,11 @@ async function tryResumeStoredOrCachedJob() {
       const synced = syncStepsFromServerProgress(activeVm.steps, activeVm.progressPct, job.progress, job.status);
       activeVm.steps = synced.steps;
       activeVm.progressPct = synced.progressPct;
-      activeVm.progressDetail = String(job.progress?.detail || (getLocale() === 'fa' ? 'بازیابی وضعیت پردازش...' : 'Restoring active demo job...'));
+      activeVm.progressDetail = formatUploadProgressDetail(
+        job.progress,
+        getLocale(),
+        getLocale() === 'fa' ? 'بازیابی وضعیت پردازش...' : 'Restoring active demo job...'
+      );
       notifyPaint();
       emitUploadTourEvent('demo-busy', { phase: 'resume' });
       await pollActiveExtractionStatus(job.jobId, activeVm.runToken);

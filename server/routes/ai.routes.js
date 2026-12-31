@@ -93,6 +93,175 @@ import {
   wrapUntrustedData,
 } from '../services/ai-context.js';
 
+const COACH_JSON_KEYS = [
+  'goalSuggestions',
+  'followUps',
+  'options',
+  'responseShape',
+  'needsClarification',
+  'allowMultiple',
+  'proposedActions',
+  'reply',
+];
+
+function findBalancedJsonEnd(text, startIdx) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function hasCoachSchemaKey(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+  return COACH_JSON_KEYS.some((k) => Object.prototype.hasOwnProperty.call(obj, k));
+}
+
+function stripEmbeddedCoachJsonBlocks(input) {
+  let text = String(input || '');
+  const extracted = [];
+
+  // 1) Strip fenced ```json { ... } ``` blocks containing coach schema keys
+  text = text.replace(/```(?:json)?\s*(\{[\s\S]*?\})\s*```/gi, (full, body) => {
+    const obj = safeJson(body, null);
+    if (hasCoachSchemaKey(obj)) {
+      extracted.push(obj);
+      return '';
+    }
+    return full;
+  });
+
+  // 2) Scan for raw JSON objects starting with a known coach schema key (e.g. {"goalSuggestions": [...]})
+  const keyStartRe = /\{\s*"(?:goalSuggestions|followUps|options|responseShape|needsClarification|proposedActions|reply)"\s*:/g;
+  const removals = [];
+  let match;
+  while ((match = keyStartRe.exec(text)) !== null) {
+    const startIdx = match.index;
+    const endIdx = findBalancedJsonEnd(text, startIdx);
+    if (endIdx <= startIdx) continue;
+    const candidate = text.slice(startIdx, endIdx + 1);
+    const obj = safeJson(candidate, null);
+    if (hasCoachSchemaKey(obj)) {
+      extracted.push(obj);
+      removals.push([startIdx, endIdx + 1]);
+      keyStartRe.lastIndex = endIdx + 1;
+    }
+  }
+
+  if (removals.length > 0) {
+    let rebuilt = '';
+    let cursor = 0;
+    for (const [s, e] of removals) {
+      let chunk = text.slice(cursor, s);
+      // Drop dangling ":" or "：" directly introducing the stripped JSON payload
+      chunk = chunk.replace(/\s*[:：]\s*$/, '');
+      rebuilt += chunk;
+      cursor = e;
+    }
+    rebuilt += text.slice(cursor);
+    text = rebuilt;
+  }
+
+  text = text
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+
+  return { text, extracted };
+}
+
+export function extractStructuredCoachPayload(rawOutput) {
+  const raw = String(rawOutput || '');
+  const topParsed = safeJson(raw, null);
+  if (topParsed && typeof topParsed === 'object' && typeof topParsed.reply === 'string') {
+    const stripped = stripEmbeddedCoachJsonBlocks(topParsed.reply);
+    const merged = { ...topParsed, reply: stripped.text };
+    for (const extra of stripped.extracted) {
+      if (
+        (!Array.isArray(merged.goalSuggestions) || merged.goalSuggestions.length === 0) &&
+        Array.isArray(extra.goalSuggestions) &&
+        extra.goalSuggestions.length > 0
+      ) {
+        merged.goalSuggestions = extra.goalSuggestions;
+      }
+      if (
+        (!Array.isArray(merged.followUps) || merged.followUps.length === 0) &&
+        Array.isArray(extra.followUps) &&
+        extra.followUps.length > 0
+      ) {
+        merged.followUps = extra.followUps;
+      }
+      if (
+        (!Array.isArray(merged.options) || merged.options.length === 0) &&
+        Array.isArray(extra.options) &&
+        extra.options.length > 0
+      ) {
+        merged.options = extra.options;
+      }
+    }
+    return merged;
+  }
+
+  const stripped = stripEmbeddedCoachJsonBlocks(raw);
+  if (stripped.extracted.length > 0) {
+    const merged = {
+      reply: stripped.text,
+      responseShape: 'text',
+      needsClarification: false,
+      allowMultiple: false,
+      options: [],
+      followUps: [],
+      goalSuggestions: [],
+    };
+    for (const extra of stripped.extracted) {
+      if (typeof extra.reply === 'string' && extra.reply.trim() && !merged.reply) {
+        merged.reply = extra.reply.trim();
+      }
+      if (typeof extra.responseShape === 'string' && extra.responseShape.trim()) {
+        merged.responseShape = extra.responseShape;
+      }
+      if (typeof extra.needsClarification === 'boolean') {
+        merged.needsClarification = extra.needsClarification;
+      }
+      if (typeof extra.allowMultiple === 'boolean') {
+        merged.allowMultiple = extra.allowMultiple;
+      }
+      if (Array.isArray(extra.options) && extra.options.length > 0) {
+        merged.options = extra.options;
+      }
+      if (Array.isArray(extra.followUps) && extra.followUps.length > 0) {
+        merged.followUps = extra.followUps;
+      }
+      if (Array.isArray(extra.goalSuggestions) && extra.goalSuggestions.length > 0) {
+        merged.goalSuggestions = extra.goalSuggestions;
+      }
+    }
+    return merged;
+  }
+
+  return null;
+}
+
 export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, geminiClientFactory = null }) {
   const policy = createPolicyRouter(app, { requirePlayerAuth });
 
@@ -1289,7 +1458,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             '۶. پیشنهاد هدف‌های قابل‌تأیید برای داشبورد (`goalSuggestions`):',
             '- هر زمان کاربر درخواست «ثبت/پیشنهاد هدف بازی بعدی» کرد، یا در ادامهٔ پیام‌های هدف‌گذاری دربارهٔ شخصی‌سازی/تغییر/اولویت‌بندی اهداف با شما صحبت کرد، آرایهٔ `goalSuggestions` را پر کنید (در درخواست اولیهٔ پیشنهاد هدف، **دقیقاً ۵ هدف اولویت‌دار** بر اساس عملکرد کل بازی‌های ثبت‌شده و شکاف‌های واقعی رنک/دمو با `priority` از 1 تا 5 تولید کنید).',
             '- هر آیتم در `goalSuggestions` شامل: `id` کوتاه، `text` (متن فارسی شفاف و اجرایی هدف)، `metricKey` (از enum معتبر)، `baselineValue` (عدد واقعی از داده‌های موجود یا null)، `targetValue` (هدف عددی منطقی و قابل‌دستیابی یا null)، `rationale` (دلیل کوتاه ۱ جمله‌ای با استناد به آمار بازیکن) و `priority` (۱ تا ۵) باشد.',
-            '- در گفتگوی پیگیری (مثلاً وقتی بازیکن می‌گوید «روی مپ اینفرنو تمرکز کن» یا «آسان‌ترش کن»)، فهرست به‌روزرسانی‌شدهٔ `goalSuggestions` را مطابق خواستهٔ جدیدش دوباره برگردانید تا بتواند مستقیماً از همین چت انتخاب و ثبت کند. برای سؤال‌های عادی غیرهدف‌گذاری، `goalSuggestions` را `[]` بگذارید.',
+            '- در گفتگوی پیگیری (مثلاً وقتی بازیکن می‌گوید «روی مپ اینفرنو تمرکز کن» یا «آسان‌ترش کن»)، فهرست به‌روزرسانی‌شدهٔ `goalSuggestions` را مطابق خواستهٔ جدیدش دوباره برگردانید تا بتواند مستقیماً از همین چت انتخاب و ثبت کند. برای سؤال‌های عادی غیرهدف‌گذاری (از جمله بررسی یک اشتباه راندی)، `goalSuggestions` را `[]` بگذارید.',
+            '- **مهم:** هرگز JSON خام مثل `{"goalSuggestions": [...]}` یا نقل‌قول منبع فنی را داخل متن قابل‌مشاهدهٔ `reply` چاپ نکنید (مگر کاربر صریحاً منبع/JSON بخواهد).',
             '',
             '۷. ابزارهای اکشن مجاز مربی (`ALLOWLISTED_COACH_TOOLS` — حالت پیش‌فرض `proposal`):',
             '- فقط ۶ ابزار اکشن مجاز زیر در اختیار شماست (`<= 3` فراخوانی در کل یک پیام): `open_radar_replay` (پخش راند/ثانیه/`tick` و بازیکنِ `focusPlayerId` روی رادار)، `highlight_mistake_evidence` (هایلایت اشتباه راندی)، `draw_strat_diagram` (رسم شماتیک روی بوم `1024x1024`؛ هنگام پیشنهاد اصلاح جایگیری/یوتیلیتی، موقعیت پیشنهادی `After` را در `elements` و در صورت داشتن مختصات واقعی دمو موقعیت قبلی `Before` را در `beforeElements` همراه `sourceContext` ارسال کن)، `propose_goal` (پیشنهاد کارت هدف قابل‌تأیید)، `propose_practice_todos` (پیشنهاد تا ۵ تمرین)، و `compare_two_matches` (مقایسهٔ دو مچ واقعی).',
@@ -1365,7 +1535,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             '6. Interactive Dashboard Goal Proposals (`goalSuggestions`):',
             '- Whenever the player asks to set/propose/suggest next-match goals, or continues chatting to customize/refine proposed goals, populate `goalSuggestions` (on initial goal-setting requests, provide **exactly 5 prioritized, data-grounded goals** ordered by impact across all recorded matches, with `priority` 1..5).',
             '- Each item must include: `id`, `text` (clear actionable goal sentence), `metricKey` (from the allowed enum), `baselineValue` (verified number from context or null), `targetValue` (realistic next-match target or null), `rationale` (1 short evidence-backed sentence), and `priority` (1-5).',
-            '- On follow-up refinement turns (e.g., "focus on Inferno", "make them easier"), return the updated `goalSuggestions` list so the player can select and confirm directly from chat. For normal non-goal questions, leave `goalSuggestions: []`.',
+            '- On follow-up refinement turns (e.g., "focus on Inferno", "make them easier"), return the updated `goalSuggestions` list so the player can select and confirm directly from chat. For normal non-goal questions (including reviewing a round mistake), leave `goalSuggestions: []`.',
+            '- IMPORTANT: Never print raw JSON such as `{"goalSuggestions": [...]}` or unrequested technical source dumps inside the visible `reply` prose.',
             '',
             '7. Allowlisted Coach Action Tools (`ALLOWLISTED_COACH_TOOLS` — Default `proposal` Mode):',
             '- You have access ONLY to the 6 allowlisted action tools (strict cap `<= 3` calls per message): `open_radar_replay` (pass exact `roundNumber`, `startSec`, and when known `tick` / `criticalMomentId` / `focusPlayerId`), `highlight_mistake_evidence`, `draw_strat_diagram` (1024x1024 canvas preview: place the suggested `After` adjustment in `elements` and, when grounded in demo/scene coordinates, the actual `Before` positions in `beforeElements` plus optional `sourceContext`), `propose_goal`, `propose_practice_todos` (max 5 items), and `compare_two_matches`.',
@@ -2002,7 +2173,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         'custom',
       ]);
 
-      const parsed = safeJson(rawOutput, null);
+      const parsed = extractStructuredCoachPayload(rawOutput);
       let replyText = '';
       let options = [];
       let needsClarification = false;
