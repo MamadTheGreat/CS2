@@ -1916,6 +1916,25 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
       .join('\n');
   }
 
+  const mateCallout = typeof mistake.evidence?.teammate_callout === 'string' && mistake.evidence.teammate_callout.trim()
+    ? mistake.evidence.teammate_callout.trim()
+    : null;
+  const matePathM = Number.isFinite(Number(mistake.evidence?.teammate_nearest_path_m))
+    ? Number(mistake.evidence.teammate_nearest_path_m)
+    : null;
+  const mateTravelSec = Number.isFinite(Number(mistake.evidence?.teammate_trade_travel_sec))
+    ? Number(mistake.evidence.teammate_trade_travel_sec)
+    : null;
+  const mateSpaceNote = (mistake.code === 'MISSED_TRADE_OPPORTUNITY' || (mistake.code === 'UNTRADED_ISOLATED_DEATH' && matePathM !== null))
+    ? (matePathM !== null
+      ? (isFa
+        ? `- نکتهٔ فضایی: مسیر پیاده‌روی واقعی روی نقشه حدود ${matePathM} متر${mateTravelSec !== null ? ` (~${mateTravelSec} ثانیه دویدن)` : ''} است${mateCallout ? ` · مکان هم‌تیمی نزدیک: ${mateCallout}` : ''}.`
+        : `- Spatial note: actual walkable nav path is ~${matePathM}m${mateTravelSec !== null ? ` (~${mateTravelSec}s run)` : ''}${mateCallout ? ` · nearest teammate zone: ${mateCallout}` : ''}.`)
+      : (isFa
+        ? `- نکتهٔ فضایی: فاصلهٔ ثبت‌شده خط مستقیم روی همان طبقه است (نه مسیر پیاده‌روی واقعی)${mateCallout ? ` · مکان هم‌تیمی نزدیک: ${mateCallout}` : ''}. اگر هم‌تیمی در زون متفاوتی بوده یا دیوار مانع دید بوده، این را صراحتاً لحاظ کن.`
+        : `- Spatial note: distance is straight-line on the same level (not walkable pathing)${mateCallout ? ` · nearest teammate zone: ${mateCallout}` : ''}. Factor in walls or separate rooms if the teammate was in a different zone.`))
+    : '';
+
   if (isFa) {
     return [
       `این اشتباه راندی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
@@ -1923,6 +1942,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
       perspectiveLine,
       `- زمان/مکان: ${roundPart} · ${callout} · شدت: ${sevLabel}`,
       detail ? `- جزئیات دمو: ${detail}` : '',
+      mateSpaceNote,
       'بگو دلیل اصلی این خطا چیست و یک تمرین عملی دقیق برای تکرار نشدن آن بده.',
     ]
       .filter(Boolean)
@@ -1934,6 +1954,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
     perspectiveLine,
     `- Context: ${roundPart} · ${callout} · severity: ${sevLabel}`,
     detail ? `- Demo detail: ${detail}` : '',
+    mateSpaceNote,
     'Explain why this happened and give one concrete drill to stop repeating it.',
   ]
     .filter(Boolean)

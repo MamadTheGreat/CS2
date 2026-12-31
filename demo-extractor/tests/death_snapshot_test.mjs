@@ -332,6 +332,59 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
   assert.deepEqual(wallKill.data.support_teammate_ids, ['steam:602']);
   pass('Mirage wall occlusion: blocked_by_wall verified via replay_snapshots primary path');
 
+  // 6b) Nuke Lobby vs Yard (~7.5m straight-line same-deck) MUST be blocked_by_wall & record teammate_nearest_callout
+  const nukeWallParsed = makeBaseParsed({
+    mapName: 'de_nuke',
+    players: [
+      { steamid: '611', name: 'T1', team_name: 'Alpha', side: 'T' },
+      { steamid: '612', name: 'T2', team_name: 'Alpha', side: 'T' },
+      { steamid: '711', name: 'CT1', team_name: 'Bravo', side: 'CT' },
+    ],
+    rounds: [
+      { round_num: 1, start_tick: 1000, freeze_end_tick: 1400, end_tick: 3000, official_end_tick: 3200, winner_side: 'CT', winner_team_name: 'Bravo' },
+      { round_num: 2, start_tick: 4000, freeze_end_tick: 4400, end_tick: 6000, official_end_tick: 6200, winner_side: 'CT', winner_team_name: 'Bravo' },
+    ],
+    kills: [
+      // R1: T1 in Lobby (rx:515, ry:592 -> world 152, -1258), T2 in pure Yard (rx:548, ry:621 -> world 383, -1460) ~7.8m
+      {
+        round_num: 1, tick: 2000,
+        attacker_steamid: '711', attacker_side: 'CT', victim_steamid: '611', victim_side: 'T',
+        weapon: 'm4a1_silencer',
+        attacker_position: { x: 152, y: -900, z: -416 },
+        victim_position: { x: 152, y: -1258, z: -416 },
+      },
+      // R2: T1 in west Lobby (rx:440, ry:585 -> world -373, -1208), T2 in Outside (rx:440, ry:626 -> world -373, -1495) ~7.3m
+      {
+        round_num: 2, tick: 5000,
+        attacker_steamid: '711', attacker_side: 'CT', victim_steamid: '611', victim_side: 'T',
+        weapon: 'm4a1_silencer',
+        attacker_position: { x: -373, y: -900, z: -416 },
+        victim_position: { x: -373, y: -1208, z: -416 },
+      },
+    ],
+  });
+  nukeWallParsed.datasets.replay_snapshots = [
+    { round_num: 1, tick: 1998, steamid: '611', x: 152, y: -1258, z: -416, active_weapon: 'weapon_ak47', alive: true },
+    { round_num: 1, tick: 1998, steamid: '612', x: 383, y: -1460, z: -416, active_weapon: 'weapon_ak47', alive: true },
+    { round_num: 2, tick: 4998, steamid: '611', x: -373, y: -1208, z: -416, active_weapon: 'weapon_ak47', alive: true },
+    { round_num: 2, tick: 4998, steamid: '612', x: -373, y: -1495, z: -416, active_weapon: 'weapon_ak47', alive: true },
+  ];
+  const { deep: nukeWallDeep } = buildAiPairFromParsed(nukeWallParsed, { overviewFile: 'nw.ov.json', deepFile: 'nw.dp.json' });
+  const nwKill1 = getKillsByRound(nukeWallDeep, 1)[0];
+  assert.ok(nwKill1.data.teammate_nearest_m < 8.5, `Expected close straight-line distance, got ${nwKill1.data.teammate_nearest_m}`);
+  assert.equal(nwKill1.data.wall_blocked_support, true);
+  assert.equal(nwKill1.data.tradeable_window, false);
+  assert.equal(nwKill1.data.trade_window_status, 'blocked_by_wall');
+  assert.equal(nwKill1.data.teammate_nearest_callout, 'Yard');
+
+  const nwKill2 = getKillsByRound(nukeWallDeep, 2)[0];
+  assert.ok(nwKill2.data.teammate_nearest_m < 8.5, `Expected close straight-line distance, got ${nwKill2.data.teammate_nearest_m}`);
+  assert.equal(nwKill2.data.wall_blocked_support, true);
+  assert.equal(nwKill2.data.tradeable_window, false);
+  assert.equal(nwKill2.data.trade_window_status, 'blocked_by_wall');
+  assert.equal(nwKill2.data.teammate_nearest_callout, 'Outside');
+  pass('Nuke Lobby vs Yard & west Lobby vs Outside (<8.5m): blocked_by_wall + teammate_nearest_callout verified');
+
   // 7) Legacy match with NO player_ticks, NO death_inventories, NO blinds
   const legacyParsed = makeBaseParsed({
     mapName: 'de_inferno',

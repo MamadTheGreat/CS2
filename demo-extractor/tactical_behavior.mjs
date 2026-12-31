@@ -16,7 +16,7 @@
  * with has_positional_evidence: false and confidence: 'none'.
  */
 
-import { normalizeMapName } from './map_callouts.mjs';
+import { normalizeMapName, resolveAreaCallout } from './map_callouts.mjs';
 import {
   DEFAULT_SMOKE_RADIUS_U,
   UNITS_PER_METER,
@@ -29,6 +29,13 @@ import {
   loadMapTactics,
   toRadarPointWithLevel,
 } from './tactical_geometry.mjs';
+import {
+  DEFAULT_COMBAT_SPEED_U_PER_S,
+  DEFAULT_TRADE_PATH_MAX_M,
+  DEFAULT_TRADE_TRAVEL_MAX_SEC,
+  computeWalkablePath,
+  hasNavGrid,
+} from './tactical_nav.mjs';
 
 export const DEFAULT_BEHAVIOR_WINDOW_SEC = 7.0;
 export const MIN_BEHAVIOR_WINDOW_SEC = 5.0;
@@ -818,12 +825,17 @@ function emptyDeathSupportResult(reason, { isTraded = false, aliveTeammatesCount
     same_deck_teammates_count: null,
     teammate_nearest_id: null,
     teammate_nearest_m: null,
+    teammate_nearest_callout: null,
+    teammate_nearest_path_m: null,
+    teammate_trade_travel_sec: null,
     teammates_within_trade_m: null,
     tradeable_window: forcedSolo ? false : null,
     crossfire_support: forcedSolo ? false : null,
     crossfire_teammate_ids: [],
     nearby_teammate_ids: [],
     smoke_blocked_support: false,
+    wall_blocked_support: false,
+    path_blocked_support: false,
     is_clutch_forced_solo: forcedSolo,
     support_classification: isTraded ? 'traded' : (forcedSolo ? 'clutch_solo' : 'unknown'),
   };
@@ -937,10 +949,33 @@ export function analyzeDeathSupportContext({
     allowRampDz,
   });
 
+  const navAvailable = hasNavGrid(normMap);
+  const tradePathMaxM = finiteOrNull(options.tradePathMaxM) ?? DEFAULT_TRADE_PATH_MAX_M;
+  const tradeTravelMaxSec = finiteOrNull(options.tradeTravelMaxSec) ?? DEFAULT_TRADE_TRAVEL_MAX_SEC;
+  const combatSpeedUPerS = finiteOrNull(options.combatSpeedUPerS) ?? DEFAULT_COMBAT_SPEED_U_PER_S;
+
+  let nearestMatePt = null;
+  let nearestMateCallout = null;
+  let nearestMateNav = null;
+  if (nearestMate?.teammate) {
+    nearestMatePt = toRadarPointWithLevel(normMap, nearestMate.teammate, { space: options.space || 'auto' });
+    if (nearestMatePt && Number.isFinite(nearestMatePt.x) && Number.isFinite(nearestMatePt.y)) {
+      nearestMateCallout = resolveAreaCallout(normMap, nearestMatePt.x, nearestMatePt.y, nearestMatePt.z) || null;
+    }
+    if (navAvailable && nearestMatePt && nearestMatePt.level !== null) {
+      nearestMateNav = computeWalkablePath(normMap, nearestMatePt, victimPt, {
+        space: 'radar',
+        speedUPerS: combatSpeedUPerS,
+        maxExpansions: options.maxNavExpansions,
+      });
+    }
+  }
+
   let sameDeckCount = 0;
   let tradeableCount = 0;
   let smokeBlockedSupport = false;
   let wallBlockedSupport = false;
+  let pathBlockedSupport = false;
   const crossfireMateIds = [];
   const nearbyMates = [];
 
@@ -948,8 +983,44 @@ export function analyzeDeathSupportContext({
     const dVictim = computeSameDeckDistance(normMap, victimPt, mate, { allowRampDz });
     if (!dVictim.same_deck || dVictim.distance_m === null) continue;
     sameDeckCount += 1;
+
+    const matePt = toRadarPointWithLevel(normMap, mate, { space: options.space || 'auto' });
+    const wallBlockedVictim = Boolean(matePt && isSegmentBlockedByWall(normMap, matePt, victimPt, {
+      level: victimPt.level,
+      kind: 'sight',
+      space: 'auto',
+    }));
+
     if (dVictim.distance_m <= tradeRadiusM) {
-      tradeableCount += 1;
+      if (wallBlockedVictim) {
+        wallBlockedSupport = true;
+      } else if (navAvailable && matePt && matePt.level !== null) {
+        const isNearestObj = nearestMate?.teammate && (
+          mate === nearestMate.teammate ||
+          (mate.player_id != null && String(mate.player_id) === String(nearestMate.player_id))
+        );
+        const mateNav = (isNearestObj && nearestMateNav)
+          ? nearestMateNav
+          : computeWalkablePath(normMap, matePt, victimPt, {
+            space: 'radar',
+            speedUPerS: combatSpeedUPerS,
+            maxExpansions: options.maxNavExpansions,
+          });
+        const pathFeasible = !mateNav.available
+          || (
+            mateNav.reachable === true
+            && mateNav.path_m !== null
+            && mateNav.path_m <= tradePathMaxM
+            && (mateNav.travel_sec === null || mateNav.travel_sec <= tradeTravelMaxSec)
+          );
+        if (!pathFeasible) {
+          pathBlockedSupport = true;
+        } else {
+          tradeableCount += 1;
+        }
+      } else {
+        tradeableCount += 1;
+      }
     }
     if (dVictim.distance_m <= supportRadiusM) {
       const mateIdStr = String(mate.player_id ?? mate.steamid ?? mate.id ?? '');
@@ -964,7 +1035,6 @@ export function analyzeDeathSupportContext({
       continue;
     }
 
-    const matePt = toRadarPointWithLevel(normMap, mate, { space: options.space || 'auto' });
     if (!matePt) continue;
 
     // Crossfire geometry: teammate either forms a genuine angle (>=25 deg) onto the attacker
@@ -1018,6 +1088,13 @@ export function analyzeDeathSupportContext({
     ? 'high'
     : 'medium';
 
+  const nearestMatePathM = (nearestMateNav?.available && nearestMateNav.reachable)
+    ? nearestMateNav.path_m
+    : null;
+  const nearestMateTravelSec = (nearestMateNav?.available && nearestMateNav.reachable)
+    ? nearestMateNav.travel_sec
+    : null;
+
   return {
     has_positional_evidence: true,
     insufficient_reason: null,
@@ -1026,6 +1103,9 @@ export function analyzeDeathSupportContext({
     same_deck_teammates_count: sameDeckCount,
     teammate_nearest_id: nearestMate?.player_id != null ? String(nearestMate.player_id) : null,
     teammate_nearest_m: nearestMate?.distance_m ?? null,
+    teammate_nearest_callout: nearestMateCallout,
+    teammate_nearest_path_m: nearestMatePathM,
+    teammate_trade_travel_sec: nearestMateTravelSec,
     teammates_within_trade_m: tradeableCount,
     tradeable_window: tradeableWindow,
     crossfire_support: crossfireSupport,
@@ -1033,6 +1113,7 @@ export function analyzeDeathSupportContext({
     nearby_teammate_ids: nearbyTeammateIds,
     smoke_blocked_support: smokeBlockedSupport,
     wall_blocked_support: wallBlockedSupport,
+    path_blocked_support: pathBlockedSupport,
     is_clutch_forced_solo: false,
     support_classification: classification,
   };

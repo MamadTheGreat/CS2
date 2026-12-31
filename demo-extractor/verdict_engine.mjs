@@ -60,6 +60,8 @@ export const V7_GOOD_PLAY_CODES = Object.freeze([
 export const V7_VERDICT_THRESHOLDS = Object.freeze({
   isolatedDeathMaxSec: 45.0,
   missedTradeMaxMeters: 14.0,
+  missedTradeNavMaxMeters: 16.0,
+  missedTradeNavMaxTravelSec: 3.2,
   sameDeckMaxDzUnits: 130,
   postPlantOverpeekMinBombTimeSec: 12.0,
   postPlantOffSiteDistUnits: 450,
@@ -1747,13 +1749,32 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             .map((entry) => normalizePlayerId(typeof entry === 'object' ? (entry.player_id || entry.steamid) : entry))
             .filter((pid) => pid && pid !== victimId)
         ));
+        const wallBlockedFlag = kEv.data?.wall_blocked_support === true;
+        const pathBlockedFlag = kEv.data?.path_blocked_support === true;
+        const pathM = finiteNum(kEv.data?.teammate_nearest_path_m);
+        const pathSec = finiteNum(kEv.data?.teammate_trade_travel_sec);
+        const nearestMateCallout = typeof kEv.data?.teammate_nearest_callout === 'string' && kEv.data.teammate_nearest_callout.trim()
+          ? kEv.data.teammate_nearest_callout.trim()
+          : null;
+        const hasCrossZoneTeammate = Boolean(
+          nearestMateCallout && callout && nearestMateCallout.toLowerCase() !== String(callout).trim().toLowerCase()
+        );
         const hasMissedCloseStatus = explicitStatus === 'missed_close_teammate';
         const hasMissedCloseFallback = !explicitStatus
           && deathTradeable === true
           && nearestM != null
           && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters;
+        const isPathTooFarForTrade = (
+          pathBlockedFlag
+          || (pathM != null && pathM > V7_VERDICT_THRESHOLDS.missedTradeNavMaxMeters)
+          || (pathSec != null && pathSec > V7_VERDICT_THRESHOLDS.missedTradeNavMaxTravelSec)
+        );
+        const isWallBlockedTrade = explicitStatus === 'blocked_by_wall'
+          || (wallBlockedFlag && deathTradeable !== true)
+          || isPathTooFarForTrade;
         const canEmitMissedTrade = !wasTradedV7
           && !hasCrossDeckConflict
+          && !isWallBlockedTrade
           && (hasMissedCloseStatus || hasMissedCloseFallback)
           && (aliveTeammatesCount == null || aliveTeammatesCount >= 2);
         let emittedTradeVerdictForDeath = false;
@@ -1763,9 +1784,19 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
           const assistedFlash = Boolean(kEv.data?.assistedflash ?? kEv.data?.assisted_flash ?? kEv.data?.flash_assisted);
           const victimName = playerNames.get(victimId) || null;
           const flashTag = assistedFlash ? ' (flash-assisted)' : '';
-          const tradeConf = (hasMissedCloseStatus && (supportIds.length > 0 || (nearestM != null && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters)))
+          const mateZoneTag = hasCrossZoneTeammate ? ` (in ${nearestMateCallout})` : '';
+          const navPathTag = pathM != null
+            ? ` (~${round1(pathM)}m walkable path${pathSec != null ? `, ${round1(pathSec)}s run` : ''})`
+            : '';
+          const baseTradeConf = (hasMissedCloseStatus && (supportIds.length > 0 || (nearestM != null && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters)))
             ? 'high'
             : (nearestM != null && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters ? 'high' : 'medium');
+          // Keep 'high' confidence if nav-grid confirms walkable access even across zone labels;
+          // otherwise downgrade cross-zone Euclidean distance without NavMesh to 'medium'.
+          const hasConfirmedNavPath = pathM != null && !isPathTooFarForTrade;
+          const tradeConf = (!hasConfirmedNavPath && hasCrossZoneTeammate && baseTradeConf === 'high')
+            ? 'medium'
+            : baseTradeConf;
           const tradeSev = (vicManDiff != null && vicManDiff >= 0) ? 'high' : 'medium';
           pushV7Verdict({
             code: 'MISSED_TRADE_OPPORTUNITY',
@@ -1790,14 +1821,17 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             metric_value: nearestM != null ? round1(nearestM) : null,
             event_ids: kEventId ? [kEventId] : [],
             detail: nearestM != null
-              ? `${victimName ? `${victimName} died; teammate` : 'Teammate'} was ${round1(nearestM)}m away on the same level, yet death went untraded within 5s${flashTag}.`
-              : `${victimName ? `${victimName} died; close` : 'Close'} same-level teammate failed to trade death within 5s${flashTag}.`,
+              ? `${victimName ? `${victimName} died; teammate` : 'Teammate'}${mateZoneTag} was ${round1(nearestM)}m away${navPathTag} on the same level, yet death went untraded within 5s${flashTag}.`
+              : `${victimName ? `${victimName} died; close` : 'Close'} same-level teammate${mateZoneTag} failed to trade death within 5s${flashTag}.`,
             evidence: {
               event_ids: kEventId ? [kEventId] : [],
               round_elapsed_sec: elapsedSecV7,
               victim_name: victimName,
               flash_assisted: assistedFlash,
               teammate_nearest_m: nearestM != null ? round1(nearestM) : null,
+              teammate_nearest_path_m: pathM != null ? round1(pathM) : null,
+              teammate_trade_travel_sec: pathSec != null ? round1(pathSec) : null,
+              teammate_callout: nearestMateCallout,
               same_deck: true,
               victim_level: vicDeck,
               support_teammate_ids: supportIds,
@@ -1861,7 +1895,7 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             metric_value: elapsedSecV7,
             event_ids: kEventId ? [kEventId] : [],
             detail: nearestM != null
-              ? `Died isolated at ${elapsedSecV7}s (${round1(nearestM)}m from nearest teammate) with no trade${isoFlashTag}.`
+              ? `Died isolated at ${elapsedSecV7}s (${round1(nearestM)}m straight-line${pathM != null ? `, ${round1(pathM)}m walkable` : ''} from nearest teammate) with no trade${isoFlashTag}.`
               : `Died isolated at ${elapsedSecV7}s with no teammate support to trade${isoFlashTag}.`,
             evidence: {
               event_ids: kEventId ? [kEventId] : [],
@@ -1869,6 +1903,8 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
               is_opening_death: isOpeningDeath,
               alive_teammates_count: aliveTeammatesCount,
               teammate_nearest_m: nearestM != null ? round1(nearestM) : null,
+              teammate_nearest_path_m: pathM != null ? round1(pathM) : null,
+              teammate_trade_travel_sec: pathSec != null ? round1(pathSec) : null,
               flash_assisted: isoFlashAssisted,
               trade_window_status: explicitStatus || 'isolated_no_teammate',
               man_diff: vicManDiff,

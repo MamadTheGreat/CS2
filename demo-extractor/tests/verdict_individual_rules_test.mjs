@@ -233,6 +233,120 @@ function runSuite() {
     assert.ok(p102.verdicts.some((v) => v.code === 'MISSED_TRADE_OPPORTUNITY' && v.round_number === 1));
   });
 
+  test('MISSED_TRADE_OPPORTUNITY suppresses wall-blocked trades and downgrades cross-zone confidence', () => {
+    const doc = makeDoc([
+      // R1: blocked_by_wall status -> MUST NOT emit
+      makeRound(1, [
+        {
+          event_id: 'mt_wall_1', type: 'kill', tick: 2600,
+          actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'upper', area_callout: 'Lobby', victim_area_callout: 'Lobby',
+          data: {
+            attacker_side: 'CT', victim_side: 'T',
+            trade_window_status: 'blocked_by_wall',
+            wall_blocked_support: true,
+            tradeable_window: false,
+            teammate_nearest_m: 7.4,
+            teammate_nearest_callout: 'Yard',
+            support_teammate_ids: ['steam:102'],
+            alive_teammates_count: 5,
+          },
+        },
+      ]),
+      // R2: wall_blocked_support true with tradeable_window false even if legacy status says missed_close_teammate -> MUST NOT emit
+      makeRound(2, [
+        {
+          event_id: 'mt_wall_2', type: 'kill', tick: 2600,
+          actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'upper', area_callout: 'Lobby', victim_area_callout: 'Lobby',
+          data: {
+            attacker_side: 'CT', victim_side: 'T',
+            trade_window_status: 'missed_close_teammate',
+            wall_blocked_support: true,
+            tradeable_window: false,
+            teammate_nearest_m: 7.4,
+            teammate_nearest_callout: 'Yard',
+            support_teammate_ids: ['steam:102'],
+            alive_teammates_count: 5,
+          },
+        },
+      ]),
+      // R3: unblocked cross-zone teammate (different callout) without nav-grid -> emits with medium confidence & teammate_callout recorded
+      makeRound(3, [
+        {
+          event_id: 'mt_xzone', type: 'kill', tick: 2600,
+          actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'upper', area_callout: 'Lobby', victim_area_callout: 'Lobby',
+          data: {
+            attacker_side: 'CT', victim_side: 'T',
+            trade_window_status: 'missed_close_teammate',
+            wall_blocked_support: false,
+            tradeable_window: true,
+            teammate_nearest_m: 7.4,
+            teammate_nearest_callout: 'Squeaky',
+            support_teammate_ids: ['steam:102'],
+            alive_teammates_count: 5,
+          },
+        },
+      ]),
+      // R4: walkable nav path detour > 16m -> MUST NOT emit even if straight-line <= 14m
+      makeRound(4, [
+        {
+          event_id: 'mt_nav_blocked', type: 'kill', tick: 2600,
+          actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'upper', area_callout: 'Lobby', victim_area_callout: 'Lobby',
+          data: {
+            attacker_side: 'CT', victim_side: 'T',
+            trade_window_status: 'missed_close_teammate',
+            wall_blocked_support: false,
+            path_blocked_support: true,
+            tradeable_window: false,
+            teammate_nearest_m: 8.1,
+            teammate_nearest_path_m: 42.7,
+            teammate_trade_travel_sec: 7.47,
+            teammate_nearest_callout: 'Yard',
+            support_teammate_ids: ['steam:102'],
+            alive_teammates_count: 5,
+          },
+        },
+      ]),
+      // R5: walkable nav path confirmed <= 16m across adjacent callout -> emits HIGH confidence with path metrics
+      makeRound(5, [
+        {
+          event_id: 'mt_nav_ok', type: 'kill', tick: 2600,
+          actor_id: 'steam:201', target_ids: ['steam:101'],
+          level: 'upper', area_callout: 'Mini', victim_area_callout: 'Mini',
+          data: {
+            attacker_side: 'CT', victim_side: 'T',
+            trade_window_status: 'missed_close_teammate',
+            wall_blocked_support: false,
+            path_blocked_support: false,
+            tradeable_window: true,
+            teammate_nearest_m: 7.1,
+            teammate_nearest_path_m: 7.1,
+            teammate_trade_travel_sec: 1.24,
+            teammate_nearest_callout: 'Yard',
+            support_teammate_ids: ['steam:102'],
+            alive_teammates_count: 5,
+          },
+        },
+      ]),
+    ]);
+
+    const res = evaluateMatchVerdicts(doc);
+    const mt = res.verdicts.filter((v) => v.code === 'MISSED_TRADE_OPPORTUNITY');
+    assert.equal(mt.length, 2);
+    assert.equal(mt[0].round_number, 3);
+    assert.equal(mt[0].confidence, 'medium');
+    assert.equal(mt[0].evidence.teammate_callout, 'Squeaky');
+    assert.equal(mt[0].evidence.teammate_nearest_path_m, null);
+    assert.ok(mt[0].detail.includes('in Squeaky'));
+    assert.equal(mt[1].round_number, 5);
+    assert.equal(mt[1].confidence, 'high');
+    assert.equal(mt[1].evidence.teammate_nearest_path_m, 7.1);
+    assert.equal(mt[1].evidence.teammate_trade_travel_sec, 1.2);
+  });
+
   test('REPEATED_ZONE_DEATH catches 3 consecutive rounds on same side/level and isolates upper vs lower', () => {
     const doc = makeDoc([
       // Prior 2 kills at Yard (so overall winPct = 2/5 = 40% >= 25%) + 3 consecutive T deaths R2, R3, R4 at Yard

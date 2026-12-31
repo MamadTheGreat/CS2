@@ -11798,9 +11798,13 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         if (ctx) {
           if (typeof ctx.tradeable_window === 'boolean') kEv.data.tradeable_window = ctx.tradeable_window;
           if (ctx.teammate_nearest_m != null) kEv.data.teammate_nearest_m = ctx.teammate_nearest_m;
+          if (ctx.teammate_nearest_callout != null) kEv.data.teammate_nearest_callout = ctx.teammate_nearest_callout;
+          if (ctx.teammate_nearest_path_m != null) kEv.data.teammate_nearest_path_m = ctx.teammate_nearest_path_m;
+          if (ctx.teammate_trade_travel_sec != null) kEv.data.teammate_trade_travel_sec = ctx.teammate_trade_travel_sec;
           if (typeof ctx.crossfire_support === 'boolean') kEv.data.crossfire_support = ctx.crossfire_support;
           if (typeof ctx.smoke_blocked_support === 'boolean') kEv.data.smoke_blocked_support = ctx.smoke_blocked_support;
           if (typeof ctx.wall_blocked_support === 'boolean') kEv.data.wall_blocked_support = ctx.wall_blocked_support;
+          if (ctx.path_blocked_support === true) kEv.data.path_blocked_support = true;
           if (ctx.alive_teammates_count != null) kEv.data.alive_teammates_count = ctx.alive_teammates_count;
           kEv.data.support_teammate_ids = (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0)
             ? (Array.isArray(ctx.nearby_teammate_ids) ? ctx.nearby_teammate_ids.slice(0, 4) : [])
@@ -11819,8 +11823,8 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
         } else if (ctx && (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0)) {
           if (ctx.alive_teammates_count === 0) tradeWindowStatus = 'isolated_no_teammate';
           else if (ctx.tradeable_window === true) tradeWindowStatus = 'missed_close_teammate';
+          else if (ctx.wall_blocked_support === true || ctx.path_blocked_support === true) tradeWindowStatus = 'blocked_by_wall';
           else if (ctx.smoke_blocked_support === true) tradeWindowStatus = 'blocked_by_smoke';
-          else if (ctx.wall_blocked_support === true) tradeWindowStatus = 'blocked_by_wall';
           else tradeWindowStatus = 'isolated_no_teammate';
         }
         kEv.data.trade_window_status = tradeWindowStatus;

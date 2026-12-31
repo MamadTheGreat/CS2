@@ -284,8 +284,28 @@
       "id": "nuke_wall_squeaky_outside",
       "name": "South Exterior Wall (Squeaky / Lobby vs Yard)",
       "level": "upper",
-      "from": { "x": 455, "y": 598 },
+      "from": { "x": 405, "y": 598 },
       "to": { "x": 690, "y": 598 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
+    },
+    {
+      "id": "nuke_wall_lobby_outside_south",
+      "name": "Lobby / Squeaky South Facade vs Outside / Yard",
+      "level": "upper",
+      "from": { "x": 405, "y": 622 },
+      "to": { "x": 568, "y": 622 },
+      "blocks_utility": true,
+      "blocks_sight": true,
+      "height_band": { "z_min": -495, "z_max": -260 }
+    },
+    {
+      "id": "nuke_wall_squeaky_yard_east",
+      "name": "Lobby / Squeaky East Exterior Wall vs Yard",
+      "level": "upper",
+      "from": { "x": 546, "y": 598 },
+      "to": { "x": 546, "y": 622 },
       "blocks_utility": true,
       "blocks_sight": true,
       "height_band": { "z_min": -495, "z_max": -260 }
