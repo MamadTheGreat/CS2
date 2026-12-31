@@ -16,18 +16,104 @@ import {
   evaluatePlayerVerdicts,
   buildTacticalFactSheet,
   formatTacticalFactSheetForPrompt,
+  buildSceneGroundingSummary,
+  formatSceneGroundingSummaryLine,
 } from '../demo-insights.js';
 import { computeRankBenchmarkComparison } from '../rank-engine.js';
 import { personalMapAdviceEngine, computeLobbyTacticalAnalysis } from '../map-advice.js';
 import { sanitizeRadarFocusInput } from './calibration-policy.js';
 import { computeMultiMatchTrends, compareGroupVsPersonalProfiles } from './trends-comparison.js';
-import { sanitizeCoachSceneContext } from '../../../public/js/core/coach-scene-context.js';
+import { sanitizeCoachSceneContext, sanitizeSceneSnapshot } from '../../../public/js/core/coach-scene-context.js';
 import {
   STATIC_CLUB_NAME_LEAK_RE,
   containsClubNameLeak,
   extractDynamicClubTerms,
+  scrubClubLeakText,
   scrubClubLeaksInValue,
 } from '../ai-tools/ownership-guard.js';
+
+const FORBIDDEN_SNAPSHOT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasForbiddenSnapshotKeyDeep(node, depth = 0) {
+  if (depth > 6 || !node || typeof node !== 'object') return false;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (hasForbiddenSnapshotKeyDeep(item, depth + 1)) return true;
+    }
+    return false;
+  }
+  for (const key of Object.keys(node)) {
+    if (FORBIDDEN_SNAPSHOT_KEYS.has(key)) return true;
+    if (hasForbiddenSnapshotKeyDeep(node[key], depth + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Server-side security & solo_pro anti-leak sanitizer for `CoachSceneContext.sceneSnapshot` (Action 1.1.4).
+ * - Rejects `null`/`undefined`/invalid objects or deep prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
+ * - Enforces hard numeric ranges (`radarX/Y ∈ [0..1024]`, `hp ∈ [0..100]`, `yawDeg ∈ [-360..360]`) and drops `NaN`/`Infinity`.
+ * - Strips all unknown keys via `sanitizeSceneSnapshot`.
+ * - Scrubs 5v5 club names (`بهاره`, `فرتنگ`, dynamic club terms) in `solo_pro` mode.
+ */
+export function sanitizeSceneSnapshotInput(rawSnapshot, opt = {}) {
+  if (rawSnapshot === null || rawSnapshot === undefined) return null;
+  if (typeof rawSnapshot !== 'object' || Array.isArray(rawSnapshot)) return null;
+  if (hasForbiddenSnapshotKeyDeep(rawSnapshot)) return null;
+
+  const cleanSnap = sanitizeSceneSnapshot(rawSnapshot);
+  if (!cleanSnap) return null;
+
+  const coachingMode = opt?.coachingMode || 'solo_pro';
+  const isSolo = coachingMode === 'solo_pro';
+  if (!isSolo) return cleanSnap;
+
+  const dynamicClubTerms = Array.isArray(opt?.dynamicClubTerms) ? opt.dynamicClubTerms : [];
+  const leakOpts = { dynamicClubTerms, includeClubCopy: true };
+  const scrubField = (val) => {
+    if (typeof val !== 'string' || !val) return val ?? null;
+    if (!containsClubNameLeak(val, leakOpts)) return val;
+    const cleaned = scrubClubLeakText(val, { ...leakOpts, replacement: '' });
+    return cleaned || null;
+  };
+  const scrubIdField = (val) => {
+    if (typeof val !== 'string' || !val) return val ?? null;
+    return containsClubNameLeak(val, leakOpts) ? null : val;
+  };
+
+  if (cleanSnap.focusPlayer) {
+    cleanSnap.focusPlayer = {
+      ...cleanSnap.focusPlayer,
+      playerId: scrubIdField(cleanSnap.focusPlayer.playerId),
+      callout: scrubField(cleanSnap.focusPlayer.callout),
+      activeWeapon: scrubField(cleanSnap.focusPlayer.activeWeapon),
+    };
+  }
+
+  if (cleanSnap.bomb) {
+    cleanSnap.bomb = {
+      ...cleanSnap.bomb,
+      callout: scrubField(cleanSnap.bomb.callout),
+    };
+  }
+
+  if (Array.isArray(cleanSnap.players)) {
+    cleanSnap.players = cleanSnap.players.map((p, idx) => {
+      const safeLabel = (typeof p.slotLabel === 'string' && p.slotLabel && !containsClubNameLeak(p.slotLabel, leakOpts))
+        ? p.slotLabel
+        : (p.side ? `${p.side}${idx + 1}` : `P${idx + 1}`);
+      return {
+        ...p,
+        slotLabel: safeLabel,
+        ...(p.playerId !== undefined ? { playerId: scrubIdField(p.playerId) } : {}),
+        callout: scrubField(p.callout),
+        activeWeapon: scrubField(p.activeWeapon),
+      };
+    });
+  }
+
+  return cleanSnap;
+}
 
 export function buildPersonalDemoArchivesList(personalMatches = []) {
   return (Array.isArray(personalMatches) ? personalMatches : [])
@@ -1376,7 +1462,16 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
       radarFocus: cleanRadarFocus,
     };
   }
-  const cleanCoachScene = sanitizeCoachSceneContext(personalOpt?.coachSceneContext, { defaultLocale: locale });
+  const cleanCoachSceneRaw = sanitizeCoachSceneContext(personalOpt?.coachSceneContext, { defaultLocale: locale });
+  const cleanCoachScene = cleanCoachSceneRaw
+    ? {
+        ...cleanCoachSceneRaw,
+        sceneSnapshot: sanitizeSceneSnapshotInput(cleanCoachSceneRaw.sceneSnapshot, {
+          coachingMode,
+          dynamicClubTerms,
+        }),
+      }
+    : null;
   if (cleanCoachScene) {
     activeScope = {
       ...activeScope,
@@ -1601,6 +1696,8 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         || allowedScopedDemoCoaching?.mistakes
         || allowedScopedDemoCoaching?.focused_player_coaching?.mistakes
         || null,
+      sceneSnapshot: cleanCoachScene?.sceneSnapshot || null,
+      coachSceneContext: cleanCoachScene || null,
     });
   })();
 
@@ -1842,6 +1939,8 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         'focus_player_id',
         'match_id',
         'outcome',
+        'allowed_visual_mode',
+        'bomb_state',
       ],
     };
     ctxOut.activeScope = scrubClubLeaksInValue(ctxOut.activeScope, scrubOpts);
@@ -1891,6 +1990,16 @@ export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars 
     parts.push(locale === 'fa'
       ? `\n[بافت صحنهٔ فعال کاربر: ${segs.join(' | ')}]`
       : `\n[Active Coach Scene Context: ${segs.join(' | ')}]`);
+    if (!contextObj.tacticalFactSheet) {
+      const sg = buildSceneGroundingSummary({
+        mapName: scene.mapName || null,
+        coachSceneContext: scene,
+        sceneSnapshot: scene.sceneSnapshot || null,
+        hasMatchData: Boolean(contextObj.scopedMatchDemoCoaching || scene.matchId),
+      });
+      const sgLine = formatSceneGroundingSummaryLine(sg);
+      if (sgLine) parts.push(`\n${sgLine}`);
+    }
   }
 
   if (contextObj.tacticalFactSheet) {

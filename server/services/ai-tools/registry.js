@@ -404,6 +404,55 @@ const DRAW_STRAT_KEYS = new Set(['mapSlug', 'side', 'title', 'notes', 'elements'
 const DRAW_STRAT_ELEMENT_KEYS = new Set(['type', 'x', 'y', 'x2', 'y2', 'label']);
 const DRAW_STRAT_SOURCE_CONTEXT_KEYS = new Set(['matchId', 'roundNumber', 'tick', 'callout', 'criticalMomentId']);
 
+export function validateStratRadarCoordinate(raw, field = 'coord') {
+  const numRes = parseFiniteStrictNumber(raw, {
+    min: STRAT_CANVAS_MIN,
+    max: STRAT_CANVAS_MAX,
+    integer: false,
+    field,
+  });
+  if (!numRes.ok) {
+    return failValidation('INVALID_COORDINATE', `OUT_OF_MAP_BOUNDS: ${numRes.reason}`, {
+      ...(numRes.details || {}),
+      boundsCode: 'OUT_OF_MAP_BOUNDS',
+      min: STRAT_CANVAS_MIN,
+      max: STRAT_CANVAS_MAX,
+    });
+  }
+  return {
+    ok: true,
+    value: Math.round(numRes.value * 10) / 10,
+  };
+}
+
+export function validateStratRadarPoint(rawPoint, field = 'point') {
+  if (!rawPoint || (typeof rawPoint !== 'object' && !Array.isArray(rawPoint))) {
+    return failValidation(
+      'INVALID_COORDINATE',
+      `OUT_OF_MAP_BOUNDS: "${field}" must be a {x, y} point within [${STRAT_CANVAS_MIN}..${STRAT_CANVAS_MAX}]`,
+      { field, boundsCode: 'OUT_OF_MAP_BOUNDS', min: STRAT_CANVAS_MIN, max: STRAT_CANVAS_MAX }
+    );
+  }
+  if (!Array.isArray(rawPoint)) {
+    const proto = Object.getPrototypeOf(rawPoint);
+    if (proto !== Object.prototype && proto !== null) {
+      return failValidation('INVALID_PROTOTYPE', `${field} has a non-plain prototype`);
+    }
+    for (const key of Object.getOwnPropertyNames(rawPoint)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+        return failValidation('FORBIDDEN_KEY', `Forbidden prototype key "${key}" in ${field}`, { field: key });
+      }
+    }
+  }
+  const px = Array.isArray(rawPoint) ? rawPoint[0] : rawPoint.x;
+  const py = Array.isArray(rawPoint) ? rawPoint[1] : rawPoint.y;
+  const xRes = validateStratRadarCoordinate(px, `${field}.x`);
+  if (!xRes.ok) return xRes;
+  const yRes = validateStratRadarCoordinate(py, `${field}.y`);
+  if (!yRes.ok) return yRes;
+  return { ok: true, value: { x: xRes.value, y: yRes.value } };
+}
+
 function validateStratElementList(rawList, fieldName, { min = 1, max = MAX_STRAT_ELEMENTS } = {}) {
   if (!Array.isArray(rawList)) {
     return failValidation('INVALID_ELEMENTS', `"${fieldName}" must be an array`, { field: fieldName });
@@ -434,47 +483,27 @@ function validateStratElementList(rawList, fieldName, { min = 1, max = MAX_STRAT
       });
     }
 
-    const xRes = parseFiniteStrictNumber(el.x, {
-      min: STRAT_CANVAS_MIN,
-      max: STRAT_CANVAS_MAX,
-      integer: false,
-      field: `${fieldName}[${i}].x`,
-    });
-    if (!xRes.ok) return failValidation('INVALID_COORDINATE', xRes.reason, xRes.details);
+    const xRes = validateStratRadarCoordinate(el.x, `${fieldName}[${i}].x`);
+    if (!xRes.ok) return xRes;
 
-    const yRes = parseFiniteStrictNumber(el.y, {
-      min: STRAT_CANVAS_MIN,
-      max: STRAT_CANVAS_MAX,
-      integer: false,
-      field: `${fieldName}[${i}].y`,
-    });
-    if (!yRes.ok) return failValidation('INVALID_COORDINATE', yRes.reason, yRes.details);
+    const yRes = validateStratRadarCoordinate(el.y, `${fieldName}[${i}].y`);
+    if (!yRes.ok) return yRes;
 
     let x2Val;
     let y2Val;
     const requiresEndpoint = type === 'arrow';
     if (el.x2 !== undefined && el.x2 !== null) {
-      const x2Res = parseFiniteStrictNumber(el.x2, {
-        min: STRAT_CANVAS_MIN,
-        max: STRAT_CANVAS_MAX,
-        integer: false,
-        field: `${fieldName}[${i}].x2`,
-      });
-      if (!x2Res.ok) return failValidation('INVALID_COORDINATE', x2Res.reason, x2Res.details);
-      x2Val = Math.round(x2Res.value * 10) / 10;
+      const x2Res = validateStratRadarCoordinate(el.x2, `${fieldName}[${i}].x2`);
+      if (!x2Res.ok) return x2Res;
+      x2Val = x2Res.value;
     } else if (requiresEndpoint) {
       return failValidation('MISSING_COORDINATE', `${fieldName}[${i}].x2 is required for arrow`, { field: fieldName, index: i, fieldKey: 'x2' });
     }
 
     if (el.y2 !== undefined && el.y2 !== null) {
-      const y2Res = parseFiniteStrictNumber(el.y2, {
-        min: STRAT_CANVAS_MIN,
-        max: STRAT_CANVAS_MAX,
-        integer: false,
-        field: `${fieldName}[${i}].y2`,
-      });
-      if (!y2Res.ok) return failValidation('INVALID_COORDINATE', y2Res.reason, y2Res.details);
-      y2Val = Math.round(y2Res.value * 10) / 10;
+      const y2Res = validateStratRadarCoordinate(el.y2, `${fieldName}[${i}].y2`);
+      if (!y2Res.ok) return y2Res;
+      y2Val = y2Res.value;
     } else if (requiresEndpoint) {
       return failValidation('MISSING_COORDINATE', `${fieldName}[${i}].y2 is required for arrow`, { field: fieldName, index: i, fieldKey: 'y2' });
     }
@@ -489,8 +518,8 @@ function validateStratElementList(rawList, fieldName, { min = 1, max = MAX_STRAT
 
     cleanElements.push({
       type,
-      x: Math.round(xRes.value * 10) / 10,
-      y: Math.round(yRes.value * 10) / 10,
+      x: xRes.value,
+      y: yRes.value,
       ...(x2Val !== undefined ? { x2: x2Val } : {}),
       ...(y2Val !== undefined ? { y2: y2Val } : {}),
       ...(labelRes.value ? { label: labelRes.value } : {}),

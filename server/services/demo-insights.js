@@ -93,4 +93,6 @@ export {
   TACTICAL_FACT_SHEET_VERSION,
   buildTacticalFactSheet,
   formatTacticalFactSheetForPrompt,
+  buildSceneGroundingSummary,
+  formatSceneGroundingSummaryLine,
 } from '../../demo-extractor/tactical_fact_sheet.mjs';

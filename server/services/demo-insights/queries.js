@@ -10,6 +10,259 @@ import {
   resolveDossierTeamRoster,
 } from './normalizers.js';
 import { computeDossierCoachingInsights } from './coaching.js';
+import {
+  normalizeMapName as normalizeCalloutMapName,
+  resolveAreaCalloutDetailed,
+  worldToRadarPoint,
+} from '../../../demo-extractor/map_callouts.mjs';
+import { resolveDeckLevel } from '../../../demo-extractor/tactical_geometry.mjs';
+
+function resolveSnapshotDeckLevel(mapName, worldZ, fallbackLevel = null) {
+  if (fallbackLevel === 'upper' || fallbackLevel === 'lower') return fallbackLevel;
+  if (typeof resolveDeckLevel !== 'function' || !mapName) return null;
+  const lvl = resolveDeckLevel(mapName, worldZ);
+  return (lvl === 'upper' || lvl === 'lower') ? lvl : null;
+}
+
+function toFiniteUtilityCoord(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeUtilityWorldPosition(pos) {
+  if (!pos || typeof pos !== 'object') return null;
+  const x = toFiniteUtilityCoord(pos.x);
+  const y = toFiniteUtilityCoord(pos.y);
+  const z = toFiniteUtilityCoord(pos.z);
+  if (x === null && y === null && z === null) return null;
+  return {
+    x: x !== null ? Math.round(x * 10) / 10 : null,
+    y: y !== null ? Math.round(y * 10) / 10 : null,
+    z: z !== null ? Math.round(z * 10) / 10 : null,
+  };
+}
+
+function resolveUtilityRadarPoint(mapName, rawWorldPos, precomputedRadarPos) {
+  if (rawWorldPos != null && typeof rawWorldPos === 'object') {
+    const wx = toFiniteUtilityCoord(rawWorldPos.x);
+    const wy = toFiniteUtilityCoord(rawWorldPos.y);
+    const wz = toFiniteUtilityCoord(rawWorldPos.z);
+    if (wx === null || wy === null) return null;
+    if (typeof worldToRadarPoint !== 'function' || !mapName) return null;
+    const radarPt = worldToRadarPoint(mapName, wx, wy, wz);
+    if (!radarPt) return null;
+    const rx = toFiniteUtilityCoord(radarPt.radar_x);
+    const ry = toFiniteUtilityCoord(radarPt.radar_y);
+    if (rx === null || ry === null || rx < 0 || rx > 1024 || ry < 0 || ry > 1024) return null;
+    const preLevel = (precomputedRadarPos?.level === 'upper' || precomputedRadarPos?.level === 'lower')
+      ? precomputedRadarPos.level
+      : null;
+    return {
+      x: Math.round(rx * 10) / 10,
+      y: Math.round(ry * 10) / 10,
+      level: resolveSnapshotDeckLevel(mapName, wz, radarPt.level || preLevel),
+    };
+  }
+
+  if (precomputedRadarPos != null && typeof precomputedRadarPos === 'object') {
+    const rx = toFiniteUtilityCoord(precomputedRadarPos.radar_x ?? precomputedRadarPos.x);
+    const ry = toFiniteUtilityCoord(precomputedRadarPos.radar_y ?? precomputedRadarPos.y);
+    if (rx === null || ry === null || rx < 0 || rx > 1024 || ry < 0 || ry > 1024) return null;
+    const preLevel = (precomputedRadarPos.level === 'upper' || precomputedRadarPos.level === 'lower')
+      ? precomputedRadarPos.level
+      : null;
+    return {
+      x: Math.round(rx * 10) / 10,
+      y: Math.round(ry * 10) / 10,
+      level: preLevel,
+    };
+  }
+
+  return null;
+}
+
+function classifyGrenadeBucket(itemName) {
+  const s = String(itemName || '').trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes('smoke')) return 'smoke';
+  if (s.includes('flash')) return 'flash';
+  if (s.includes('molotov') || s.includes('incgrenade') || s.includes('incendiary')) return 'molotov';
+  if (s === 'he' || s.includes('hegrenade')) return 'he';
+  if (s.includes('decoy')) return 'decoy';
+  if (s.includes('defuser') || s.includes('defuse')) return 'defuser';
+  if (s === 'c4' || s.includes('weapon_c4') || s.includes('planted_c4')) return 'c4';
+  return null;
+}
+
+function buildNormalizedSnapshotInventory(rawInventory, opts = {}) {
+  if (rawInventory == null) return null;
+  const source = opts.source === 'kill_snapshot' ? 'kill_snapshot' : 'snapshot';
+  const activeWeaponLower = String(opts.activeWeapon || '').trim().toLowerCase();
+
+  let smokeCount = 0;
+  let flashCount = 0;
+  let molotovCount = 0;
+  let heCount = 0;
+  let decoyCount = 0;
+  let foundDefuserInItems = false;
+  let foundC4InItems = false;
+
+  const consumeItemsArray = (arr) => {
+    for (const rawItem of arr) {
+      const bucket = classifyGrenadeBucket(
+        typeof rawItem === 'object' && rawItem !== null
+          ? (rawItem.name || rawItem.weapon || rawItem.item_name || rawItem.id)
+          : rawItem
+      );
+      if (bucket === 'smoke') smokeCount += 1;
+      else if (bucket === 'flash') flashCount += 1;
+      else if (bucket === 'molotov') molotovCount += 1;
+      else if (bucket === 'he') heCount += 1;
+      else if (bucket === 'decoy') decoyCount += 1;
+      else if (bucket === 'defuser') foundDefuserInItems = true;
+      else if (bucket === 'c4') foundC4InItems = true;
+    }
+  };
+
+  if (Array.isArray(rawInventory)) {
+    consumeItemsArray(rawInventory);
+    const hasDefuser = typeof opts.hasDefuser === 'boolean'
+      ? opts.hasDefuser
+      : (foundDefuserInItems ? true : null);
+    const isBombCarrier = typeof opts.isBombCarrier === 'boolean'
+      ? opts.isBombCarrier
+      : ((activeWeaponLower === 'c4' || foundC4InItems) ? true : null);
+    return {
+      has_smoke: smokeCount > 0,
+      has_flash: flashCount,
+      has_molotov: molotovCount > 0,
+      has_he: heCount > 0,
+      has_defuser: hasDefuser,
+      is_bomb_carrier: isBombCarrier,
+      grenade_count: smokeCount + flashCount + molotovCount + heCount + decoyCount,
+      source,
+    };
+  }
+
+  if (typeof rawInventory === 'object') {
+    if (Array.isArray(rawInventory.items)) {
+      return buildNormalizedSnapshotInventory(rawInventory.items, {
+        source,
+        activeWeapon: opts.activeWeapon,
+        hasDefuser: typeof opts.hasDefuser === 'boolean' ? opts.hasDefuser : rawInventory.has_defuser,
+        isBombCarrier: typeof opts.isBombCarrier === 'boolean' ? opts.isBombCarrier : rawInventory.is_bomb_carrier,
+      });
+    }
+    const smokeVal = rawInventory.has_smoke ?? rawInventory.smoke ?? rawInventory.smokegrenade;
+    const flashVal = rawInventory.has_flash ?? rawInventory.flash ?? rawInventory.flashbang;
+    const moloVal = rawInventory.has_molotov ?? rawInventory.molotov ?? rawInventory.molotov_inc ?? rawInventory.incgrenade;
+    const heVal = rawInventory.has_he ?? rawInventory.he ?? rawInventory.hegrenade;
+    const decoyVal = rawInventory.decoy ?? 0;
+
+    if (smokeVal === undefined && flashVal === undefined && moloVal === undefined && heVal === undefined) {
+      return null;
+    }
+    const toCount = (v) => {
+      if (typeof v === 'boolean') return v ? 1 : 0;
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+    };
+    smokeCount = toCount(smokeVal);
+    flashCount = toCount(flashVal);
+    molotovCount = toCount(moloVal);
+    heCount = toCount(heVal);
+    decoyCount = toCount(decoyVal);
+
+    const defuserRaw = opts.hasDefuser ?? rawInventory.has_defuser ?? rawInventory.defuser;
+    const bombRaw = opts.isBombCarrier ?? rawInventory.is_bomb_carrier ?? rawInventory.bomb_carrier;
+    const hasDefuser = typeof defuserRaw === 'boolean' ? defuserRaw : null;
+    const isBombCarrier = typeof bombRaw === 'boolean'
+      ? bombRaw
+      : (activeWeaponLower === 'c4' ? true : null);
+    const totalCount = Number.isFinite(Number(rawInventory.grenade_count)) && Number(rawInventory.grenade_count) >= 0
+      ? Math.round(Number(rawInventory.grenade_count))
+      : (smokeCount + flashCount + molotovCount + heCount + decoyCount);
+
+    return {
+      has_smoke: smokeCount > 0,
+      has_flash: flashCount,
+      has_molotov: molotovCount > 0,
+      has_he: heCount > 0,
+      has_defuser: hasDefuser,
+      is_bomb_carrier: isBombCarrier,
+      grenade_count: totalCount,
+      source: rawInventory.source === 'kill_snapshot' ? 'kill_snapshot' : source,
+    };
+  }
+
+  return null;
+}
+
+function buildRoundKillInventoryIndex(roundObj) {
+  const byVictim = new Map();
+  const events = Array.isArray(roundObj?.events) ? roundObj.events : [];
+  for (const ev of events) {
+    if (!ev || ev.type !== 'kill') continue;
+    const tk = Number(ev.tick);
+    if (!Number.isFinite(tk)) continue;
+    const victimId = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || null;
+    if (!victimId) continue;
+    const d = ev.data && typeof ev.data === 'object' ? ev.data : null;
+    if (!d) continue;
+    const rawDeathInv = d.death_inventory !== undefined
+      ? d.death_inventory
+      : (Array.isArray(d.victim_utility_items) ? d.victim_utility_items : null);
+    if (rawDeathInv == null) continue;
+    const key = String(victimId);
+    let list = byVictim.get(key);
+    if (!list) {
+      list = [];
+      byVictim.set(key, list);
+    }
+    list.push({ tick: tk, rawDeathInv, data: d });
+  }
+  return byVictim;
+}
+
+function resolveSnapshotRowInventory(roundObj, ps, row, tick, killIndex, maxKillWindowTicks) {
+  const frameInv = (row && row.length > 12 && row[12] != null)
+    ? row[12]
+    : (ps?.inventory_by_tick?.[String(tick)] ?? roundObj?.snapshot_inventories?.[String(ps?.player_id)]?.[String(tick)] ?? null);
+  if (frameInv != null) {
+    const built = buildNormalizedSnapshotInventory(frameInv, {
+      source: 'snapshot',
+      activeWeapon: row[9],
+      hasDefuser: row[13],
+      isBombCarrier: row[14],
+    });
+    if (built) return built;
+  }
+
+  const pidKey = ps?.player_id != null ? String(ps.player_id) : '';
+  const killCandidates = pidKey ? killIndex.get(pidKey) : null;
+  if (Array.isArray(killCandidates) && killCandidates.length > 0) {
+    let best = null;
+    let bestDiff = Infinity;
+    for (const cand of killCandidates) {
+      const diff = Math.abs(tick - cand.tick);
+      if (diff <= maxKillWindowTicks && (diff < bestDiff || (diff === bestDiff && tick <= cand.tick))) {
+        bestDiff = diff;
+        best = cand;
+      }
+    }
+    if (best) {
+      const builtKill = buildNormalizedSnapshotInventory(best.rawDeathInv, {
+        source: 'kill_snapshot',
+        activeWeapon: row[9] ?? best.data?.victim_active_weapon,
+        hasDefuser: best.data?.victim_has_defuser ?? best.data?.death_inventory?.has_defuser,
+        isBombCarrier: best.data?.victim_is_bomb_carrier ?? best.data?.death_inventory?.is_bomb_carrier,
+      });
+      if (builtKill) return builtKill;
+    }
+  }
+  return null;
+}
 
 export function normalizeSideFilter(val) {
   const s = String(val || '').trim().toUpperCase();
@@ -726,29 +979,71 @@ export function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, 
 
     if (view === 'utility_throws') {
       const items = [];
+      const rawMapName = deep.coordinate_system?.map_name || overview?.match?.map_name || overview?.map_name || null;
+      const normMapName = (typeof normalizeCalloutMapName === 'function' && rawMapName)
+        ? (normalizeCalloutMapName(rawMapName) || rawMapName)
+        : rawMapName;
+      const resolveUtilityCallout = (storedCallout, rawPos, worldPos, radarPt) => {
+        if (rawPos != null && radarPt === null) return null;
+        const stored = typeof storedCallout === 'string' ? clean(storedCallout, 80) : '';
+        if (stored) return stored;
+        if (normMapName && worldPos && worldPos.x !== null && worldPos.y !== null && typeof resolveAreaCalloutDetailed === 'function') {
+          return resolveAreaCalloutDetailed(normMapName, worldPos.x, worldPos.y, worldPos.z)?.area_callout || null;
+        }
+        return null;
+      };
+
       scopedRounds.forEach((r) => {
         (r.utility_throws || []).forEach((ut) => {
           if (targetPid && ut.player_id !== targetPid) return;
           if (tickMin != null && ut.throw_tick != null && Number(ut.throw_tick) < tickMin) return;
           if (tickMax != null && ut.throw_tick != null && Number(ut.throw_tick) > tickMax) return;
+
+          const worldStart = normalizeUtilityWorldPosition(ut.start_position);
+          const worldEnd = normalizeUtilityWorldPosition(ut.end_position);
+          const startRadar = resolveUtilityRadarPoint(normMapName, ut.start_position, ut.start_radar_position);
+          const endRadar = resolveUtilityRadarPoint(normMapName, ut.end_position, ut.end_radar_position);
+          const throwCallout = resolveUtilityCallout(ut.start_area_callout, ut.start_position, worldStart, startRadar);
+          const detonateCallout = resolveUtilityCallout(ut.end_area_callout, ut.end_position, worldEnd, endRadar);
+          const playerTeamId = lookup.get(String(ut.player_id))?.teamId;
+          const throwerSide = normalizeSideFilter(ut.side)
+            || (playerTeamId ? normalizeSideFilter(r.side_by_team?.[playerTeamId]) : null)
+            || null;
+
           items.push({
             round_number: r.round_number,
             round_id: r.round_id,
             throw_id: ut.throw_id,
             player_id: ut.player_id,
             player_label: resolveDossierActorLabel(ut.player_id, lookup),
+            thrower_side: throwerSide,
             utility_type: ut.utility_type,
+            utility_impact_tier: ut.utility_impact_tier ?? null,
             throw_tick: ut.throw_tick,
             detonate_tick: ut.detonate_tick,
-            start_position: ut.start_position,
-            end_position: ut.end_position,
+            start_radar: startRadar,
+            end_radar: endRadar,
+            throw_callout: throwCallout,
+            detonate_callout: detonateCallout,
+            world_start_position: worldStart,
+            world_end_position: worldEnd,
             trajectory_points_count: 1 + (Array.isArray(ut.trajectory?.deltas) ? ut.trajectory.deltas.length : 0),
           });
         });
       });
       const page = items.slice(cursor, cursor + limit);
       const hasMore = cursor + page.length < items.length;
-      return { ...baseMeta, view, total_count: items.length, returned_count: page.length, has_more: hasMore, next_cursor: hasMore ? cursor + page.length : null, records: page };
+      return {
+        ...baseMeta,
+        view,
+        map_name: normMapName || null,
+        coordinate_space: 'radar_1024',
+        total_count: items.length,
+        returned_count: page.length,
+        has_more: hasMore,
+        next_cursor: hasMore ? cursor + page.length : null,
+        records: page,
+      };
     }
 
     if (view === 'purchases') {
@@ -777,7 +1072,19 @@ export function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, 
     if (view === 'snapshots') {
       const items = [];
       const quant = Number(deep.coordinate_system?.quantization_game_units) || 1;
+      const rawMapName = deep.coordinate_system?.map_name || overview?.match?.map_name || overview?.map_name || null;
+      const normMapName = (typeof normalizeCalloutMapName === 'function' && rawMapName)
+        ? (normalizeCalloutMapName(rawMapName) || rawMapName)
+        : rawMapName;
+      const deepTickrate = Number(deep.replay_asset?.tickrate);
+      const ovTickrate = Number(overview?.match?.tickrate);
+      const tickRate = (Number.isFinite(deepTickrate) && deepTickrate > 0)
+        ? deepTickrate
+        : ((Number.isFinite(ovTickrate) && ovTickrate > 0) ? ovTickrate : 64);
+      const maxKillWindowTicks = Math.max(1, Math.round(tickRate * 0.5));
+
       scopedRounds.forEach((r) => {
+        const killIndex = buildRoundKillInventoryIndex(r);
         (r.snapshots_by_player || []).forEach((ps) => {
           if (targetPid && ps.player_id !== targetPid) return;
           const label = resolveDossierActorLabel(ps.player_id, lookup);
@@ -785,14 +1092,37 @@ export function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, 
             const tk = Number(row[0]);
             if (tickMin != null && tk < tickMin) return;
             if (tickMax != null && tk > tickMax) return;
+            const worldX = row[1] != null && Number.isFinite(Number(row[1]))
+              ? Math.round(Number(row[1]) * quant * 10) / 10
+              : null;
+            const worldY = row[2] != null && Number.isFinite(Number(row[2]))
+              ? Math.round(Number(row[2]) * quant * 10) / 10
+              : null;
+            const worldZ = row[3] != null && Number.isFinite(Number(row[3]))
+              ? Math.round(Number(row[3]) * quant * 10) / 10
+              : null;
+
+            const radarPt = (typeof worldToRadarPoint === 'function' && normMapName && worldX != null && worldY != null)
+              ? worldToRadarPoint(normMapName, worldX, worldY, worldZ)
+              : null;
+            const level = resolveSnapshotDeckLevel(normMapName, worldZ, radarPt?.level || null);
+            const calloutRes = (typeof resolveAreaCalloutDetailed === 'function' && normMapName && worldX != null && worldY != null)
+              ? resolveAreaCalloutDetailed(normMapName, worldX, worldY, worldZ)
+              : null;
+            const inventory = resolveSnapshotRowInventory(r, ps, row, tk, killIndex, maxKillWindowTicks);
+
             items.push({
               round_number: r.round_number,
               player_id: ps.player_id,
               player_label: label,
               tick: tk,
-              x: row[1] != null ? Math.round(row[1] * quant * 10) / 10 : null,
-              y: row[2] != null ? Math.round(row[2] * quant * 10) / 10 : null,
-              z: row[3] != null ? Math.round(row[3] * quant * 10) / 10 : null,
+              radar_x: radarPt ? radarPt.radar_x : null,
+              radar_y: radarPt ? radarPt.radar_y : null,
+              level,
+              callout: calloutRes?.area_callout || null,
+              world_x: worldX,
+              world_y: worldY,
+              world_z: worldZ,
               yaw_deg: row[4] != null ? Math.round((row[4] / 10) * 10) / 10 : null,
               pitch_deg: row[5] != null ? Math.round((row[5] / 10) * 10) / 10 : null,
               health: row[6],
@@ -801,13 +1131,24 @@ export function queryRawArchiveSection(deepOrRaw, overviewOrDossier, args = {}, 
               active_weapon: row[9],
               money: row[10],
               equipment_value: row[11],
+              inventory,
             });
           });
         });
       });
       const page = items.slice(cursor, cursor + limit);
       const hasMore = cursor + page.length < items.length;
-      return { ...baseMeta, view, total_count: items.length, returned_count: page.length, has_more: hasMore, next_cursor: hasMore ? cursor + page.length : null, records: page };
+      return {
+        ...baseMeta,
+        view,
+        map_name: normMapName || null,
+        coordinate_space: 'radar_1024',
+        total_count: items.length,
+        returned_count: page.length,
+        has_more: hasMore,
+        next_cursor: hasMore ? cursor + page.length : null,
+        records: page,
+      };
     }
 
     // Default: filtered canonical events

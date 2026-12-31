@@ -9,6 +9,11 @@
  * Zero AI tokens. Zero external dependencies. Zero 5v5 club coupling.
  */
 
+import {
+  isMapSupportedForCallouts,
+  normalizeMapName as normalizeCalloutMapName,
+} from './map_callouts.mjs';
+
 export const TACTICAL_FACT_SHEET_VERSION = '7.0.0';
 export const DEFAULT_MAX_ROUNDS = 6;
 export const DEFAULT_MAX_MOMENTS = 8;
@@ -16,8 +21,11 @@ export const DEFAULT_MAX_FACTS = 24;
 export const DEFAULT_MAX_PROMPT_CHARS = 2400;
 export const DEFAULT_MAX_VERIFIED_MISTAKES = 6;
 export const DEFAULT_MAX_VERIFIED_GOOD_PLAYS = 4;
+export const MAX_SCENE_GROUNDING_LINE_CHARS = 400;
 
 const VALID_CONFIDENCE = new Set(['high', 'medium', 'low', 'insufficient']);
+const VALID_SIDES_TFS = new Set(['CT', 'T']);
+const VALID_BOMB_STATES_TFS = new Set(['carried', 'dropped', 'planted']);
 
 function toFinite(val) {
   if (val === null || val === undefined || val === '') return null;
@@ -454,6 +462,136 @@ function collectRawVerdictEntries({ dp, ov, verdicts, goodPlays, mistakes }) {
   return deduped;
 }
 
+function formatFocusUtilityOnHand(inv) {
+  if (!inv || typeof inv !== 'object') return 'unavailable';
+  const hasAny =
+    inv.has_smoke !== undefined ||
+    inv.has_flash !== undefined ||
+    inv.has_molotov !== undefined ||
+    inv.has_he !== undefined;
+  if (!hasAny) return 'unavailable';
+  const smoke = inv.has_smoke ? 1 : 0;
+  const flashRaw = Number(inv.has_flash);
+  const flash = Number.isFinite(flashRaw) && flashRaw >= 0 ? Math.round(flashRaw) : (inv.has_flash ? 1 : 0);
+  const molo = inv.has_molotov ? 1 : 0;
+  const he = inv.has_he ? 1 : 0;
+  return `smoke=${smoke},flash=${flash},molo=${molo},he=${he}`;
+}
+
+function formatAliveCountsFromSnapshot(players) {
+  if (!Array.isArray(players) || players.length === 0) return 'unavailable';
+  let ctAlive = 0;
+  let tAlive = 0;
+  let hasTypedPlayer = false;
+  for (const p of players) {
+    if (!p || typeof p !== 'object') continue;
+    const side = typeof p.side === 'string' ? p.side.trim().toUpperCase() : '';
+    if (!VALID_SIDES_TFS.has(side)) continue;
+    hasTypedPlayer = true;
+    const hp = toFinite(p.hp ?? p.health);
+    if (hp !== null && hp <= 0) continue;
+    if (side === 'CT') ctAlive += 1;
+    else tAlive += 1;
+  }
+  return hasTypedPlayer ? `CT=${ctAlive},T=${tAlive}` : 'unavailable';
+}
+
+/**
+ * Deterministic scene grounding summary builder (Action 1.1.5).
+ * Enforces `allowed_visual_mode` (`full_before_after` | `callout_only` | `text_only`)
+ * and guarantees `unavailable` stays explicit when telemetry is missing.
+ */
+export function buildSceneGroundingSummary({
+  mapName = null,
+  sceneSnapshot = null,
+  coachSceneContext = null,
+  hasMatchData = false,
+  verifiedMistakes = null,
+  selectedMoments = null,
+} = {}) {
+  const snap = sceneSnapshot && typeof sceneSnapshot === 'object'
+    ? sceneSnapshot
+    : (coachSceneContext?.sceneSnapshot && typeof coachSceneContext.sceneSnapshot === 'object'
+      ? coachSceneContext.sceneSnapshot
+      : null);
+
+  const rawMap = nonEmptyStr(snap?.mapSlug ?? coachSceneContext?.mapName ?? mapName);
+  const normMap = rawMap ? (normalizeCalloutMapName(rawMap) || rawMap.toLowerCase()) : null;
+  const mapSupported = Boolean(normMap && isMapSupportedForCallouts(normMap));
+  const hasRealSnapshot = Boolean(snap && snap.hasRealSnapshot === true);
+
+  const hasEnoughContext = Boolean(
+    hasMatchData ||
+    snap ||
+    coachSceneContext?.roundNumber != null ||
+    coachSceneContext?.callout ||
+    coachSceneContext?.matchId ||
+    (Array.isArray(verifiedMistakes) && verifiedMistakes.length > 0) ||
+    (Array.isArray(selectedMoments) && selectedMoments.length > 0)
+  );
+
+  let allowedVisualMode = 'text_only';
+  if (mapSupported) {
+    if (hasRealSnapshot) {
+      allowedVisualMode = 'full_before_after';
+    } else if (hasEnoughContext || Boolean(coachSceneContext)) {
+      allowedVisualMode = 'callout_only';
+    }
+  }
+
+  const level = normalizeLevelTag(
+    snap?.level
+      ?? coachSceneContext?.level
+      ?? verifiedMistakes?.[0]?.level
+      ?? null
+  );
+
+  const focusCallout = nonEmptyStr(
+    snap?.focusPlayer?.callout
+      ?? coachSceneContext?.callout
+      ?? verifiedMistakes?.[0]?.callout
+      ?? selectedMoments?.[0]?.callout
+      ?? null
+  );
+
+  const rawFocusSide = snap?.focusPlayer?.side;
+  const focusSideNormalized = typeof rawFocusSide === 'string' ? rawFocusSide.trim().toUpperCase() : '';
+  const focusSide = VALID_SIDES_TFS.has(focusSideNormalized) ? focusSideNormalized : null;
+
+  const focusUtilityOnHand = formatFocusUtilityOnHand(snap?.focusPlayer?.inventory);
+  const aliveCounts = formatAliveCountsFromSnapshot(snap?.players);
+  const rawBombState = typeof snap?.bomb?.state === 'string' ? snap.bomb.state.trim().toLowerCase() : '';
+  const bombState = VALID_BOMB_STATES_TFS.has(rawBombState) ? rawBombState : 'unavailable';
+
+  return {
+    has_real_snapshot: hasRealSnapshot,
+    level,
+    focus_callout: focusCallout ? focusCallout.slice(0, 64) : null,
+    focus_side: focusSide,
+    focus_utility_on_hand: focusUtilityOnHand,
+    alive_counts: aliveCounts,
+    bomb_state: bombState,
+    allowed_visual_mode: allowedVisualMode,
+  };
+}
+
+export function formatSceneGroundingSummaryLine(sg) {
+  if (!sg || typeof sg !== 'object') return '';
+  const line = [
+    `SceneGrounding: real=${Boolean(sg.has_real_snapshot)}`,
+    `mode=${sg.allowed_visual_mode || 'text_only'}`,
+    `level=${sg.level ?? 'null'}`,
+    `side=${sg.focus_side ?? 'null'}`,
+    `callout=${sg.focus_callout ?? 'null'}`,
+    `util=${sg.focus_utility_on_hand || 'unavailable'}`,
+    `alive=${sg.alive_counts || 'unavailable'}`,
+    `bomb=${sg.bomb_state || 'unavailable'}`,
+  ].join(' ');
+  return line.length > MAX_SCENE_GROUNDING_LINE_CHARS
+    ? `${line.slice(0, MAX_SCENE_GROUNDING_LINE_CHARS - 3)}...`
+    : line;
+}
+
 /**
  * Builds a compact, deterministic, strictly null-safe Tactical Fact Sheet
  * ready for direct injection into Phase 4's Coach Master Prompt.
@@ -467,6 +605,8 @@ function collectRawVerdictEntries({ dp, ov, verdicts, goodPlays, mistakes }) {
  * @param {Array<object>|null} [input.mistakes]
  * @param {Array<object>|object|null} [input.verdicts]
  * @param {Array<object>|null} [input.goodPlays]
+ * @param {object|null} [input.sceneSnapshot]
+ * @param {object|null} [input.coachSceneContext]
  * @param {number} [input.maxRounds=6]
  * @param {number} [input.maxMoments=8]
  * @param {number} [input.maxFacts=24]
@@ -481,6 +621,8 @@ export function buildTacticalFactSheet({
   mistakes = null,
   verdicts = null,
   goodPlays = null,
+  sceneSnapshot = null,
+  coachSceneContext = null,
   maxRounds = DEFAULT_MAX_ROUNDS,
   maxMoments = DEFAULT_MAX_MOMENTS,
   maxFacts = DEFAULT_MAX_FACTS,
@@ -775,6 +917,15 @@ export function buildTacticalFactSheet({
     });
   }
 
+  const sceneGroundingSummary = buildSceneGroundingSummary({
+    mapName: mapNameOut,
+    sceneSnapshot,
+    coachSceneContext,
+    hasMatchData: Boolean(ov || (dp && deepRounds.length > 0)),
+    verifiedMistakes,
+    selectedMoments,
+  });
+
   return {
     schema_version: TACTICAL_FACT_SHEET_VERSION,
     match_id: nonEmptyStr(ov?.provenance?.match_id ?? dp?.provenance?.match_id ?? ov?.match?.match_id),
@@ -789,6 +940,7 @@ export function buildTacticalFactSheet({
     round_facts: selectedRoundFacts,
     critical_moments: selectedMoments,
     verified_verdicts: verifiedVerdicts,
+    scene_grounding_summary: sceneGroundingSummary,
     facts,
   };
 }
@@ -831,6 +983,11 @@ export function formatTacticalFactSheetForPrompt(sheet, { maxChars = DEFAULT_MAX
   lines.push(
     `[TACTICAL_FACT_SHEET v=${sheet.schema_version || TACTICAL_FACT_SHEET_VERSION} map=${sheet.map_name || 'unknown'} confidence=${sheet.overall_confidence || 'insufficient'}${sheet.focus_round ? ` focus_round=${sheet.focus_round}` : ''}]`
   );
+
+  if (sheet.scene_grounding_summary) {
+    const sgLine = formatSceneGroundingSummaryLine(sheet.scene_grounding_summary);
+    if (sgLine) lines.push(sgLine);
+  }
 
   if (sheet.utility_model_c) {
     const mc = sheet.utility_model_c;

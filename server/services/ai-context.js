@@ -21,13 +21,19 @@ export {
   computePlayerTacticalProfile, extractScopedMatchDemoExtras,
   sanitizePersonalFrequentTeammatesInput, buildChatbotSiteContext,
   buildTacticalContextBlock,
+  sanitizeSceneSnapshotInput,
 } from './ai-context/chat-context.js';
 
 export {
   COACH_SCENE_CONTEXT_VERSION,
   MAX_NEARBY_EVENTS,
+  MAX_SCENE_SNAPSHOT_PLAYERS,
+  MAX_SCENE_SNAPSHOT_UTILITY,
+  MAX_SCENE_SNAPSHOT_BYTES,
   COACH_SCENE_SOURCE_PAGES,
   sanitizeCoachSceneContext,
+  sanitizeSceneSnapshot,
+  buildCompactSceneSnapshot,
   buildCoachSceneContext,
   isValidCoachSceneContext,
   mergeCoachSceneContexts,

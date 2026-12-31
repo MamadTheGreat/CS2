@@ -12,6 +12,9 @@
 
 export const COACH_SCENE_CONTEXT_VERSION = '6.0.0';
 export const MAX_NEARBY_EVENTS = 8;
+export const MAX_SCENE_SNAPSHOT_PLAYERS = 10;
+export const MAX_SCENE_SNAPSHOT_UTILITY = 12;
+export const MAX_SCENE_SNAPSHOT_BYTES = 3072;
 
 export const COACH_SCENE_SOURCE_PAGES = Object.freeze([
   'dashboard',
@@ -33,8 +36,25 @@ const VALID_UTILITY_TIERS = new Set([
   'wasted_failed',
 ]);
 const VALID_SIDES = new Set(['CT', 'T']);
+const VALID_DECK_LEVELS = new Set(['upper', 'lower']);
+const VALID_BOMB_STATES = new Set(['carried', 'dropped', 'planted']);
 const VALID_LOCALES = new Set(['fa', 'en']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UTF8_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function hasForbiddenOwnKeys(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_KEYS.has(key)) return true;
+  }
+  return false;
+}
+
+function measureUtf8Bytes(value) {
+  const json = JSON.stringify(value);
+  if (!UTF8_ENCODER) return json.length * 2;
+  return UTF8_ENCODER.encode(json).length;
+}
 
 function cleanText(val, maxLen = 80) {
   if (typeof val !== 'string') return null;
@@ -112,6 +132,7 @@ function normalizeSourcePage(val, fallback = 'coach') {
 
 function sanitizeNearbyEvent(ev) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+  if (hasForbiddenOwnKeys(ev)) return null;
   const type = cleanOutcomeReason(ev.type || ev.event_type || ev.kind);
   if (!type) return null;
   const sideRaw = typeof ev.side === 'string' ? ev.side.trim().toUpperCase() : '';
@@ -126,6 +147,294 @@ function sanitizeNearbyEvent(ev) {
     side: VALID_SIDES.has(sideRaw) ? sideRaw : null,
     ...(summaryKey ? { summary_key: summaryKey } : {}),
   };
+}
+
+function cleanDeckLevel(val) {
+  const s = typeof val === 'string' ? val.trim().toLowerCase() : '';
+  return VALID_DECK_LEVELS.has(s) ? s : null;
+}
+
+function cleanSide(val) {
+  const s = typeof val === 'string' ? val.trim().toUpperCase() : '';
+  return VALID_SIDES.has(s) ? s : null;
+}
+
+function cleanRadarCoord(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0 || n > 1024) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function cleanYawDeg(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < -360 || n > 360) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function cleanHp(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return Math.round(n);
+}
+
+function cleanRadiusPx(val) {
+  if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0 || n > 512) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function sanitizeSnapshotInventory(rawInv) {
+  if (!rawInv || typeof rawInv !== 'object' || Array.isArray(rawInv)) return null;
+  if (hasForbiddenOwnKeys(rawInv)) return null;
+
+  const rawSmoke = rawInv.has_smoke ?? rawInv.hasSmoke ?? rawInv.smoke;
+  const rawFlash = rawInv.has_flash ?? rawInv.hasFlash ?? rawInv.flash;
+  const rawMolo = rawInv.has_molotov ?? rawInv.hasMolotov ?? rawInv.molotov;
+  const rawHe = rawInv.has_he ?? rawInv.hasHe ?? rawInv.he;
+  if (
+    rawSmoke === undefined &&
+    rawFlash === undefined &&
+    rawMolo === undefined &&
+    rawHe === undefined
+  ) {
+    return null;
+  }
+
+  const toBool = (v) => {
+    if (typeof v === 'boolean') return v;
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n > 0 : null;
+  };
+  const toCount = (v) => {
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.min(4, Math.round(n)) : null;
+  };
+
+  const hasSmoke = toBool(rawSmoke);
+  const hasFlash = toCount(rawFlash);
+  const hasMolotov = toBool(rawMolo);
+  const hasHe = toBool(rawHe);
+  if (hasSmoke === null && hasFlash === null && hasMolotov === null && hasHe === null) {
+    return null;
+  }
+
+  const rawDefuser = rawInv.has_defuser ?? rawInv.hasDefuser;
+  const rawBomb = rawInv.is_bomb_carrier ?? rawInv.isBombCarrier;
+  const hasDefuser = typeof rawDefuser === 'boolean' ? rawDefuser : null;
+  const isBombCarrier = typeof rawBomb === 'boolean' ? rawBomb : null;
+  const grenadeCount = cleanNonNegativeInt(rawInv.grenade_count ?? rawInv.grenadeCount, 12);
+  const rawSource = typeof rawInv.source === 'string' ? rawInv.source.trim().toLowerCase() : '';
+  const source = rawSource === 'kill_snapshot' ? 'kill_snapshot' : 'snapshot';
+
+  return {
+    has_smoke: hasSmoke ?? false,
+    has_flash: hasFlash ?? 0,
+    has_molotov: hasMolotov ?? false,
+    has_he: hasHe ?? false,
+    has_defuser: hasDefuser,
+    is_bomb_carrier: isBombCarrier,
+    grenade_count: grenadeCount ?? ((hasSmoke ? 1 : 0) + (hasFlash || 0) + (hasMolotov ? 1 : 0) + (hasHe ? 1 : 0)),
+    source,
+  };
+}
+
+function sanitizeSnapshotFocusPlayer(rawFp) {
+  if (!rawFp || typeof rawFp !== 'object' || Array.isArray(rawFp)) return null;
+  if (hasForbiddenOwnKeys(rawFp)) return null;
+
+  const playerId = cleanId(rawFp.playerId ?? rawFp.player_id, 128);
+  const side = cleanSide(rawFp.side);
+  const rx = cleanRadarCoord(rawFp.radarX ?? rawFp.radar_x ?? rawFp.x);
+  const ry = cleanRadarCoord(rawFp.radarY ?? rawFp.radar_y ?? rawFp.y);
+  const hasCoords = rx !== null && ry !== null;
+  const callout = cleanText(rawFp.callout ?? rawFp.area_callout, 64);
+  const inventory = sanitizeSnapshotInventory(rawFp.inventory);
+
+  if (!playerId && !side && !hasCoords && !callout && !inventory) return null;
+
+  return {
+    playerId,
+    side,
+    radarX: hasCoords ? rx : null,
+    radarY: hasCoords ? ry : null,
+    yawDeg: cleanYawDeg(rawFp.yawDeg ?? rawFp.yaw_deg ?? rawFp.yaw),
+    hp: cleanHp(rawFp.hp ?? rawFp.health),
+    activeWeapon: cleanText(rawFp.activeWeapon ?? rawFp.active_weapon, 40),
+    callout,
+    inventory,
+  };
+}
+
+function sanitizeSnapshotPlayer(rawP, index) {
+  if (!rawP || typeof rawP !== 'object' || Array.isArray(rawP)) return null;
+  if (hasForbiddenOwnKeys(rawP)) return null;
+
+  const side = cleanSide(rawP.side);
+  const rx = cleanRadarCoord(rawP.radarX ?? rawP.radar_x ?? rawP.x);
+  const ry = cleanRadarCoord(rawP.radarY ?? rawP.radar_y ?? rawP.y);
+  const hasCoords = rx !== null && ry !== null;
+  const playerId = cleanId(rawP.playerId ?? rawP.player_id, 128);
+
+  if (!side && !hasCoords && !playerId) return null;
+
+  const slotLabel = cleanText(rawP.slotLabel ?? rawP.slot_label ?? rawP.label, 24)
+    || (side ? `${side}${index + 1}` : `P${index + 1}`);
+  const carrierRaw = rawP.isBombCarrier ?? rawP.is_bomb_carrier;
+
+  const item = {
+    slotLabel,
+    ...(playerId ? { playerId } : {}),
+    side,
+    radarX: hasCoords ? rx : null,
+    radarY: hasCoords ? ry : null,
+    level: cleanDeckLevel(rawP.level),
+    yawDeg: cleanYawDeg(rawP.yawDeg ?? rawP.yaw_deg ?? rawP.yaw),
+    hp: cleanHp(rawP.hp ?? rawP.health),
+    isBombCarrier: typeof carrierRaw === 'boolean' ? carrierRaw : false,
+    activeWeapon: cleanText(rawP.activeWeapon ?? rawP.active_weapon, 32),
+    callout: cleanText(rawP.callout ?? rawP.area_callout, 48),
+  };
+  return item;
+}
+
+function sanitizeSnapshotBomb(rawBomb) {
+  if (!rawBomb || typeof rawBomb !== 'object' || Array.isArray(rawBomb)) return null;
+  if (hasForbiddenOwnKeys(rawBomb)) return null;
+
+  const rawState = typeof rawBomb.state === 'string' ? rawBomb.state.trim().toLowerCase() : '';
+  const state = VALID_BOMB_STATES.has(rawState) ? rawState : null;
+  const rx = cleanRadarCoord(rawBomb.radarX ?? rawBomb.radar_x ?? rawBomb.x);
+  const ry = cleanRadarCoord(rawBomb.radarY ?? rawBomb.radar_y ?? rawBomb.y);
+  const hasCoords = rx !== null && ry !== null;
+  const callout = cleanText(rawBomb.callout ?? rawBomb.area_callout, 64);
+
+  if (!state && !hasCoords && !callout) return null;
+
+  return {
+    state,
+    radarX: hasCoords ? rx : null,
+    radarY: hasCoords ? ry : null,
+    level: cleanDeckLevel(rawBomb.level),
+    callout,
+  };
+}
+
+function sanitizeSnapshotUtilityItem(rawUtil) {
+  if (!rawUtil || typeof rawUtil !== 'object' || Array.isArray(rawUtil)) return null;
+  if (hasForbiddenOwnKeys(rawUtil)) return null;
+
+  const kind = cleanOutcomeReason(rawUtil.kind ?? rawUtil.utility_type ?? rawUtil.type);
+  const rx = cleanRadarCoord(rawUtil.radarX ?? rawUtil.radar_x ?? rawUtil.x);
+  const ry = cleanRadarCoord(rawUtil.radarY ?? rawUtil.radar_y ?? rawUtil.y);
+  if (!kind || rx === null || ry === null) return null;
+
+  return {
+    kind: kind.slice(0, 24),
+    radarX: rx,
+    radarY: ry,
+    level: cleanDeckLevel(rawUtil.level),
+    radiusPx: cleanRadiusPx(rawUtil.radiusPx ?? rawUtil.radius_px ?? rawUtil.radius),
+  };
+}
+
+function compactSceneSnapshotToBudget(snapshot, maxBytes = MAX_SCENE_SNAPSHOT_BYTES) {
+  if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
+
+  for (const p of snapshot.players) {
+    if (p.callout && p.callout.length > 20) p.callout = p.callout.slice(0, 20);
+    if (p.activeWeapon && p.activeWeapon.length > 16) p.activeWeapon = p.activeWeapon.slice(0, 16);
+  }
+  if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
+
+  while (snapshot.activeUtility.length > 0 && measureUtf8Bytes(snapshot) > maxBytes) {
+    snapshot.activeUtility.pop();
+  }
+  if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
+
+  for (const p of snapshot.players) {
+    p.callout = null;
+    p.activeWeapon = null;
+  }
+  if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
+
+  while (snapshot.players.length > 0 && measureUtf8Bytes(snapshot) > maxBytes) {
+    snapshot.players.pop();
+  }
+  if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
+
+  if (snapshot.focusPlayer && snapshot.focusPlayer.callout) {
+    snapshot.focusPlayer.callout = snapshot.focusPlayer.callout.slice(0, 24);
+  }
+  return snapshot;
+}
+
+/**
+ * Normalizes and compacts a live replay `sceneSnapshot` payload to <= 3KB.
+ * Returns `null` when input is empty, invalid, or lacks any usable scene data.
+ */
+export function sanitizeSceneSnapshot(rawSnap) {
+  if (!rawSnap || typeof rawSnap !== 'object' || Array.isArray(rawSnap)) return null;
+  if (hasForbiddenOwnKeys(rawSnap)) return null;
+
+  const hasRealSnapshot = Boolean(rawSnap.hasRealSnapshot ?? rawSnap.has_real_snapshot);
+  const mapSlug = cleanMapName(rawSnap.mapSlug ?? rawSnap.map_slug ?? rawSnap.mapName ?? rawSnap.map_name);
+  const level = cleanDeckLevel(rawSnap.level);
+  const roundNumber = cleanPositiveInt(rawSnap.roundNumber ?? rawSnap.round_number, 200);
+  const tick = cleanNonNegativeInt(rawSnap.tick);
+  const sec = cleanNonNegativeSec(rawSnap.sec ?? rawSnap.elapsed_seconds);
+  const focusPlayer = sanitizeSnapshotFocusPlayer(rawSnap.focusPlayer ?? rawSnap.focus_player);
+
+  const players = [];
+  const rawPlayers = Array.isArray(rawSnap.players) ? rawSnap.players : [];
+  for (let i = 0; i < rawPlayers.length && players.length < MAX_SCENE_SNAPSHOT_PLAYERS; i += 1) {
+    const cleanP = sanitizeSnapshotPlayer(rawPlayers[i], players.length);
+    if (cleanP) players.push(cleanP);
+  }
+
+  const bomb = sanitizeSnapshotBomb(rawSnap.bomb);
+
+  const activeUtility = [];
+  const rawUtil = Array.isArray(rawSnap.activeUtility ?? rawSnap.active_utility)
+    ? (rawSnap.activeUtility ?? rawSnap.active_utility)
+    : [];
+  for (let i = 0; i < rawUtil.length && activeUtility.length < MAX_SCENE_SNAPSHOT_UTILITY; i += 1) {
+    const cleanU = sanitizeSnapshotUtilityItem(rawUtil[i]);
+    if (cleanU) activeUtility.push(cleanU);
+  }
+
+  const hasUsableData = Boolean(
+    hasRealSnapshot ||
+    focusPlayer ||
+    players.length > 0 ||
+    bomb ||
+    activeUtility.length > 0 ||
+    (mapSlug && (roundNumber !== null || tick !== null))
+  );
+  if (!hasUsableData) return null;
+
+  return compactSceneSnapshotToBudget({
+    hasRealSnapshot,
+    mapSlug,
+    level,
+    roundNumber,
+    tick,
+    sec,
+    focusPlayer,
+    players,
+    bomb,
+    activeUtility,
+  });
+}
+
+export function buildCompactSceneSnapshot(rawSnap) {
+  return sanitizeSceneSnapshot(rawSnap);
 }
 
 /**
@@ -176,6 +485,7 @@ export function sanitizeCoachSceneContext(
     }
   }
 
+  const sceneSnapshot = sanitizeSceneSnapshot(raw.sceneSnapshot ?? raw.scene_snapshot ?? null);
   const locale = normalizeLocale(raw.locale, defaultLocale);
 
   const hasAnyAnchor = Boolean(
@@ -191,7 +501,8 @@ export function sanitizeCoachSceneContext(
     utilityImpactTier ||
     roundOutcomeReason ||
     criticalMomentId ||
-    nearbyEvents.length > 0
+    nearbyEvents.length > 0 ||
+    sceneSnapshot !== null
   );
   if (!hasAnyAnchor) return null;
 
@@ -211,6 +522,7 @@ export function sanitizeCoachSceneContext(
     roundOutcomeReason,
     criticalMomentId,
     nearbyEvents,
+    sceneSnapshot,
     locale,
   };
 }
@@ -238,6 +550,15 @@ export function isValidCoachSceneContext(ctx) {
   if (ctx.tick !== null && (!Number.isInteger(ctx.tick) || ctx.tick < 0)) return false;
   if (ctx.sec !== null && (typeof ctx.sec !== 'number' || !Number.isFinite(ctx.sec) || ctx.sec < 0)) return false;
   if (ctx.utilityImpactTier !== null && !VALID_UTILITY_TIERS.has(ctx.utilityImpactTier)) return false;
+  if (ctx.sceneSnapshot !== undefined && ctx.sceneSnapshot !== null) {
+    const snap = ctx.sceneSnapshot;
+    if (typeof snap !== 'object' || Array.isArray(snap)) return false;
+    if (typeof snap.hasRealSnapshot !== 'boolean') return false;
+    if (snap.level !== null && !VALID_DECK_LEVELS.has(snap.level)) return false;
+    if (!Array.isArray(snap.players) || snap.players.length > MAX_SCENE_SNAPSHOT_PLAYERS) return false;
+    if (!Array.isArray(snap.activeUtility) || snap.activeUtility.length > MAX_SCENE_SNAPSHOT_UTILITY) return false;
+    if (measureUtf8Bytes(snap) > MAX_SCENE_SNAPSHOT_BYTES) return false;
+  }
   return true;
 }
 

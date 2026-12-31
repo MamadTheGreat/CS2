@@ -488,6 +488,7 @@ export function normalizeStratDocument(raw = {}) {
   const isCoachDraft = Boolean(isV2 ? src.is_coach_draft : src.isCoachDraft);
 
   const isClubScope = src.scope === 'club' || src.source === 'club';
+  const groundingReport = sanitizeBoardGroundingReport(src.grounding_report);
 
   return {
     schemaVersion: 1,
@@ -506,9 +507,62 @@ export function normalizeStratDocument(raw = {}) {
     ...(compareMode ? { compareMode } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(isCoachDraft ? { isCoachDraft: true } : {}),
+    ...(groundingReport ? { grounding_report: groundingReport } : {}),
     notes: String(src.notes || '').replace(/[<>]/g, '').trim().slice(0, 600),
     updatedAt: String(src.updatedAt || new Date().toISOString()),
   };
+}
+
+function parseStrictAiRadarCoord(raw) {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') return null;
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < STRAT_CANVAS_MIN || n > STRAT_CANVAS_SIZE) return null;
+  return Math.round(n * 10) / 10;
+}
+
+function keepTextLabelInsideCanvas(val) {
+  return Math.max(8, Math.min(STRAT_CANVAS_SIZE - 8, Math.round(val * 10) / 10));
+}
+
+function sanitizeBoardGroundingReport(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rejectedRaw = Array.isArray(raw.rejected) ? raw.rejected : [];
+  const rejected = [];
+  for (let i = 0; i < rejectedRaw.length && rejected.length < 60; i += 1) {
+    const r = rejectedRaw[i];
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+    const errorCode =
+      cleanCoachDiagramText(r.errorCode || r.code || 'OUT_OF_MAP_BOUNDS', 48)
+        .toUpperCase()
+        .replace(/[^A-Z0-9_]/g, '') || 'OUT_OF_MAP_BOUNDS';
+    const layerClean = r.layer ? cleanCoachDiagramText(r.layer, 16) : '';
+    const labelClean = r.label ? cleanCoachDiagramText(r.label, 28) : '';
+    rejected.push({
+      ...(Number.isInteger(r.index) && r.index >= 0 ? { index: r.index } : {}),
+      ...(layerClean ? { layer: layerClean } : {}),
+      type: cleanCoachDiagramText(r.type || 'unknown', 32) || 'unknown',
+      errorCode,
+      reason: cleanCoachDiagramText(r.reason || 'Coordinates out of [0..1024] bounds', 140),
+      ...(labelClean ? { label: labelClean } : {}),
+    });
+  }
+  const rejectedCountRaw = Number(raw.rejected_count);
+  const rejectedCount = Number.isInteger(rejectedCountRaw) && rejectedCountRaw >= 0
+    ? rejectedCountRaw
+    : rejected.length;
+  const warnings = Array.isArray(raw.warnings)
+    ? raw.warnings.map((w) => cleanCoachDiagramText(w, 48)).filter(Boolean).slice(0, 8)
+    : [];
+  const out = {
+    rejected_count: rejectedCount,
+    rejected,
+    ...(warnings.length ? { warnings } : {}),
+  };
+  if (Number.isInteger(raw.snapped_count) && raw.snapped_count >= 0) out.snapped_count = raw.snapped_count;
+  if (Number.isInteger(raw.astar_routed_count) && raw.astar_routed_count >= 0) out.astar_routed_count = raw.astar_routed_count;
+  if (Array.isArray(raw.snappedItems)) out.snappedItems = raw.snappedItems.slice(0, 32);
+  return out;
 }
 
 function cleanCoachDiagramText(raw, maxLen = 100) {
@@ -556,9 +610,37 @@ export function clearPendingStratBoardDraft() {
   pendingBoardDraft = null;
 }
 
+function parseExplicitStratLevel(raw) {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return s === 'lower' || s === 'upper' ? s : null;
+}
+
+function resolveMajorityStratElementLevel(elements = []) {
+  if (!Array.isArray(elements) || !elements.length) return null;
+  let upperCount = 0;
+  let lowerCount = 0;
+  for (const el of elements) {
+    if (!el || typeof el !== 'object') continue;
+    const lvl = parseExplicitStratLevel(el.level);
+    if (lvl === 'lower') lowerCount += 1;
+    else if (lvl === 'upper') upperCount += 1;
+  }
+  if (lowerCount > upperCount) return 'lower';
+  if (upperCount > 0) return 'upper';
+  return null;
+}
+
 function convertStratElementsToItems(
   rawElements,
-  { side = 'T', idPrefix = 'ai', layer = 'after' } = {}
+  {
+    side = 'T',
+    idPrefix = 'ai',
+    layer = 'after',
+    defaultLevel = 'upper',
+    multiLevel = true,
+    rejected = null,
+    utilityOut = null,
+  } = {}
 ) {
   const list = Array.isArray(rawElements) ? rawElements : [];
   const items = [];
@@ -568,6 +650,20 @@ function convertStratElementsToItems(
   const defaultLabelColor = isBefore ? '#fecdd3' : '#edf2f5';
   const safeElId = cleanCoachDiagramText(idPrefix || 'ai', 20).replace(/[^a-zA-Z0-9_-]/g, '') || 'ai';
   const layerTag = isBefore ? 'bef' : 'aft';
+  const fallbackLevel = multiLevel && defaultLevel === 'lower' ? 'lower' : 'upper';
+
+  const pushRejected = (index, elType, reason, rawLabel = '') => {
+    if (!Array.isArray(rejected)) return;
+    const cleanLbl = cleanCoachDiagramText(rawLabel || '', 24);
+    rejected.push({
+      index,
+      layer,
+      type: String(elType || 'unknown').slice(0, 32) || 'unknown',
+      errorCode: 'OUT_OF_MAP_BOUNDS',
+      reason,
+      ...(cleanLbl ? { label: cleanLbl } : {}),
+    });
+  };
 
   const pickNextToken = (preferSide) => {
     const pfx = preferSide === 'CT' ? 'CT' : 'T';
@@ -585,18 +681,72 @@ function convertStratElementsToItems(
     const el = list[i];
     if (!el || typeof el !== 'object') continue;
     const type = String(el.type || el.kind || '').trim().toLowerCase();
-    const xRaw = Number(el.x);
-    const yRaw = Number(el.y);
-    if (!Number.isFinite(xRaw) || !Number.isFinite(yRaw)) continue;
-    const x = clampCoord(xRaw);
-    const y = clampCoord(yRaw);
+    const elLevel = multiLevel
+      ? (parseExplicitStratLevel(el.level) || fallbackLevel)
+      : 'upper';
+
+    if (type === 'utility_vector') {
+      const rawOrigin = el.origin && typeof el.origin === 'object' ? el.origin : el;
+      const rawLanding = el.landing && typeof el.landing === 'object'
+        ? el.landing
+        : { x: el.x2, y: el.y2 };
+      const ox = parseStrictAiRadarCoord(rawOrigin.x);
+      const oy = parseStrictAiRadarCoord(rawOrigin.y);
+      const lx = parseStrictAiRadarCoord(rawLanding.x);
+      const ly = parseStrictAiRadarCoord(rawLanding.y);
+      if (ox === null || oy === null || lx === null || ly === null) {
+        pushRejected(
+          i,
+          'utility_vector',
+          'Utility vector origin and landing must be finite numbers within [0..1024]',
+          el.label
+        );
+        continue;
+      }
+      if (Math.hypot(lx - ox, ly - oy) < 4) continue;
+      if (Array.isArray(utilityOut)) {
+        const grenadeRaw = String(el.grenade || 'smoke').trim().toLowerCase();
+        const grenade = ['smoke', 'flash', 'molotov', 'he', 'decoy'].includes(grenadeRaw)
+          ? grenadeRaw
+          : 'smoke';
+        const cleanLbl = cleanCoachDiagramText(el.label || '', 36);
+        utilityOut.push({
+          id: `${safeElId}_${layerTag}_uvec_${i + 1}`,
+          kind: 'utility_vector',
+          grenade,
+          origin: { x: ox, y: oy },
+          landing: { x: lx, y: ly },
+          level: elLevel,
+          ...(cleanLbl ? { label: cleanLbl } : {}),
+        });
+      }
+      continue;
+    }
+
+    const x = parseStrictAiRadarCoord(el.x);
+    const y = parseStrictAiRadarCoord(el.y);
+    if (x === null || y === null) {
+      pushRejected(
+        i,
+        type || 'element',
+        'Coordinates x/y must be finite numbers within [0..1024]',
+        el.label
+      );
+      continue;
+    }
 
     if (type === 'arrow') {
-      const x2Raw = Number(el.x2);
-      const y2Raw = Number(el.y2);
-      if (!Number.isFinite(x2Raw) || !Number.isFinite(y2Raw)) continue;
-      const x2 = clampCoord(x2Raw);
-      const y2 = clampCoord(y2Raw);
+      const x2 = parseStrictAiRadarCoord(el.x2);
+      const y2 = parseStrictAiRadarCoord(el.y2);
+      if (x2 === null || y2 === null) {
+        pushRejected(
+          i,
+          'arrow',
+          'Arrow destination coordinates x2/y2 must be finite numbers within [0..1024]',
+          el.label
+        );
+        continue;
+      }
       if (Math.hypot(x2 - x, y2 - y) < 6) continue;
       const explicitColor = /^#[0-9a-fA-F]{6}$/.test(String(el.color || '').trim())
         ? String(el.color).trim()
@@ -609,7 +759,7 @@ function convertStratElementsToItems(
           { x: x2, y: y2 },
         ],
         color: explicitColor,
-        level: 'upper',
+        level: elLevel,
       });
       const lbl = cleanCoachDiagramText(el.label || '', 24);
       if (lbl) {
@@ -618,9 +768,9 @@ function convertStratElementsToItems(
           kind: 'text',
           text: lbl,
           color: defaultLabelColor,
-          x: clampCoord((x + x2) / 2),
-          y: clampCoord((y + y2) / 2 - 20),
-          level: 'upper',
+          x: keepTextLabelInsideCanvas((x + x2) / 2),
+          y: keepTextLabelInsideCanvas((y + y2) / 2 - 20),
+          level: elLevel,
         });
       }
       continue;
@@ -632,7 +782,7 @@ function convertStratElementsToItems(
         kind: type,
         x,
         y,
-        level: 'upper',
+        level: elLevel,
       });
       const lbl = cleanCoachDiagramText(el.label || '', 24);
       if (lbl) {
@@ -642,8 +792,8 @@ function convertStratElementsToItems(
           text: lbl,
           color: isBefore ? '#fecdd3' : '#f1f5f9',
           x,
-          y: clampCoord(y + 38),
-          level: 'upper',
+          y: keepTextLabelInsideCanvas(y + 38),
+          level: elLevel,
         });
       }
       continue;
@@ -652,24 +802,28 @@ function convertStratElementsToItems(
     if (type === 'player' || type === 'token') {
       const rawLbl = cleanCoachDiagramText(el.label || '', 28);
       const upperLbl = rawLbl.toUpperCase();
+      const explicitSideRaw = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
+      const explicitSide = explicitSideRaw === 'CT' || explicitSideRaw === 'T' ? explicitSideRaw : null;
       let tokenLabel = '';
       let extraText = '';
-      if (STRAT_TOKEN_ROSTER.includes(upperLbl)) {
+      if (STRAT_TOKEN_ROSTER.includes(upperLbl) && (!explicitSide || upperLbl.startsWith(explicitSide))) {
         tokenLabel = upperLbl;
         usedSideSlots.add(tokenLabel);
       } else {
-        const inferredSide = /^CT\b/i.test(rawLbl) ? 'CT' : /^T\b/i.test(rawLbl) ? 'T' : side;
-        tokenLabel = pickNextToken(inferredSide);
-        if (rawLbl) extraText = rawLbl.slice(0, 24);
+        const resolvedSide =
+          explicitSide || (/^CT\b/i.test(rawLbl) ? 'CT' : /^T\b/i.test(rawLbl) ? 'T' : side);
+        tokenLabel = pickNextToken(resolvedSide);
+        if (rawLbl && !STRAT_TOKEN_ROSTER.includes(upperLbl)) extraText = rawLbl.slice(0, 24);
       }
+      const tokenSide = explicitSide || (tokenLabel.startsWith('CT') ? 'CT' : 'T');
       items.push({
         id: `${safeElId}_${layerTag}_tok_${i + 1}`,
         kind: 'token',
         label: tokenLabel,
-        side: tokenLabel.startsWith('CT') ? 'CT' : 'T',
+        side: tokenSide,
         x,
         y,
-        level: 'upper',
+        level: elLevel,
       });
       if (extraText) {
         items.push({
@@ -678,8 +832,8 @@ function convertStratElementsToItems(
           text: extraText,
           color: defaultLabelColor,
           x,
-          y: clampCoord(y + 30),
-          level: 'upper',
+          y: keepTextLabelInsideCanvas(y + 30),
+          level: elLevel,
         });
       }
     }
@@ -696,38 +850,128 @@ function convertStratElementsToItems(
 export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
   const src = args && typeof args === 'object' ? args : {};
   const slug = normalizeMapSlug(src.mapSlug || src.slug || src.map || 'mirage', { fallback: 'mirage' });
+  const multiLevel = isMultiLevelStratMap(slug);
   const sideRaw = String(src.side || opts.sideFallback || 'T').trim().toUpperCase();
   const side = sideRaw === 'CT' ? 'CT' : 'T';
   const title = cleanCoachDiagramText(src.title || '', 100) || `${formatMapLabel(slug)} ${side} Execute`;
   const notes = cleanCoachDiagramText(src.notes || '', 600);
   const idPrefix = opts.idPrefix || 'ai';
 
-  const items = convertStratElementsToItems(src.elements, { side, idPrefix, layer: 'after' });
   const beforeRaw = Array.isArray(src.beforeElements)
     ? src.beforeElements
     : Array.isArray(src.actualElements)
       ? src.actualElements
       : [];
+  const srcContextLevel = parseExplicitStratLevel(
+    src.sourceContext?.level ??
+      src.source_context?.level ??
+      opts.sourceContext?.level ??
+      opts.source_context?.level
+  );
+  const majorityElLevel = resolveMajorityStratElementLevel([
+    ...(Array.isArray(src.elements) ? src.elements : []),
+    ...beforeRaw,
+  ]);
+  const docLevel = multiLevel
+    ? (parseExplicitStratLevel(opts.level) ||
+      parseExplicitStratLevel(src.level) ||
+      srcContextLevel ||
+      majorityElLevel ||
+      'upper')
+    : 'upper';
+
+  const rejected = [];
+  const utilityOut = [];
+
+  const items = convertStratElementsToItems(src.elements, {
+    side,
+    idPrefix,
+    layer: 'after',
+    defaultLevel: docLevel,
+    multiLevel,
+    rejected,
+    utilityOut,
+  });
   const beforeItems = beforeRaw.length
-    ? convertStratElementsToItems(beforeRaw, { side, idPrefix, layer: 'before' })
+    ? convertStratElementsToItems(beforeRaw, {
+        side,
+        idPrefix,
+        layer: 'before',
+        defaultLevel: docLevel,
+        multiLevel,
+        rejected,
+        utilityOut,
+      })
     : [];
+
+  const rawUtilityList = Array.isArray(src.utilityItems)
+    ? src.utilityItems
+    : Array.isArray(src.utility)
+      ? src.utility
+      : [];
+  for (let i = 0; i < rawUtilityList.length && utilityOut.length < STRAT_LIMITS.maxUtilityVectors; i += 1) {
+    const u = rawUtilityList[i];
+    if (!u || typeof u !== 'object') continue;
+    const ox = parseStrictAiRadarCoord(u.origin?.x ?? u.x);
+    const oy = parseStrictAiRadarCoord(u.origin?.y ?? u.y);
+    const lx = parseStrictAiRadarCoord(u.landing?.x ?? u.x2);
+    const ly = parseStrictAiRadarCoord(u.landing?.y ?? u.y2);
+    if (ox === null || oy === null || lx === null || ly === null) {
+      const cleanLbl = cleanCoachDiagramText(u.label || '', 24);
+      rejected.push({
+        index: i,
+        layer: 'utility',
+        type: 'utility_vector',
+        errorCode: 'OUT_OF_MAP_BOUNDS',
+        reason: 'Utility vector origin and landing must be finite numbers within [0..1024]',
+        ...(cleanLbl ? { label: cleanLbl } : {}),
+      });
+      continue;
+    }
+    utilityOut.push({
+      ...u,
+      level: multiLevel ? (parseExplicitStratLevel(u.level) || docLevel) : 'upper',
+      origin: { x: ox, y: oy },
+      landing: { x: lx, y: ly },
+    });
+  }
+
   const sourceContext = normalizeStratSourceContext(opts.sourceContext || src.sourceContext);
   const requestedCompareMode = String(opts.compareMode || src.compareMode || '').trim().toLowerCase();
   const compareMode = beforeItems.length
     ? (STRAT_COMPARE_MODES.includes(requestedCompareMode) ? requestedCompareMode : 'overlay')
     : undefined;
 
+  const baseGrounding = sanitizeBoardGroundingReport(src.grounding_report) || {
+    rejected_count: 0,
+    rejected: [],
+    warnings: [],
+  };
+  const mergedRejected = [...(baseGrounding.rejected || []), ...rejected].slice(0, 60);
+  const mergedWarnings = [...(baseGrounding.warnings || [])];
+  if (rejected.length && !mergedWarnings.includes('OUT_OF_MAP_BOUNDS')) {
+    mergedWarnings.push('OUT_OF_MAP_BOUNDS');
+  }
+  const groundingReport = {
+    ...baseGrounding,
+    rejected_count: mergedRejected.length,
+    rejected: mergedRejected,
+    warnings: mergedWarnings.slice(0, 8),
+  };
+
   return normalizeStratDocument({
     id: opts.docId ? String(opts.docId).slice(0, 80) : makeItemId('strat_ai'),
     title,
     slug,
     map: `de_${slug}`,
-    level: 'upper',
+    level: docLevel,
     side,
     items,
     ...(beforeItems.length ? { beforeItems, compareMode } : {}),
+    ...(utilityOut.length ? { utilityItems: utilityOut } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(opts.isCoachDraft || src.isCoachDraft ? { isCoachDraft: true } : {}),
+    grounding_report: groundingReport,
     notes,
   });
 }
@@ -758,6 +1002,7 @@ export function cloneStratDocSnapshot(doc) {
       ? { timingItems: norm.timingItems.map((tm) => ({ ...tm, position: { ...tm.position } })) }
       : {}),
     ...(norm.sourceContext ? { sourceContext: { ...norm.sourceContext } } : {}),
+    ...(norm.grounding_report ? { grounding_report: sanitizeBoardGroundingReport(norm.grounding_report) } : {}),
   };
 }
 
