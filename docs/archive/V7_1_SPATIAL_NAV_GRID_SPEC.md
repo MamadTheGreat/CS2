@@ -1,7 +1,8 @@
 # زیرسند توسعهٔ `v7.1`: تکمیل درک فضایی و گراف پیاده‌روی (`Nav-Grid + A*`) برای هر ۹ مپ CS2
 
-> **وضعیت سند:** 🟡 **فعال (`v7.1` — در حال اجرا)** · **پیشرفت کل: `۴ / ۱۱ ✅` (`پیش‌نیاز` + `de_nuke` + `de_mirage` + `de_inferno`)** · **اقدام بعدی:** `7.1.3 — de_dust2`  
-> **سند بالادستی و مراجع:** [`/STATUS.md`](../STATUS.md) · [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/archive/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./archive/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md)  
+> 📦 **سند تاریخی / بایگانی‌شده (`v7.1 — ۱۱ / ۱۱ ✅ — ۱۰۰٪`):** این زیرسند به‌طور کامل پیاده‌سازی و راستی‌آزمایی شده است؛ مرجع زندهٔ وضعیت پروژه [`/STATUS.md`](../../STATUS.md) و کد واقعی روی دیسک است.  
+> **وضعیت سند:** ✅ **بایگانی‌شده (`v7.1` — تکمیل‌شده)** · **پیشرفت کل: `۱۱ / ۱۱ ✅`** (تمام ۹ مپ CS2 کالیبره، `nav_all_maps_test.mjs` `11/11` و رگرسیون `[185]` قفل شدند)  
+> **سند بالادستی و مراجع:** [`/STATUS.md`](../../STATUS.md) · [`/docs/PROJECT_MAP.md`](../PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](../DOCS_INDEX.md) · [`/docs/archive/V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md`](./V7_PHASE1_SPATIAL_AND_SNAPSHOTS_SPEC.md)  
 > **مخزن دموهای خام تست (Raw Fixtures):** `npm run demos:fetch` (`scripts/fetch-test-demos.mjs` → `/demo-extractor/tests/fixtures/raw/`)
 
 ---
@@ -31,12 +32,12 @@
 | **فاز ۰** | **`de_nuke`** | ✅ **تکمیل‌شده (مبنا)** | `svg/de_nuke.svg` + `hd/de_nuke_lower.png` | دوطبقه (`z_threshold: -495`) | `7.0` (`0.711 m/cell`) | `23` زون / `19` دیوار |
 | **`7.1.1`** | **`de_mirage`** | ✅ **تکمیل‌شده (`۴٬۴۱۷ B` / `17,419` سلول)** | `svg/de_mirage.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `21` زون / `9` دیوار + `5` مانع صلب |
 | **`7.1.2`** | **`de_inferno`** | ✅ **تکمیل‌شده (`۵٬۸۲۴ B` / `17,794` سلول)** | `svg/de_inferno.svg` | تک‌طبقه (`shared`) | `4.9` (`0.498 m/cell`) | `19` زون / `8` دیوار + `7` مانع صلب + `2` پورتال |
-| **`7.1.3`** | **`de_dust2`** | ⏳ فاز ۱ (SVG) | `svg/de_dust2.svg` | تک‌طبقه (`shared`) | `4.4` (`0.447 m/cell`) | `18` زون / `8` دیوار |
-| **`7.1.4`** | **`de_ancient`** | ⏳ فاز ۱ (SVG) | `svg/de_ancient.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `17` زون / `8` دیوار |
-| **`7.1.5`** | **`de_anubis`** | ⏳ فاز ۱ (SVG) | `svg/de_anubis.svg` | تک‌طبقه (`shared`) | `5.22` (`0.530 m/cell`) | `20` زون / `16` دیوار |
-| **`7.1.6`** | **`de_overpass`** | ⏳ فاز ۲ (HD PNG) | `hd/de_overpass.png` (`2048×2048`) | تک‌لایه با اختلاف ارتفاع (`z`) | `5.2` (`0.528 m/cell`) | `20` زون / `8` دیوار |
-| **`7.1.7`** | **`de_train`** | ⏳ فاز ۲ (HD PNG) | `hd/de_train.png` + `hd/de_train_lower.png` (`2048×2048`) | دوطبقه (`z_threshold: -50`) | `4.082` (`0.415 m/cell`) | `18` زون / `10` دیوار |
-| **`7.1.8`** | **`de_vertigo`** | ⏳ فاز ۲ (HD PNG) | `hd/de_vertigo.png` + `hd/de_vertigo_lower.png` (`2048×2048`) | دوطبقه (`z_threshold: 11700`) | `4.0` (`0.406 m/cell`) | `15` زون / `10` دیوار |
+| **`7.1.3`** | **`de_dust2`** | ✅ **تکمیل‌شده (`۶٬۴۱۱ B` / `28,092` سلول)** | `svg/de_dust2.svg` | تک‌طبقه (`shared`) | `4.4` (`0.447 m/cell`) | `18` زون / `8` دیوار + `5` مانع صلب + `3` پورتال |
+| **`7.1.4`** | **`de_ancient`** | ✅ **تکمیل‌شده (`۴٬۳۶۶ B` / `14,090` سلول)** | `svg/de_ancient.svg` | تک‌طبقه (`shared`) | `5.0` (`0.508 m/cell`) | `17` زون / `8` دیوار + `5` مانع صلب |
+| **`7.1.5`** | **`de_anubis`** | ✅ **تکمیل‌شده (`۴٬۷۸۶ B` / `17,305` سلول)** | `svg/de_anubis.svg` | تک‌طبقه (`shared`) | `5.22` (`0.530 m/cell`) | `20` زون / `16` دیوار + `9` مانع صلب |
+| **`7.1.6`** | **`de_overpass`** | ✅ **تکمیل‌شده (`۵٬۶۳۸ B` / `21,706` سلول)** | `hd/de_overpass.png` (`2048×2048`) | تک‌لایه با اختلاف ارتفاع (`z`) | `5.2` (`0.528 m/cell`) | `20` زون / `8` دیوار + `2` مانع صلب + `1` پورتال |
+| **`7.1.7`** | **`de_train`** | ✅ **تکمیل‌شده (`۱۰٬۰۷۹ B` / `22,130`↑ + `23,185`↓)** | `hd/de_train.png` + `hd/de_train_lower.png` (`2048×2048`) | دوطبقه (`z_threshold: -50`) | `4.082` (`0.415 m/cell`) | `18` زون / `10` دیوار + `7` واگن + `4` پورتال |
+| **`7.1.8`** | **`de_vertigo`** | ✅ **تکمیل‌شده (`۶٬۰۶۲ B` / `16,552`↑ + `11,305`↓)** | `hd/de_vertigo.png` + `hd/de_vertigo_lower.png` (`2048×2048`) | دوطبقه (`z_threshold: 11700`) | `4.0` (`0.406 m/cell`) | `15` زون / `10` دیوار + `3` پورتال |
 
 ---
 
@@ -130,7 +131,7 @@
 
 ---
 
-### اقدام `7.1.3` — کالیبراسیون `de_dust2`
+### اقدام `7.1.3` — کالیبراسیون `de_dust2` (✅ تکمیل‌شده)
 - **مشخصات پایه:**
   - منبع: `public/assets/radars/svg/de_dust2.svg` (`clipPaths: 1`, `strokeWalls: 22`, **`fill87888a: 7`**, `crates: 109`, **`transform="translate(52.0 12.5)"`**)
   - متا: `scale: 4.4` ← `cell_u = 17.6u` (`0.447 m/cell`) · لایه: `shared` · مساحت پایه در آزمایش: `~28,147` سلول (`1` مؤلفه).
@@ -150,7 +151,7 @@
 
 ---
 
-### اقدام `7.1.4` — کالیبراسیون `de_ancient`
+### اقدام `7.1.4` — کالیبراسیون `de_ancient` (✅ تکمیل‌شده)
 - **مشخصات پایه:**
   - منبع: `public/assets/radars/svg/de_ancient.svg` (`clipPaths: 1`, `strokeWalls: 12`, `crates: 17`, `transform="translate(0 2)"`)
   - متا: `scale: 5.0` ← `cell_u = 20.0u` (`0.508 m/cell`) · لایه: `shared` · مساحت پایه در آزمایش: `~13,927` سلول (`1` مؤلفه).
@@ -170,7 +171,7 @@
 
 ---
 
-### اقدام `7.1.5` — کالیبراسیون `de_anubis`
+### اقدام `7.1.5` — کالیبراسیون `de_anubis` (✅ تکمیل‌شده)
 - **مشخصات پایه:**
   - منبع: `public/assets/radars/svg/de_anubis.svg` (`clipPaths: 1` دارای کمان‌های `A`, `strokeWalls: 15`, `crates: 48`, بدون `transform`)
   - متا: `scale: 5.22` ← `cell_u = 20.88u` (`0.530 m/cell`) · لایه: `shared` · مساحت پایه در آزمایش: `~17,384` سلول (`1` مؤلفه).
@@ -196,7 +197,7 @@
 
 ---
 
-### اقدام `7.1.6` — کالیبراسیون `de_overpass`
+### اقدام `7.1.6` — کالیبراسیون `de_overpass` ✅ انجام‌شده (`5,638 B` / `21,706` سلول / `1` مؤلفه / `17/17` تست)
 - **مشخصات پایه:**
   - منبع: `public/assets/radars/hd/de_overpass.png` (`2048×2048` RGBA — بدون فایل `_lower.png`)
   - متا: `scale: 5.2` ← `cell_u = 20.8u` (`0.528 m/cell`) · لایه: `shared` (همراه قید `z` روی پورتال‌ها) · مساحت پایه در `alpha >= 150`: `~21,958` سلول (`1` مؤلفه).
@@ -212,7 +213,7 @@
 
 ---
 
-### اقدام `7.1.7` — کالیبراسیون `de_train`
+### اقدام `7.1.7` — کالیبراسیون `de_train` ✅ انجام‌شده (`10,079 B` / `22,130`↑ + `23,185`↓ / `1` مؤلفه / `19/19` تست)
 - **مشخصات پایه:**
   - منابع: `public/assets/radars/hd/de_train.png` (`upper`) + `public/assets/radars/hd/de_train_lower.png` (`lower`) — هر دو `2048×2048` RGBA
   - متا: `scale: 4.082` ← `cell_u = 16.33u` (`0.415 m/cell`) · **`z_threshold: -50`** · دو لایه: `upper` و `lower`.
@@ -234,7 +235,7 @@
 
 ---
 
-### اقدام `7.1.8` — کالیبراسیون `de_vertigo`
+### اقدام `7.1.8` — کالیبراسیون `de_vertigo` ✅ انجام‌شده (`6,062 B` / `16,552`↑ + `11,305`↓ / `1` مؤلفه / `21/21` تست)
 - **مشخصات پایه:**
   - منابع: `public/assets/radars/hd/de_vertigo.png` (`upper`) + `public/assets/radars/hd/de_vertigo_lower.png` (`lower`) — هر دو `2048×2048` RGBA
   - متا: `scale: 4.0` ← `cell_u = 16.0u` (`0.406 m/cell`) · **`z_threshold: 11700`** · دو لایه: `upper` و `lower`.
@@ -281,7 +282,7 @@
 
 ---
 
-## ۸. چک‌لیست کلان پیشرفت `v7.1` (`۴ / ۱۱ ✅`)
+## ۸. چک‌لیست کلان پیشرفت `v7.1` (`۱۱ / ۱۱ ✅ — ۱۰۰٪`)
 
 | ردیف | کد | شرح اقدام | وضعیت |
 | :---: | :---: | :--- | :---: |
@@ -289,10 +290,10 @@
 | ۲ | `پیش‌نیاز` | ارتقای `build-nav-grid.mjs` (`translate()`, `fill="#87888a"`, `blockRects/openRects`, رستر PNG پیشرفته با `alphaMin`/`pixelMaskFn`, چک مؤلفهٔ ۴همبند و `verifyAssertions`) | ✅ انجام‌شده |
 | ۳ | `7.1.1` | کالیبراسیون `de_mirage` (`de_mirage.json` — `17,419` سلول، `1` مؤلفه، `5` مانع جامد، `21` چک‌پوینت و `7/7` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
 | ۴ | `7.1.2` | کالیبراسیون `de_inferno` (`de_inferno.json` — `17,794` سلول، `1` مؤلفه، مانع صلب Banana↔Mid، سقوط یک‌طرفه Balcony→Pit/A Site، `20` چک‌پوینت و `9/9` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
-| ۵ | `7.1.3` | کالیبراسیون `de_dust2` (۷ دیوار fill درهای Mid/B، سقوط یک‌طرفه Short→CT، Tunnels) | ⏳ در انتظار |
-| ۶ | `7.1.4` | کالیبراسیون `de_ancient` (راهروهای Donut/Cave/Elbow و ستون‌های سایت) | ⏳ در انتظار |
-| ۷ | `7.1.5` | کالیبراسیون `de_anubis` (سقوط یک‌طرفه Bridge/Canal، ۱۶ دیوار، تست Golden Set) | ⏳ در انتظار |
-| ۸ | `7.1.6` | کالیبراسیون `de_overpass` (HD PNG، سقوط Heaven با `z_min`, Connector & پل) | ⏳ در انتظار |
-| ۹ | `7.1.7` | کالیبراسیون `de_train` (`alphaMin: 245` حذف سقف‌ها، واگن‌ها، Popdog/B/Halls) | ⏳ در انتظار |
-| ۱۰ | `7.1.8` | کالیبراسیون `de_vertigo` (فیلتر رنگ خلأ بنفش، `z_threshold=11700`, A Ramp/Mid/B Stairs) | ⏳ در انتظار |
-| ۱۱ | `7.1.9–11` | `nav_all_maps_test.mjs`، تست زندهٔ `demos:fetch`، قفل `smoke_contract_test` و بایگانی | ⏳ در انتظار |
+| ۵ | `7.1.3` | کالیبراسیون `de_dust2` (`de_dust2.json` — `6,411 B`، `28,092` سلول، `1` مؤلفه، ۷ بلوک `fill="#87888a"`، شکاف باز درهای Mid/B، سقوط یک‌طرفه `Short A→CT`، پرش `Xbox`، زیرگذر `CT→Elevator`، `5` مانع جامد، `20` چک‌پوینت و `11/11` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۶ | `7.1.4` | کالیبراسیون `de_ancient` (`de_ancient.json` — `4,366 B`، `14,090` سلول، `1` مؤلفه، `5` مانع جامد شامل ستون مرکزی B، دور زدن دیوارهای Temple/Donut/Mid/Cave/Elbow، `22` چک‌پوینت، `11` ادعای مسیر و `13/13` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۷ | `7.1.5` | کالیبراسیون `de_anubis` (`de_anubis.json` — `4,786 B`، `17,305` سلول، `1` مؤلفه، `9` مانع جامد شامل ستون‌های A/B، شکاف باز `Mid Door (583,563)`، `23` چک‌پوینت، `12` ادعای مسیر و `15/15` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۸ | `7.1.6` | کالیبراسیون `de_overpass` (`de_overpass.json` — `5,638 B`، `21,706` سلول، `1` مؤلفه، رستر HD PNG با `alphaMin: 180`، مهروموم نردهٔ `Heaven`، مانع `A Site Dice/Truck`، سقوط یک‌طرفهٔ `overpass_heaven_drop` با `z_min: 200`، `23` چک‌پوینت، `10` ادعای مسیر و `17/17` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۹ | `7.1.7` | کالیبراسیون `de_train` (`de_train.json` — `10,079 B`، `22,130`↑ + `23,185`↓ سلول، `1` مؤلفه، `alphaMin: 245` حذف سقف‌ها + `pruneMaxCells: 24`، ۷ واگن جامد A/B شامل پلی‌گان مورب `A Red`، ۴ پورتال دوطبقهٔ `Popdog` drop/ladder و `B Upper/Lower` ramp و `Brown Halls` stairs، `29` چک‌پوینت، `8` ادعای مسیر و `19/19` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۱۰ | `7.1.8` | کالیبراسیون `de_vertigo` (`de_vertigo.json` — `6,062 B`، `16,552`↑ + `11,305`↓ سلول، `1` مؤلفه، `pixelMaskFn` تفکیک کف بنفش طبقهٔ ۵۰ از طبقهٔ ۵۱ و حذف چاه آسانسور سیاه، مهروموم `upper_t_spawn_void`، ۳ پورتال `A Ramp / B Stairs / Mid-T Stairs`، `26` چک‌پوینت، `8` ادعای مسیر و `21/21` تست `tactical_nav_test.mjs`) | ✅ انجام‌شده |
+| ۱۱ | `7.1.9–11` | `nav_all_maps_test.mjs` (`11/11`، `45` ادعای مسیر، حجم کل `55,618 B`)، قفل رگرسیون `[185]` در `smoke_contract_test.mjs` (`254/254`)، ممیزی زندهٔ `Anubis.prime` (`12` حکم `MISSED_TRADE_OPPORTUNITY`، `0` نقض `path_blocked_support`؛ `R17 Dark: 10.68m→17.4m`) و `Nuke.prime` (`9` حکم، `0` نقض `path_blocked_support`/`wall_blocked_support`؛ `R4 Lobby: 7.41m→16.6m`، `R11 Radio: 8.25m→24.1m`) + `v7_verdict_calibration_test.mjs` (`11/11` زنده) و بایگانی کامل `v7.1` | ✅ انجام‌شده |

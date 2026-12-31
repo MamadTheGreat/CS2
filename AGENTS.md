@@ -11,7 +11,7 @@
 1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف، تمرین‌ها، صف معلق `pending_imports` و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `todos`، `pending_imports`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `replay.bin.gz`، `lineups.json` و `strats.json` (`strat.schema.v2`) در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**) همراه تخته تاکتیک هوشمند، بافت مشترک مربی (`CoachSceneContext`) و بازپخش ۲بعدی با مکث خودکار روی `critical_moments`.
 2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب (`v2` با ۵ نقش تاکتیکی و الگوهای تاریخچهٔ کلاب)، تاریخچه مسابقات و مدال‌ها (با نرمال‌سازی `Empirical Bayes` و کارت اشتراک‌گذاری JPEG) با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
 
-- **وضعیت فعلی پروژه:** نقشه‌های راه **`v4.0`** (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`)، **`v5.0`** (`docs/archive/STATUS_V5.md` — `۵۹ / ۵۹ ✅`)، **`v6.0`** (`docs/archive/STATUS_V6.md` — `۷۲ / ۷۲ ✅`) و **`v7.0`** (`docs/archive/STATUS_V7.md` — `۴۲ / ۴۲ ✅`) تکمیل و بایگانی شده‌اند؛ فایل `/STATUS.md` برای مرحلهٔ بعدی فعال نگه داشته شده و سرویس‌ورکر فعال **`cs2-lobby-pwa-v201`** است (`cycles: 0`، `missing_imports: 0`، `253/253` تست قراردادی، `43/43` ممیزی نفوذ `Red-Team`، `11/11` کالیبراسیون زندهٔ `Anubis`/`Nuke` و `14/14` تست Firestore Rules با `257 expect()`).
+- **وضعیت فعلی پروژه:** نقشه‌های راه **`v4.0`** (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`)، **`v5.0`** (`docs/archive/STATUS_V5.md` — `۵۹ / ۵۹ ✅`)، **`v6.0`** (`docs/archive/STATUS_V6.md` — `۷۲ / ۷۲ ✅`)، **`v7.0`** (`docs/archive/STATUS_V7.md` — `۴۲ / ۴۲ ✅`) و زیرسند **`v7.1`** (`docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md` — `۱۱ / ۱۱ ✅`) تکمیل و بایگانی شده‌اند؛ فایل `/STATUS.md` برای مرحلهٔ بعدی فعال نگه داشته شده و سرویس‌ورکر فعال **`cs2-lobby-pwa-v209`** است (`cycles: 0`، `missing_imports: 0`، `254/254` تست قراردادی، `43/43` ممیزی نفوذ `Red-Team`، `21/21` `tactical_nav_test`، `11/11` `nav_all_maps_test` روی ۹ مپ `55,618 B`، `11/11` کالیبراسیون زندهٔ `Anubis`/`Nuke` و `14/14` تست Firestore Rules با `257 expect()`).
 
 ---
 
@@ -80,8 +80,10 @@
 npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (3490 / 214؛ 534 HTML refs)
 npm run build                                               # بررسی سینتکس تمام فایل‌های JS (144 فایل)
 npm run lint                                                # سینتکس + eslint firestore.rules
-node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (253 بررسی، شامل رگرسیون [183] و [184])
+node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (254 بررسی، شامل رگرسیون [183]، [184] و [185])
 node demo-extractor/tests/security_redteam_test.mjs --strict # ممیزی نفوذ خودکار Red-Team (43/43، RT-1..RT-10)
+node demo-extractor/tests/tactical_nav_test.mjs             # تست گراف پیاده‌روی Nav-Grid + A* هر ۹ مپ CS2 (21 تست)
+node demo-extractor/tests/nav_all_maps_test.mjs             # تست یکپارچهٔ ۹ فایل nav_grids/*.json و ۴۵ ادعای مسیر (11 تست)
 node demo-extractor/tests/v7_verdict_calibration_test.mjs   # کالیبراسیون زندهٔ Anubis و Nuke v7.0 (11 تست)
 node demo-extractor/tests/v5_schema_contract_test.mjs       # قرارداد اسکیمای v4/v5/v6/v7 (13 تست)
 node demo-extractor/tests/calibration_audit_test.mjs        # ممیزی کالیبراسیون TTD و Golden Set (BASELINE_RECORDED)

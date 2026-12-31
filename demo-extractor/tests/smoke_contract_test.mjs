@@ -29547,6 +29547,33 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
   );
 }
 
+// Regression [185]: v7.1 Action 7.1.9 — All 9 CS2 maps nav_grids/*.json & 45-case A* path matrix
+{
+  let ok185 = false;
+  let detail185 = '';
+  try {
+    const { runNavAllMapsTests } = await import('./nav_all_maps_test.mjs');
+    const summary185 = runNavAllMapsTests({ quiet: true });
+    ok185 = Boolean(
+      summary185 &&
+      summary185.maps === 9 &&
+      summary185.pathCases >= 45 &&
+      summary185.failed === 0 &&
+      summary185.passed === summary185.total
+    );
+    detail185 = `maps=${summary185?.maps ?? 0}, pathCases=${summary185?.pathCases ?? 0}, totalBytes=${summary185?.totalBytes ?? 0}`;
+  } catch (err) {
+    ok185 = false;
+    detail185 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok185,
+    'Regression [185]: v7.1 Action 7.1.9 — demo-extractor/tests/nav_all_maps_test.mjs (all 9 CS2 maps nav_grids/*.json, 45 path assertions, 1-component integrity & multi-level missing-Z safety)',
+    detail185,
+    'v7.1 Action 7.1.9 nav_all_maps_test.mjs PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

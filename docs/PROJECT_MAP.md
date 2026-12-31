@@ -1,9 +1,9 @@
 # نقشهٔ جامع معماری پروژهٔ `MatchMind CS2` (`PROJECT_MAP.md`)
 
-> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅`**) + فاز ۰ زیرسند فعال **`v7.1`** ([`V7_1_SPATIAL_NAV_GRID_SPEC.md`](./V7_1_SPATIAL_NAV_GRID_SPEC.md))  
+> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅`**) + **`v7.1`** (**`۱۱ / ۱۱ ✅`**، بایگانی‌شده در [`archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./archive/V7_1_SPATIAL_NAV_GRID_SPEC.md))  
 > **زبان محصول:** دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست)  
 > **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v209` (`/public/sw.js`)  
-> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./V7_1_SPATIAL_NAV_GRID_SPEC.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
+> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./archive/V7_1_SPATIAL_NAV_GRID_SPEC.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
 
 ---
 
@@ -109,7 +109,7 @@
 ├── docs/
 │   ├── DOCS_INDEX.md                      # فهرست جامع مستندات و قوانین نگهداری
 │   ├── PROJECT_MAP.md                     # همین سند
-│   ├── V7_1_SPATIAL_NAV_GRID_SPEC.md      # 🟡 زیرسند فعال v7.1 (گراف پیاده‌روی Nav-Grid + A* برای هر ۹ مپ)
+│   ├── archive/V7_1_SPATIAL_NAV_GRID_SPEC.md # 📦 آرشیو زیرسند تکمیل‌شدهٔ v7.1 (۱۱/۱۱ — Nav-Grid + A* برای هر ۹ مپ)
 │   ├── CODING_CONVENTIONS.md              # استانداردهای کدنویسی، route-policy و ۳ دستورالعمل گام‌به‌گام
 │   ├── AUDIT_NUKE_ANUBIS.md               # ممیزی میدانی Nuke و Anubis (Golden Set کالیبراسیون v7.0)
 │   ├── guides/                            # راهنماهای عملیاتی فعال
@@ -207,13 +207,13 @@
     ├── web_pipeline.py · extractor.py · fast_bz2.py · ai_export_builder.py · dossier_builder.py
     ├── data/
     │   ├── map_tactics/                   # ۹ فایل کالیبرهٔ دانش فضایی (۹۴ دیوار انسداد) + map_tactics.schema.json
-    │   ├── nav_grids/                     # 🆕 گریدهای پیاده‌روی 256×256 (`de_nuke.json` + `de_mirage.json` + `de_inferno.json` فعال؛ ۶ مپ دیگر در v7.1)
+    │   ├── nav_grids/                     # 🆕 ۹ فایل گرید پیاده‌روی 256×256 کالیبره‌شده (تمامی ۹ مپ CS2 فعال در v7.1)
     │   └── strat_board/strat.schema.v2.json
     ├── Schema for AI/
     │   ├── AI_MASTER_PROMPT.md · cs2-ai-overview.schema.json · cs2-ai-deep.schema.json
     └── tests/                             # ۵۷ فایل آزمون .mjs + fixtures/
-        ├── smoke_contract_test.mjs (۲۵۳ بررسی) · security_redteam_test.mjs (۴۳ بررسی RT-1..RT-10)
-        ├── tactical_nav_test.mjs (🆕 ۹/۹ تست گراف پیاده‌روی Nuke، Mirage و Inferno) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
+        ├── smoke_contract_test.mjs (۲۵۴ بررسی، شامل [185]) · security_redteam_test.mjs (۴۳ بررسی RT-1..RT-10)
+        ├── tactical_nav_test.mjs (۲۱/۲۱ تست گراف پیاده‌روی هر ۹ مپ CS2) · nav_all_maps_test.mjs (🆕 ۱۱/۱۱ تست، ۴۵ ادعای مسیر و ۵۵٬۶۱۸ B) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
         ├── win_prob_calibration_test.mjs · metrics_reconciliation_test.mjs · utility_model_c_test.mjs (۲۲)
         ├── coach_prompt_golden_test.mjs (۹) · strat_phase5_security_contract_test.mjs (۶) · v5_schema_contract_test.mjs (۱۳)
         └── critical_moments_test.mjs (۱۲) · verdict_* · death_snapshot_test.mjs · calibration_audit_test.mjs
@@ -252,7 +252,7 @@
 | **PWA، گارد سیاست‌محور و هدرهای امنیتی / تست نفوذ** | `public/sw.js` (`v201` — `95` دارایی، ۱۰۰٪ `/public/js/` و CSS کاربری) · `public/manifest.webmanifest` | — | `route-policy.js` · `input-guard.js` · `security-headers.js` · `rate-limit.js` · `server.js` | `security_redteam_test.mjs --strict` (`43/43`, `RT-1..RT-10`) · `npm run build` / `npm run lint` |
 
 ### مرجع سریع تست و اعتبارسنجی
-- **قرارداد کامل بک‌اند، فرانت‌اند، رادار، `v4`–`v7` و PWA:** `node demo-extractor/tests/smoke_contract_test.mjs --strict` *(۲۵۳ بررسی، شامل رگرسیون `[183]` و `[184]`)*
+- **قرارداد کامل بک‌اند، فرانت‌اند، رادار، `v4`–`v7.1` و PWA:** `node demo-extractor/tests/smoke_contract_test.mjs --strict` *(۲۵۴ بررسی، شامل رگرسیون `[183]`، `[184]` و `[185]`)*
 - **تست نفوذ خودکار Red-Team (`RT-1..RT-10`):** `node demo-extractor/tests/security_redteam_test.mjs --strict` *(۴۳ بررسی — صفر یافته)*
 - **کالیبراسیون زندهٔ `v7.0` (`Anubis` + `Nuke`):** `node demo-extractor/tests/v7_verdict_calibration_test.mjs` *(۱۱/۱۱ — رگرسیون `[184]`)*
 - **کالیبراسیون، دقت آماری و مدل ترکیبی:** `win_prob_calibration_test.mjs` (`8/8`) · `metrics_reconciliation_test.mjs` (`7/7`) · `utility_model_c_test.mjs` (`22/22`) · `calibration_audit_test.mjs` (`BASELINE_RECORDED`) · `v5_schema_contract_test.mjs` (`13/13`) · `critical_moments_test.mjs` (`12/12`)
