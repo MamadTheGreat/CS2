@@ -1,7 +1,7 @@
 # ردیاب فعال توسعهٔ **`MatchMind CS2 v8.0`** (`STATUS.md`) — بازطراحی هوشمند تخته تاکتیک و مربی تصویری
 
-> **وضعیت فعلی:** 🟡 **در حال اجرا** — **`۱۱ / ۴۷` اقدام اتمی (`۲۳٪`)** *(فاز ۱ تکمیل شد ✅)*
-> **اقدام عملی بعدی:** **`2.1.1`** — افزودن توابع سبک `isRadarPointWalkable` و `snapRadarPointToWalkable` در `tactical_nav.mjs` ([`docs/V8_PHASE2_NAV_VALIDATION_AND_ASTAR_SPEC.md`](./docs/V8_PHASE2_NAV_VALIDATION_AND_ASTAR_SPEC.md))
+> **وضعیت فعلی:** 🟡 **در حال اجرا** — **`۳۰ / ۴۷` اقدام اتمی (`۶۴٪`)** *(فاز ۱، فاز ۲ و فاز ۳ تکمیل شدند ✅ · فاز ۴ در حال اجرا 🟡)*
+> **اقدام عملی بعدی:** **`4.1.3`** — بازنگری `wantsDeepDetails` و گیت `allowed_visual_mode` ([`docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md`](./docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md))
 > **سرویس‌ورکر مبنا:** **`cs2-lobby-pwa-v209`**
 > **نسخه‌های بایگانی‌شده:** **`v7.1`** (**`۱۱ / ۱۱ ✅`**) · **`v7.0`** (**`۴۲ / ۴۲ ✅`**) · **`v6.0`** (**`۷۲ / ۷۲ ✅`**) · **`v5.0`** (**`۵۹ / ۵۹ ✅`**) · **`v4.0`** (**`۵۶ / ۵۶ ✅`**)
 
@@ -85,11 +85,11 @@
 | فاز | عنوان فاز | گام‌ها | انجام‌شده | کل | پیشرفت |
 | :---: | :--- | :---: | :---: | :---: | :---: |
 | **۱** | بنیاد دادهٔ صحنه، موجودی یوتیلیتی و تبدیل مختصات سمت سرور | `3` | `11` | `11` | `100% ✅` |
-| **۲** | اعتبارسنجی فضایی با `Nav-Grid`، مسیریابی `A*` و گارد دارایی | `2` | `0` | `7` | `0%` |
-| **۳** | اسکیمای `v2.1`، ابزار معنادار `draw_strat_diagram` و کامپایلر قطعی | `3` | `0` | `10` | `0%` |
-| **۴** | پایپ‌لاین مربی هوشمند، حلقهٔ خوداصلاحی و مستر پرامپت `v8.0.0` | `2` | `0` | `8` | `0%` |
+| **۲** | اعتبارسنجی فضایی با `Nav-Grid`، مسیریابی `A*` و گارد دارایی | `2` | `7` | `7` | `100% ✅` |
+| **۳** | اسکیمای `v2.1`، ابزار معنادار `draw_strat_diagram` و کامپایلر قطعی | `3` | `10` | `10` | `100% ✅` |
+| **۴** | پایپ‌لاین مربی هوشمند، حلقهٔ خوداصلاحی و مستر پرامپت `v8.0.0` | `2` | `2` | `8` | `25%` |
 | **۵** | تجربهٔ کاربری توضیحی، انتقال بدون افت، ممیزی میدانی و بستن `v8.0` | `3` | `0` | `11` | `0%` |
-| **جمع** | **`MatchMind CS2 v8.0`** | **`13`** | **`11`** | **`47`** | **`۲۳٪`** |
+| **جمع** | **`MatchMind CS2 v8.0`** | **`13`** | **`30`** | **`47`** | **`۶۴٪`** |
 
 ---
 
@@ -119,43 +119,43 @@
 ### فاز ۲ — اعتبارسنجی فضایی با `Nav-Grid`، مسیریابی `A*` و گارد دارایی ([مشخصات](./docs/V8_PHASE2_NAV_VALIDATION_AND_ASTAR_SPEC.md))
 
 #### گام `2.1` — اتصال `tactical_nav.mjs` و موتور اعتبارسنجی هندسی
-- [ ] **`2.1.1`** — افزودن توابع سبک `isRadarPointWalkable` و `snapRadarPointToWalkable` در `tactical_nav.mjs`
-- [ ] **`2.1.2`** — هستهٔ `spatial-validator.js`: اعتبارسنجی `[0..1024]` و اسنپ `token`/`move_player`
-- [ ] **`2.1.3`** — اعتبارسنجی `utility_vector` (`cross-deck`) و محدودسازی `sightline_cone` در `spatial-validator.js`
-- [ ] **`2.1.4`** — تبدیل حرکت‌های پیشنهادی به مسیر واقعی `A*` با هموارسازی نقاط
+- [x] **`2.1.1`** — افزودن توابع سبک `isRadarPointWalkable` و `snapRadarPointToWalkable` در `tactical_nav.mjs` ✅
+- [x] **`2.1.2`** — هستهٔ `spatial-validator.js`: اعتبارسنجی `[0..1024]` و اسنپ `token`/`move_player` ✅
+- [x] **`2.1.3`** — اعتبارسنجی `utility_vector` (`cross-deck`) و محدودسازی `sightline_cone` در `spatial-validator.js` ✅
+- [x] **`2.1.4`** — تبدیل حرکت‌های پیشنهادی به مسیر واقعی `A*` با هموارسازی نقاط ✅
 
 #### گام `2.2` — گیت صداقت دارایی و محدودیت‌های فیزیکی (`Feasibility Guards`)
-- [ ] **`2.2.1`** — گارد موجودی واقعی یوتیلیتی (`Inventory Feasibility Guard`)
-- [ ] **`2.2.2`** — گارد زمان حرکت و قفل فاصلهٔ پرتاب/پیشنهاد
-- [ ] **`2.2.3`** — تست قراردادی `demo-extractor/tests/v8_spatial_validator_test.mjs`
+- [x] **`2.2.1`** — گارد موجودی واقعی یوتیلیتی (`Inventory Feasibility Guard`) ✅
+- [x] **`2.2.2`** — گارد زمان حرکت و قفل فاصلهٔ پرتاب/پیشنهاد ✅
+- [x] **`2.2.3`** — تست قراردادی `demo-extractor/tests/v8_spatial_validator_test.mjs` ✅
 
 ---
 
 ### فاز ۳ — اسکیمای `v2.1`، ابزار معنادار `draw_strat_diagram` و کامپایلر قطعی ([مشخصات](./docs/V8_PHASE3_SEMANTIC_TOOL_AND_SCHEMA_SPEC.md))
 
 #### گام `3.1` — ارتقای سازگار با عقب‌روی `strat.schema.v2` (`v2.1`)
-- [ ] **`3.1.1`** — افزودن فیلدهای `v2.1` به اسکیمای `strat.schema.v2.json`
-- [ ] **`3.1.2`** — همگام‌سازی validator/sanitizer در `demo-extractor/strat_schema_v2.mjs`
-- [ ] **`3.1.3`** — همگام‌سازی `strat-board-state.js` بدون دانگرید به `v1`
-- [ ] **`3.1.4`** — به‌روزرسانی `strat_schema_v2_test.mjs` برای قرارداد `v2.1`
+- [x] **`3.1.1`** — افزودن فیلدهای `v2.1` به اسکیمای `strat.schema.v2.json` ✅
+- [x] **`3.1.2`** — همگام‌سازی validator/sanitizer در `demo-extractor/strat_schema_v2.mjs` ✅
+- [x] **`3.1.3`** — همگام‌سازی `strat-board-state.js` بدون دانگرید به `v1` ✅
+- [x] **`3.1.4`** — به‌روزرسانی `strat_schema_v2_test.mjs` برای قرارداد `v2.1` ✅
 
 #### گام `3.2` — ابزار معنادار `draw_strat_diagram` و کامپایلر قطعی سرور
-- [ ] **`3.2.1`** — بازطراحی اسکیمای `draw_strat_diagram` در `server/services/ai-tools/registry.js`
-- [ ] **`3.2.2`** — ساخت هستهٔ `strat-compiler.js`: تزریق `Before` و تفکیک `actions[]`
-- [ ] **`3.2.3`** — اتصال `spatial-validator.js` و تولید `compiledBoardDoc` (`v2.1`) در `strat-compiler.js`
-- [ ] **`3.2.4`** — همگام‌سازی گارد مالکیت و ضدنشت کلاب در `ownership-guard.js`
+- [x] **`3.2.1`** — بازطراحی اسکیمای `draw_strat_diagram` در `server/services/ai-tools/registry.js` ✅
+- [x] **`3.2.2`** — ساخت هستهٔ `strat-compiler.js`: تزریق `Before` و تفکیک `actions[]` ✅
+- [x] **`3.2.3`** — اتصال `spatial-validator.js` و تولید `compiledBoardDoc` (`v2.1`) در `strat-compiler.js` ✅
+- [x] **`3.2.4`** — همگام‌سازی گارد مالکیت و ضدنشت کلاب در `ownership-guard.js` ✅
 
 #### گام `3.3` — تست جامع کامپایلر و قرارداد امنیتی
-- [ ] **`3.3.1`** — ساخت `demo-extractor/tests/v8_strat_compiler_test.mjs`
-- [ ] **`3.3.2`** — همگام‌سازی تست‌های امنیتی و XSS روی فیلدهای جدید
+- [x] **`3.3.1`** — ساخت `demo-extractor/tests/v8_strat_compiler_test.mjs` ✅
+- [x] **`3.3.2`** — همگام‌سازی تست‌های امنیتی و XSS روی فیلدهای جدید ✅
 
 ---
 
 ### فاز ۴ — پایپ‌لاین مربی هوشمند، حلقهٔ خوداصلاحی و مستر پرامپت `v8.0.0` ([مشخصات](./docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md))
 
 #### گام `4.1` — اصلاح پایپ‌لاین `/api/ai/chat` و `gemini.js`
-- [ ] **`4.1.1`** — افزودن `wantsVisualCoaching`، `maxHops = 4` و بودجهٔ `45000ms` در `ai.routes.js`
-- [ ] **`4.1.2`** — راه‌اندازی حلقهٔ خوداصلاحی ۱-باره (`Self-Correction`) در `gemini.js` و اتصال `strat-compiler.js`
+- [x] **`4.1.1`** — افزودن `wantsVisualCoaching`، `maxHops = 4` و بودجهٔ `45000ms` در `ai.routes.js` ✅
+- [x] **`4.1.2`** — راه‌اندازی حلقهٔ خوداصلاحی ۱-باره (`Self-Correction`) در `gemini.js` و اتصال `strat-compiler.js` ✅
 - [ ] **`4.1.3`** — بازنگری `wantsDeepDetails` و گیت `allowed_visual_mode`
 - [ ] **`4.1.4`** — سیاست پویا برای `thinking_level` و انتخاب مدل روی درخواست‌های تصویری
 
@@ -189,6 +189,99 @@
 ---
 
 ## ۵. لاگ اجرا و تغییرات *(ثبت هر ردیف **صرفاً پس از** اتمام پیاده‌سازی و عبور واقعی تست‌های همان اقدام مجاز است)*
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.1.2` (حلقهٔ خوداصلاحی ۱-باره `Self-Correction` در `gemini.js` و اتصال `strat-compiler.js` در `ai.routes.js`):**
+  - در [`server/services/ai-tools/callout-catalog.js`](./server/services/ai-tools/callout-catalog.js)، تابع خالص `suggestNearestCallouts` افزوده شد تا هنگام رد مختصات یا کال‌اوت نامعتبر، نزدیک‌ترین نام‌های مجاز نقشه در طبقهٔ مرتبط پیشنهاد شوند.
+  - در [`server/services/gemini.js`](./server/services/gemini.js)، پیش از صف‌بندی کارت `draw_strat_diagram`، فراخوانی از [`server/services/ai-tools/strat-compiler.js`](./server/services/ai-tools/strat-compiler.js) عبور داده می‌شود؛ در خطاهای سخت (`evaluateCompiledStratHardErrors`: رد همهٔ اقدام‌ها، `UTILITY_NOT_IN_INVENTORY`، `OFF_MAP_VOID`، `UNREACHABLE_PATH`، `OUT_OF_MAP_BOUNDS`، `CROSS_DECK_*`، `UNKNOWN_CALLOUT`، `DEAD_PLAYER`، `ZERO_LENGTH_SIGHTLINE`) حداکثر **۱ بار** (`MAX_STRAT_SELF_CORRECTIONS = 1`) نتیجهٔ ابزار با `status: 'needs_correction'`، `rejectedItems[]`، `focusInventory` واقعی، `suggestedCallouts` و `autoExecuted: false` / `persisted: false` به Gemini بازگردانده می‌شود و در شکست دوم با `STRAT_CORRECTION_EXHAUSTED` بسته می‌شود تا از حلقهٔ بی‌نهایت جلوگیری گردد؛ در طرح‌های معتبر، `compiledBoardDoc` (`strat.schema.v2`)، `grounding_report` و `coaching_summary` روی `proposedAction` قرار می‌گیرند.
+  - در [`server/routes/ai.routes.js`](./server/routes/ai.routes.js)، ارجاع‌های `overviewDoc`/`deepDoc` بارگذاری‌شده در چت همراه `coachSceneContext` و شمارندهٔ `attemptStratCorrectionCount` به `processCoachToolCallBatch` پاس داده شدند و خروج زودهنگام روی `inlineText` هنگام درخواست اصلاح غیرفعال شد.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد و یکپارچهٔ مستقیم `4.1.2` + شبیه‌سازی کامل `/api/ai/chat` (`6 / 6`: `suggestNearestCallouts`، سناریوی `UTILITY_NOT_IN_INVENTORY` در `Hop 0` ← `status: 'needs_correction'` با `focusInventory` واقعی، بازیابی با `flash` در `Hop 1` و خروجی `compiledBoardDoc` + `grounding_report` با `autoExecuted: false`، و توقف قطعی با `STRAT_CORRECTION_EXHAUSTED` بدون حلقهٔ بی‌نهایت در شکست دوم ✅) · `v8_strat_compiler_test.mjs` (`9 / 9` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.1.1` (افزودن `wantsVisualCoaching`، `maxHops = 4` و بودجهٔ `45000ms` در `server/routes/ai.routes.js`):**
+  - در [`server/routes/ai.routes.js`](./server/routes/ai.routes.js)، تابع سبک و قابل‌تست `wantsVisualCoaching(rawMessage, coachSceneContext)` به‌همراه ثابت‌های `DEFAULT_CHAT_MAX_HOPS = 3`، `VISUAL_CHAT_MAX_HOPS = 4`، `DEFAULT_CHAT_BUDGET_MS = 40000` و `VISUAL_CHAT_BUDGET_MS = 45000` پیاده‌سازی و export شد.
+  - تشخیص بر اساس واژگان فارسی/انگلیسی تاکتیکی و تصویری (تخته/تاکتیک/رسم/نقشه/رادار/جایگیری/پوزیشن/زاویه/اسموک/فلش/مولوتف/اصلاح، `strat/board/draw/diagram/smoke/flash/molotov/position/angle/fix/correct/how to play`) یا حضور `coachSceneContext.mistakeCode`/`criticalMomentId` انجام می‌شود؛ در صورت فعال‌شدن، `maxHops` روی `4` (۳ نوبت ابزار + ۱ نوبت جمع‌بندی متنی) و `TOTAL_CHAT_BUDGET_MS` روی `45000ms` تنظیم می‌شود، در حالی که پرس‌وجوهای عادی با همان بودجهٔ `40000ms` و `maxHops = 3` سبک باقی می‌مانند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `wantsVisualCoaching` (`25 / 25`: نمونه‌های مثبت و منفی فارسی/انگلیسی، فعال‌شدن با `mistakeCode`/`criticalMomentId` و عدم false-positive روی پرس‌وجوهای آماری ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.3.2` (همگام‌سازی تست‌های امنیتی و XSS روی فیلدهای `v8.0` — اتمام گام `3.3` و فاز `۳` با `۱۰ / ۱۰ ✅`):**
+  - در [`demo-extractor/tests/strat_phase5_security_contract_test.mjs`](./demo-extractor/tests/strat_phase5_security_contract_test.mjs)، آزمون **`7`** افزوده شد که پاک‌سازی نویسه‌های `<`/`>` از فیلدهای `title`، `problemSummary`، `correctionSummary`، `expectedOutcome`، `sourceAnchor.callout` و `actions[0].{reason,toCallout}`، رد صریح `NaN`/`Infinity`/`-Infinity`/`-9999`/`9999` بدون کلمپ بی‌صدا (`INVALID_COORDINATE`) و مسدودسازی نشت نام کلاب در `actions[0].reason` (`CLUB_LEAK_BLOCKED`) را پوشش می‌دهد.
+  - **تست‌های پاس‌شده پیش از ثبت:** `strat_phase5_security_contract_test.mjs` (`7 / 7` ✅) · `security_redteam_test.mjs --strict` (`43 / 43`, `0` یافته ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.3.1` (ساخت `demo-extractor/tests/v8_strat_compiler_test.mjs`):**
+  - فایل تست قراردادی [`demo-extractor/tests/v8_strat_compiler_test.mjs`](./demo-extractor/tests/v8_strat_compiler_test.mjs) با **۹** آزمون جامع ایجاد شد: کامپایل بدون عدد از `Before` و `callout-catalog`، مسیریابی `A*` با `RDP`/`step_order`/`reason`/`callout_anchor`، تبدیل `throw_utility` به `utility_vector` (`throw_style`/`phase`/`inventory_check: 'verified'`)، محاسبهٔ دقیق `angle_deg` (`162.3°`) در `hold_angle`، تزریق قطعی `Before` برای دو تیم `T`/`CT`، حفظ طبقهٔ `lower` در `de_nuke`، رد ساختاریافتهٔ `OFF_MAP_VOID`/`UTILITY_NOT_IN_INVENTORY`/`UNKNOWN_CALLOUT` به‌همراه `next_round_template` (`TEMPLATE_REQUIRES_BUY`)، مسدودسازی نشت کلاب در `solo_pro` و سازگاری عقب‌رو با `elements[]` قدیمی و `ZERO_LENGTH_SIGHTLINE`.
+  - **تست‌های پاس‌شده پیش از ثبت:** `node demo-extractor/tests/v8_strat_compiler_test.mjs` (`9 / 9` ✅) · `strat_phase5_security_contract_test.mjs` (`7 / 7` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.4` (همگام‌سازی گارد مالکیت و ضدنشت کلاب در `server/services/ai-tools/ownership-guard.js` — اتمام گام `3.2`):**
+  - در [`server/services/ai-tools/ownership-guard.js`](./server/services/ai-tools/ownership-guard.js)، اعتبارسنجی مالکیت `sourceAnchor.matchId` و بازهٔ `sourceAnchor.roundNumber` دقیقاً هم‌تراز با `sourceContext` افزوده شد (`CLUB_ACCESS_FORBIDDEN`, `MATCH_ACCESS_DENIED`, `ROUND_OUT_OF_MATCH_RANGE`).
+  - در حالت ایزولهٔ `solo_pro`، `fieldsToCheck` به فیلدهای `problemSummary`، `correctionSummary`، `expectedOutcome`، `notes`، `sourceContext.focusPlayerId`، `sourceAnchor.{callout,criticalMomentId,focusPlayerId}` و تمام فیلدهای متنی `actions[i].{reason,actorLabel,label,fromCallout,toCallout,atCallout,aimAtCallout}` گسترش یافت و حفظ `allowPublicUser: false` و جداسازی مطلق `personal_drive` در برابر `club_lobby` تأیید شد.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.2.4` (`19 / 19`: ایزوله‌سازی `solo_pro`/`club_lobby`، رد `club_m99`/`other_user_m2`/راند `30` در `sourceAnchor` و مسدودسازی `CLUB_LEAK_BLOCKED` روی هر ۱۴ فیلد جدید با نام‌های ایستا و پویای کلاب ✅) · `coach_strat_before_after_test.mjs` (`7 / 7` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.3` (اتصال `spatial-validator.js` و تولید `compiledBoardDoc` (`v2.1`) در `server/services/ai-tools/strat-compiler.js`):**
+  - در [`server/services/ai-tools/strat-compiler.js`](./server/services/ai-tools/strat-compiler.js) (`v1.1.0`)، خط لولهٔ کامل و قطعی `compileStratDiagramToolCall` پیاده‌سازی شد که صحنهٔ واقعی `Before` را تزریق می‌کند، `actions[]` (و با سازگاری عقب‌رو `elements[]` قدیمی) را حل و از `spatial-validator.js` عبور می‌دهد و خروجی `compiledBoardDoc` (`strat.schema.v2` `v2.1` همراه `layers` پنج‌گانه، `source_context`، `coaching_summary`، `grounding_report`، `is_coach_draft: true` و `notes` اجباری) به‌همراه `rejectedReasons[]` ساختاریافته برای حلقهٔ خوداصلاحی تولید می‌کند.
+  - سه باگ واقعی در جریان تست کشف و برطرف شد: (۱) import نشدن `MAX_GROUNDING_WARNINGS` در `strat-compiler.js`، (۲) حذف‌شدن کلید اجباری `notes` در `strat.schema.v2.json` هنگام خالی‌بودن `toolArgs.notes`، و (۳) نبود `focusPlayer.slotLabel`/`displayName` در `resolveFocusIdentityKeys` داخل [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js) (و ارسال `focusSlot`/`isFocus` از `strat-compiler.js`) که گارد موجودی واقعی یوتیلیتی را برای پرتاب‌های بازیکن کانونی دور می‌زد.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.2.3` (`7 / 7`: اعتبارسنجی کامل در برابر `strat.schema.v2.json` و `validateStratSemanticInvariants === []` روی `de_mirage` با `live_snapshot` و `A*`، `inventory_check: 'verified'`، رد `UTILITY_NOT_IN_INVENTORY`/`UNKNOWN_CALLOUT`/`OFF_MAP_VOID`/`MISSING_REQUIRED_FIELD`، پذیرش `next_round_template` با هشدار `TEMPLATE_REQUIRES_BUY`، طبقهٔ `lower` در `de_nuke` و سازگاری عقب‌رو با `elements[]` ✅) · `strat_schema_v2_test.mjs` (`7 / 7` ✅) · `strat_phase5_security_contract_test.mjs` (`6 / 6` ✅) · `coach_strat_before_after_test.mjs` (`7 / 7` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.2` (ساخت هستهٔ `server/services/ai-tools/strat-compiler.js` برای تزریق `Before` و تفکیک `actions[]`):**
+  - فایل جدید، خالص و بدون چرخهٔ [`server/services/ai-tools/strat-compiler.js`](./server/services/ai-tools/strat-compiler.js) (`v1.0.0`) با توابع `resolveActorFromBefore`، `resolveActionLocation`، `resolveBeforeSceneForStrat`، `resolveSemanticActionsToRawElements` و `prepareStratCompilationContext` ایجاد شد.
+  - اولویت سه‌سطحی مکان (`callout-catalog.js` ← بازیکن منطبق در `Before` بدون جایگزینی هم‌تیمی اشتباه ← مختصات عددی بدون کلمپ بی‌صدا)، تزریق خودکار `Before` از `buildGroundedBeforeScene` و محاسبهٔ دقیق `angle_deg` برای `hold_angle` از طریق `resolveAngleDegBetweenPoints` (همراه رد صریح `UNKNOWN_CALLOUT`، `ZERO_LENGTH_SIGHTLINE` و `MISSING_LOCATION` در `unresolvedActions[]`) پیاده‌سازی گردید.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.2.2` (`4 / 4`: کامپایل هر ۴ نوع اقدام بدون عدد مختصات روی `live_snapshot`، تفکیک `de_nuke` طبقهٔ `lower` به `Ramp Lower`، رد `UNKNOWN_CALLOUT`/`ZERO_LENGTH_SIGHTLINE`/`T9` و حفظ مختصات خارج بازه بدون کلمپ ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.2.1` (بازطراحی اسکیمای معنادار `draw_strat_diagram` در `server/services/ai-tools/registry.js`):**
+  - در [`server/services/ai-tools/registry.js`](./server/services/ai-tools/registry.js)، ثابت‌های `v8.0` (`MAX_STRAT_ACTIONS = 10`، `MIN_STRAT_ACTION_REASON_LEN = 10`، `COACH_ALLOWED_STRAT_MODES/LEVELS/PHASES/ACTION_KINDS/GRENADES/THROW_STYLES/MARKER_KINDS` و سقف‌های `v2.1` در `STRAT_DOCUMENT_LIMITS`) به‌همراه توابع `validateDrawStratSourceAnchor`، `validateOptionalCoordPair` و `validateStratSemanticActions` پیاده‌سازی شدند.
+  - declaration ارائه‌شده به Gemini در `ALLOWLISTED_COACH_TOOLS.draw_strat_diagram` اکنون به‌صورت `Semantic-First` از `actions[]` (`move_player`/`throw_utility`/`hold_angle`/`place_marker`)، `sourceAnchor`، `problemSummary` و `correctionSummary` با `reason` اجباری (`10..160` کاراکتر) استفاده می‌کند، گارد سخت `[0..1024]` و رد جفت مختصات ناقص/کلیدهای ناشناخته/prototype ممنوع روی تمام فیلدها اعمال شده، `notes` تا `600` کاراکتر همگام شده و سازگاری عقب‌رو با `elements[]` تاریخچهٔ قبلی حفظ گردیده است.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.2.1` (`6 / 6`: بررسی declaration جدید Gemini، پذیرش هر ۴ نوع اقدام بدون عدد مختصات، رد نبود `problemSummary`/`correctionSummary`/`reason`/کوتاهی `reason`، رد `>10` اقدام/OOB/جفت ناقص/کلید ناشناخته/`__proto__`، پاک‌سازی XSS و سازگاری عقب‌رو با `elements[]` ✅) · `coach_strat_before_after_test.mjs` (`✅`) · `strat_bounds_parity_test.mjs` (`✅`) · `strat_phase5_security_contract_test.mjs` (`✅`) · `coach_prompt_golden_test.mjs` (`✅`) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.4` (به‌روزرسانی `demo-extractor/tests/strat_schema_v2_test.mjs` برای قرارداد `v2.1` — اتمام گام `3.1`):**
+  - در [`demo-extractor/tests/strat_schema_v2_test.mjs`](./demo-extractor/tests/strat_schema_v2_test.mjs)، هم‌ارزی کامل enumها و `STRAT_LIMITS` سرور/کلاینت به تست ۱ افزوده شد و دو آزمون جدید اضافه گردید: آزمون ۶ (سند کامل `v2.1` شامل `coaching_summary`، `grounding_report` و `step_order`/`reason`/`callout_anchor` روی هر ۶ نوع المان به‌همراه round-trip کلاینت و برابری sanitizerها) و آزمون ۷ (**۲۶** رد منفی شامل سقف طول‌ها، `step_order` نامعتبر، enum/کلید ناشناخته و ۳ حملهٔ prototype تو در تو).
+  - در حین اجرای واقعی تست، یک ناهماهنگی جزئی در پاک‌سازی `<`/`>` و نویسه‌های `bidi` بین سرور و کلاینت شناسایی و در `stripUnsafeControlChars` فایل [`demo-extractor/strat_schema_v2.mjs`](./demo-extractor/strat_schema_v2.mjs) هم‌تراز با `cleanText` کلاینت اصلاح شد.
+  - **تست‌های پاس‌شده پیش از ثبت:** `node demo-extractor/tests/strat_schema_v2_test.mjs` (`7 / 7` ✅، شامل `24` رد منفی `v2.0.0` + `26` رد منفی `v2.1`) · `strat_bounds_parity_test.mjs` (`✅`) · `strat_v2_state_test.mjs` (`✅`) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.3` (همگام‌سازی `public/js/components/strat-board-state.js` با قرارداد `v2.1` بدون دانگرید به `v1`):**
+  - در [`public/js/components/strat-board-state.js`](./public/js/components/strat-board-state.js)، سقف‌های `v2.1` در `STRAT_LIMITS`، مجموعه‌های مجاز `GROUNDING_MODES_SET`/`INVENTORY_CHECK_SET`/`CONFIDENCE_LEVELS_SET`، helper داخلی `attachV2MetaFields` (`step_order`، `reason`، `callout_anchor`) و دو sanitizer خالص و ضد-prototype **`sanitizeCoachingSummaryV2`** و **`sanitizeGroundingReportV2`** (همراه حذف تکراری و سقف `8` هشدار) افزوده شدند.
+  - متادیتای `v2.1` در `sanitizeV2BaseElement` (`arrow`, `token`, `bomb`)، `sanitizeUtilityVectorItem` (همراه `inventory_check`)، `sanitizeSightlineConeItem` و `sanitizeTimingMarkerItem` حفظ شد؛ `convertStratV1ToV2`، `cloneStratV2Snapshot` (deep-clone کامل `warnings[]` برای Undo/Redo) و `applyCoachDraftToSuggestedLayer` (حفظ `actual` و هر ۵ لایه با `schema_version: '2.0.0'`) همگام شدند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.1.3` (`8 / 8`: exportها و سقف‌ها، `sanitizeCoachingSummaryV2`/`sanitizeGroundingReportV2` با پالایش XSS و رد `__proto__`/مقادیر خارج بازه، همهٔ ۶ نوع المان، `convertStratV1ToV2`، deep-clone در `cloneStratV2Snapshot`، ادغام بدون افت `applyCoachDraftToSuggestedLayer` و انطباق کامل با `validateStratSemanticInvariants === []` ✅) · `strat_v2_state_test.mjs` (`6 / 6` ✅) · `strat_coach_hitl_test.mjs` (`4 / 4` ✅) · `strat_schema_v2_test.mjs` (`5 / 5` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.2` (همگام‌سازی validator/sanitizer `v2.1` در `demo-extractor/strat_schema_v2.mjs`):**
+  - در [`demo-extractor/strat_schema_v2.mjs`](./demo-extractor/strat_schema_v2.mjs)، ثابت‌های `STRAT_GROUNDING_MODES`، `STRAT_INVENTORY_CHECK_VALUES`، `STRAT_CONFIDENCE_LEVELS`، سقف‌های `v2.1` در `STRAT_LIMITS` و دو sanitizer خالص `sanitizeStratCoachingSummary` و `sanitizeStratGroundingReport` افزوده شدند.
+  - در `validateStratSemanticInvariants` اعتبارسنجی دقیق `coaching_summary`، `grounding_report` (`<= 8` هشدار)، `step_order` (`1..12` صحیح)، `reason` (`<= 160`)، `callout_anchor` (`<= 48`) و `utility_vector.inventory_check` به‌همراه رد صریح کلیدهای ناشناخته و prototype ممنوع (`__proto__`, `constructor`, `prototype`) اعمال شد.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `3.1.2` (`5 / 5`: پذیرش `v2.1` کامل، رد `step_order` خارج بازه، رد طول/enum نامعتبر، رد کلیدهای ناشناخته/prototype/`>8` هشدار و عملکرد sanitizerها ✅) · `strat_schema_v2_test.mjs` (`5 / 5` ✅) · `strat_bounds_parity_test.mjs` (`5 / 5` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `3.1.1` (افزودن فیلدهای اختیاری `v2.1` به `demo-extractor/data/strat_board/strat.schema.v2.json`):**
+  - در [`demo-extractor/data/strat_board/strat.schema.v2.json`](./demo-extractor/data/strat_board/strat.schema.v2.json)، تعاریف قابل‌استفادهٔ مجدد `stepOrder` (`1..12`)، `reasonText` (`<= 160`)، `calloutAnchor` (`<= 48`)، `inventoryCheck` (`verified`/`partial`/`template_requires_buy`/`unverified`)، **`coachingSummary`** (`problem_summary <= 220`، `correction_summary <= 280`، `expected_outcome <= 200`، `grounding_mode`، `inventory_check`، `confidence`) و **`groundingReport`** (`snapped_count`، `rejected_count`، `astar_routed_count`، `warnings[] <= 8`) افزوده شدند.
+  - فیلدهای اختیاری `coaching_summary` و `grounding_report` روی `stratDocumentV2` و `step_order`/`reason`/`callout_anchor` روی ۶ المان (`arrow`, `utility_vector`, `sightline_cone`, `token`, `timing_marker`, `bomb` به‌همراه `inventory_check` روی `utility_vector`) اضافه شدند، ضمن حفظ `schema_version: '2.0.0'`، `label <= 40`، `notes <= 600` و `additionalProperties: false`.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون ساختاری و `$ref` اسکیما (`40 $defs`، `119` مرجع `$ref` معتبر ✅) · `strat_schema_v2_test.mjs` (`5 / 5` ✅) · `strat_bounds_parity_test.mjs` (`5 / 5` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.3` (تست قراردادی `demo-extractor/tests/v8_spatial_validator_test.mjs` — اتمام گام `2.2` و فاز ۲):**
+  - فایل [`demo-extractor/tests/v8_spatial_validator_test.mjs`](./demo-extractor/tests/v8_spatial_validator_test.mjs) با **۱۱** آزمون قراردادی فاز ۲ (`runV8SpatialValidatorTests`) ایجاد شد: (۱) `isRadarPointWalkable`/`snapRadarPointToWalkable` روی هر ۹ مپ CS2 (`0.02935 ms/call`)، (۲) رد `OFF_MAP_VOID`/`OUT_OF_MAP_BOUNDS` و کلیدهای prototype ممنوع، (۳) اسنپ نقطهٔ کنار دیوار با ثبت `distPx` (`27.9px`)، (۴) مسیریابی `A*` و هموارسازی `RDP` (`<= 24` نقطه) روی `de_inferno` (`14` نقطه) و `de_mirage` (`11` نقطه)، (۵) عبور دوطبقه از پورتال `nuke_ramp_upper_lower` در `de_nuke` و رد `UNREACHABLE_PATH`، (۶) محدودسازی طول و `clip` مخروط دید روی `occlusion_walls` (`mirage_wall_b_apts_catwalk`)، (۷) رد `UTILITY_NOT_IN_INVENTORY` با شمارش تجمعی، (۸) استثنای `mode: 'next_round_template'` با `template_requires_buy`، (۹) رفتار `null`-safe روی `inventory_check: 'unverified'`، (۱۰) `UTILITY_OUT_OF_MAP`/پاپ‌فلش `80px`/`CROSS_DECK_UTILITY_REVIEW`، و (۱۱) گاردهای `LONG_ROTATION_DURATION` (`22.41s`)، `IMPLAUSIBLE_THROW_DISTANCE` (`699.71px` `jumpthrow`) و `DEAD_PLAYER_CANNOT_THROW`.
+  - **تست‌های پاس‌شده پیش از ثبت:** `node demo-extractor/tests/v8_spatial_validator_test.mjs` (`11 / 11` ✅) · `tactical_nav_test.mjs` (`23 / 23`, `0.0424 ms/call` ✅) · `nav_all_maps_test.mjs` (`11 / 11`, `45` ادعای مسیر, `55618 B` ✅) · `v8_scene_grounding_test.mjs` (`8 / 8` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.2` (گارد زمان حرکت، فاصلهٔ پرتاب و انسداد بازیکن مرده در `server/services/ai-tools/spatial-validator.js`):**
+  - در [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js) (`v1.4.0`)، ثابت‌های `MAX_ROTATION_DURATION_SEC = 18`، `MAX_UTILITY_THROW_DISTANCE_PX = 680`، `MAX_OPEN_MAP_SMOKE_THROW_DISTANCE_PX = 760` و `OPEN_MAP_SMOKE_JUMPTHROW_MAPS` (`de_dust2`/`de_mirage`/`de_nuke`) به همراه کدهای `LONG_ROTATION_DURATION`، `IMPLAUSIBLE_THROW_DISTANCE` و `DEAD_PLAYER_CANNOT_THROW` پیاده‌سازی شدند.
+  - حرکات `move_player` با `est_travel_sec > 18` هشدار `LONG_ROTATION_DURATION` می‌گیرند؛ پرتاب‌های `utility_vector` بیش از `680px` (یا `760px` برای `smoke` با `jumpthrow` روی مپ‌های باز) هشدار `IMPLAUSIBLE_THROW_DISTANCE` می‌گیرند؛ و ایجاد پرتاب برای بازیکن مرده (`hp === 0` / `alive === false` در `Before`) با `DEAD_PLAYER_CANNOT_THROW` رد می‌شود (با محافظت `null`-safe روی `hp: null` و بدون نسبت‌دادن اشتباه پرتاب تیم مقابل وقتی `actorSlot` مشخص نیست).
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `2.2.2` (`LONG_ROTATION_DURATION` روی `de_inferno` با `path_m=128.1` / `est_travel_sec=22.41s` در برابر مسیر `12.88s` · استثنای `smoke jumpthrow` روی `de_mirage` `699.7px`، هشدار بدون `jumpthrow`، هشدار `flash jumpthrow`، هشدار `792.4px > 760px` و هشدار `de_inferno` `712.4px` · رد بازیکن تمرکز و هم‌تیمی مرده، عبور امن تیم مقابل و `hp: null` و هشدارهای ساختاریافته در دسته ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `tactical_nav_test.mjs` (`23 / 23`, `0.0519 ms/call` ✅) · `v8_scene_grounding_test.mjs` (`8 / 8` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.2.1` (گارد موجودی واقعی یوتیلیتی `Inventory Feasibility Guard` در `server/services/ai-tools/spatial-validator.js`):**
+  - در [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js) (`v1.3.0`)، ثابت‌های `UTILITY_NOT_IN_INVENTORY`، `TEMPLATE_REQUIRES_BUY`، `INVENTORY_CHECK_STATES` و `UTILITY_MODES` به همراه تابع خالص و صادراتی **`checkUtilityInventoryFeasibility`** افزوده و به `validateUtilityVectorElement` (پیش از `recordSnap`) و شمارش تجمعی `inventoryUsage` در `validateSpatialElements` متصل شدند.
+  - تنها وقتی `focusInventory` از منبع معتبر `snapshot` یا `kill_snapshot` باشد، مصرف تجمعی `smoke`/`flash`/`molotov`/`he` بازیکن تمرکز کنترل می‌شود (بدون کسر اشتباه پرتاب‌های هم‌تیمی‌های دیگر مانند `T2`)؛ در حالت پیش‌فرض `strict_current_moment` کمبود موجودی با `UTILITY_NOT_IN_INVENTORY` رد می‌شود، در استثنای `mode: 'next_round_template'` با برچسب `inventory_check: 'template_requires_buy'` و هشدار `TEMPLATE_REQUIRES_BUY` پذیرفته می‌شود، و در نبود داده یا منابع غیرمعتبر (`null` / `event_death_inventory`) به‌شکل `null`-safe با `inventory_check: 'unverified'` عبور می‌کند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `2.2.1` (`10 / 10`: رد `0` اسموک در `snapshot` و `kill_snapshot` بدون افزایش `snapped_count`، استثنای `next_round_template`، `unverified` روی `null` و `event_death_inventory`، شمارش تجمعی فلش همراه تفکیک هم‌تیمی `T2`، حالت ترکیبی `verified + template_requires_buy`، `decoy` و ضد-prototype و عدم جهش ورودی ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `tactical_nav_test.mjs` (`23 / 23`, `0.0431 ms/call` ✅) · `v8_scene_grounding_test.mjs` (`8 / 8` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.4` (تبدیل حرکت‌های پیشنهادی به مسیر واقعی `A*` با هموارسازی `RDP` — اتمام گام `2.1`):**
+  - در [`demo-extractor/tactical_nav.mjs`](./demo-extractor/tactical_nav.mjs)، پشتیبانی از بازنویسی اختیاری `options.levelA`/`options.levelB` و حالت opt-in `options.includePoints === true` (بازگرداندن آرایهٔ `points: [{ x, y, level }]` بدون تغییر خروجی پیش‌فرض) به `computeWalkablePath` افزوده شد.
+  - در [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js) (`v1.2.0`)، ثابت‌های `ASTAR_MAX_EXPANSIONS = 16000`، `ASTAR_RDP_EPSILON_PX = 6`، `ASTAR_MAX_ARROW_POINTS = 24`، `COMBAT_RUN_SPEED_M_PER_S` و خطای `UNREACHABLE_PATH` همراه تابع هموارسازی تکرارشونده و حافظ طبقهٔ **`simplifyPolylineRdp`** پیاده‌سازی و به `validateMovePlayerElement` متصل شدند (محاسبهٔ `path_m`، `est_travel_sec`، `cross_deck`، `used_portals`، ثبت `astar_routed_count` و عدم افزایش `snapped_count` در صورت رد `UNREACHABLE_PATH`).
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد و کارایی مستقیم `2.1.4` (`de_inferno Banana→CT`: `14` نقطه، `path_m=73.6`, `est_travel_sec=12.88`, دور زدن دیوار `239.77px → 589.17px`, میانه `5.11 ms` / میانگین `6.08 ms < 15 ms` · `de_nuke Ramp→B`: `7` نقطه، `cross_deck=true`, پورتال `nuke_ramp_upper_lower`, `path_m=46.3`, `est_travel_sec=8.1`, میانه `2.54 ms` / میانگین `2.76 ms < 15 ms` · `de_mirage B Apts→Cat`: `11` نقطه با عبور از کنار دیوار · `simplifyPolylineRdp` از `120 → 20` نقطه با حفظ دوطبقه و ابتدا/انتها · رد `UNREACHABLE_PATH` (`search_budget_exceeded`) بدون افزایش `snapped_count` · `startNode===targetNode` (`0m/0s`) · `routeAStar: false` · رفتار `null`-safe مپ بی‌گرید ✅) · `tactical_nav_test.mjs` (`23 / 23`, `0.0603 ms/call` ✅) · `nav_all_maps_test.mjs` (`11 / 11`, `45` ادعای مسیر, `55618 B` ✅) · `v8_scene_grounding_test.mjs` (`8 / 8` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.3` (اعتبارسنجی `utility_vector` / `cross-deck` و محدودسازی `sightline_cone` در `server/services/ai-tools/spatial-validator.js`):**
+  - در [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js)، توابع `validateUtilityVectorElement` و `validateSightlineConeElement` (همراه `SPATIAL_WARNING_CODES` و کد خطای `UTILITY_OUT_OF_MAP`) افزوده و به `validateSpatialElements` (`utility_vector`/`throw_utility` و `sightline_cone`/`hold_angle`) متصل شدند.
+  - مبدأ پرتاب (`<= 52px`)، فرود `smoke`/`molotov`/`he`/`decoy` (`<= 64px`) و `flash` (`<= 80px`) اعتبارسنجی و در صورت خروج از نقشه با `UTILITY_OUT_OF_MAP` رد می‌شوند؛ پرتاب‌های دوطبقهٔ فاقد پورتال نزدیک در `de_nuke`/`de_train`/`de_vertigo` هشدار `CROSS_DECK_UTILITY_REVIEW` می‌گیرند؛ و مخروط دید در بازهٔ `[30..360]` روی `occlusion_walls` دقیقا `clip` شده و برای برخورد فوری `< 24px` هشدار `SIGHTLINE_BLOCKED_BY_WALL` ثبت می‌کند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `2.1.3` (رد `UTILITY_OUT_OF_MAP` و `OUT_OF_MAP_BOUNDS`، پذیرش پاپ‌فلش `80px`، هشدار `CROSS_DECK_UTILITY_REVIEW` در برابر عبور مجاز از پورتال Ramp `de_nuke`، `clip` دقیق `sightline_cone` روی `mirage_wall_b_apts_catwalk` و هشدار برخورد `< 24px` ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.2` (هستهٔ `server/services/ai-tools/spatial-validator.js` برای اعتبارسنجی `[0..1024]` و اسنپ `token`/`move_player`):**
+  - فایل جدید [`server/services/ai-tools/spatial-validator.js`](./server/services/ai-tools/spatial-validator.js) با توابع `validateRadarBounds`، `validateWalkablePoint`، `validateTokenElement`، `validateMovePlayerElement`، `validateSpatialElements` و `createEmptyGroundingReport` (همراه `DEFAULT_TOKEN_SNAP_RADIUS_PX = 52` و `SPATIAL_ERROR_CODES`) ایجاد شد.
+  - مختصات خارج از `[0..1024]`، `NaN`، `Infinity` و کلیدهای prototype ممنوع بدون کلمپ بی‌صدا با کدهای `OUT_OF_MAP_BOUNDS` / `FORBIDDEN_KEY` رد می‌شوند؛ نقاط `token`/`player` و مبدأ/مقصد `move_player` روی `snapRadarPointToWalkable` با شعاع `52px` اسنپ و همراه `distPx` در `grounding_report.snappedItems[]` ثبت می‌شوند؛ نقاط حاشیهٔ سیاه بیرون از مپ با `OFF_MAP_VOID` رد و مپ‌های فاقد `nav_grid` به شکل `null`-safe با هشدار `NAV_GRID_UNAVAILABLE` عبور داده می‌شوند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `spatial-validator.js` (هر ۳ حالت سالم / اسنپ کنار دیوار با `distPx` / رد `OFF_MAP_VOID`، رد `OUT_OF_MAP_BOUNDS` و `FORBIDDEN_KEY`، تفکیک طبقهٔ `de_vertigo`، رفتار `null`-safe مپ بی‌گرید و عدم جهش ورودی ✅) · `npm run build` / `npm run lint` (`147` فایل JS + `eslint firestore.rules` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `2.1.1` (توابع سبک `isRadarPointWalkable` و `snapRadarPointToWalkable` در `demo-extractor/tactical_nav.mjs`):**
+  - در [`demo-extractor/tactical_nav.mjs`](./demo-extractor/tactical_nav.mjs)، دو تابع سبک و `null`-safe با اسم‌های `isRadarPointWalkable` و `snapRadarPointToWalkable` (همراه ثابت `DEFAULT_SNAP_RADIUS_PX = 48`) افزوده شدند؛ هر ۹ مپ CS2 بدون تغییر فرمت `data/nav_grids/*.json` و بدون شکستن `computeWalkablePath` یا `isTradePathFeasible` پشتیبانی می‌شوند.
+  - پشتیبانی کامل از مختصات `{ x, y }` / `{ radar_x, radar_y }` / `{ radarX, radarY }` در بازهٔ `[0..1024]`، بازگرداندن مقدار بایت لایهٔ `level` (`upper`/`lower`)، جست‌وجوی اقلیدسی دایره‌ای تا `maxRadiusPx` روی همان `level` با احترام به `occlusion_walls` و حفظ صریح `level` کنار پورتال‌های عمودی (`de_nuke`, `de_train`, `de_vertigo`) پیاده‌سازی و در [`demo-extractor/tests/tactical_nav_test.mjs`](./demo-extractor/tests/tactical_nav_test.mjs) آزموده شد.
+  - **تست‌های پاس‌شده پیش از ثبت:** `node demo-extractor/tests/tactical_nav_test.mjs` (`23 / 23` ✅، شامل چک‌پوینت تمام ۹ مپ، مرزهای `[0..1024]`، `OUT_OF_WALKABLE_AREA`، حفظ طبقهٔ پورتال و کارایی `0.0546 ms/call < 0.5 ms`) · `node demo-extractor/tests/nav_all_maps_test.mjs` (`11 / 11` ✅، `45` ادعای مسیر) · `node demo-extractor/tests/v8_scene_grounding_test.mjs` (`8 / 8` ✅) · `npm run build` / `npm run lint` (`146` فایل JS + `eslint firestore.rules` ✅) · `npm run i18n:check` (`fa=3500, en=3500`, `HTML=541`, سرور `214/214` ✅) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅).
 
 - **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `1.3.3` (گارد عددی سخت `[0..1024]` در `server/services/ai-tools/registry.js` — اتمام گام `1.3` و فاز ۱):**
   - در [`server/services/ai-tools/registry.js`](./server/services/ai-tools/registry.js)، توابع مشترک و صادراتی `validateStratRadarCoordinate` و `validateStratRadarPoint` برای مسیر فعلی `draw_strat_diagram` و هم‌ترازی مستقیم با `actions[]` فاز ۳ (`3.2.1`) افزوده شدند.

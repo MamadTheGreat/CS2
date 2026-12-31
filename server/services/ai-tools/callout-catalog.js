@@ -555,3 +555,56 @@ export function resolveAngleDegBetweenPoints(fromPt, toPt) {
   const rounded = Math.round(deg * 10) / 10;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
+
+/**
+ * Returns up to `limit` valid callout names on `mapSlug` near a radar point or query string,
+ * used by the Phase 4 self-correction loop when rejecting invalid callouts or coordinates.
+ */
+export function suggestNearestCallouts(mapSlug, queryOrPoint = null, { level = null, limit = 5 } = {}) {
+  const normMap = normalizeMapName(mapSlug);
+  if (!normMap || !Object.prototype.hasOwnProperty.call(CALLOUT_CATALOG, normMap)) {
+    return [];
+  }
+  const maxItems = Math.max(1, Math.min(12, Math.floor(Number(limit) || 5)));
+  const pool = getMapCalloutEntries(normMap, level);
+  const candidates = pool.length ? pool : CALLOUT_CATALOG[normMap];
+  if (!candidates.length) return [];
+
+  if (queryOrPoint && typeof queryOrPoint === 'object') {
+    const px = Number(queryOrPoint.radarX ?? queryOrPoint.radar_x ?? queryOrPoint.x);
+    const py = Number(queryOrPoint.radarY ?? queryOrPoint.radar_y ?? queryOrPoint.y);
+    if (Number.isFinite(px) && Number.isFinite(py)) {
+      return [...candidates]
+        .sort((a, b) => Math.hypot(a.radarX - px, a.radarY - py) - Math.hypot(b.radarX - px, b.radarY - py))
+        .slice(0, maxItems)
+        .map((e) => e.name);
+    }
+  }
+
+  if (typeof queryOrPoint === 'string' && queryOrPoint.trim()) {
+    const normQuery = normalizeQueryText(queryOrPoint);
+    const qTokens = tokenize(normQuery);
+    const ranked = [...candidates].map((entry) => {
+      let score = 0;
+      if (normQuery && (entry.normName.includes(normQuery) || normQuery.includes(entry.normName))) {
+        score += 3;
+      }
+      if (qTokens.length > 0 && entry.tokens.length > 0) {
+        for (const qt of qTokens) {
+          if (entry.tokens.some((et) => et === qt || (qt.length >= 2 && et.startsWith(qt)))) {
+            score += 2;
+          }
+        }
+      }
+      if (normQuery) {
+        const dist = damerauLevenshteinDistance(normQuery, entry.normName);
+        score += Math.max(0, 1 - dist / Math.max(normQuery.length, entry.normName.length, 1));
+      }
+      return { name: entry.name, score };
+    });
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked.slice(0, maxItems).map((r) => r.name);
+  }
+
+  return candidates.slice(0, maxItems).map((e) => e.name);
+}

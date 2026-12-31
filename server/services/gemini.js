@@ -27,6 +27,11 @@ import {
   buildAuthorizedCoachMatchCatalog,
   validateCoachActionOwnershipAndScope,
 } from './ai-tools/ownership-guard.js';
+import {
+  listMapCalloutsForPrompt,
+  suggestNearestCallouts,
+} from './ai-tools/callout-catalog.js';
+import { compileStratDiagramToolCall } from './ai-tools/strat-compiler.js';
 
 export {
   ALLOWLISTED_COACH_TOOLS,
@@ -47,10 +52,27 @@ export {
   validateCoachActionOwnershipAndScope,
 };
 
+export const MAX_STRAT_SELF_CORRECTIONS = 1;
+
+export const HARD_STRAT_COMPILER_ERROR_CODES = new Set([
+  'UTILITY_NOT_IN_INVENTORY',
+  'OFF_MAP_VOID',
+  'UNREACHABLE_PATH',
+  'OUT_OF_MAP_BOUNDS',
+  'CROSS_DECK_PATH_FORBIDDEN',
+  'CROSS_DECK_LEVEL_MISMATCH',
+  'MISSING_REQUIRED_FIELD',
+  'DEAD_PLAYER',
+  'UNKNOWN_CALLOUT',
+  'MISSING_LOCATION',
+  'ZERO_LENGTH_SIGHTLINE',
+]);
+
 export const COACH_TOOL_DEFAULTS = Object.freeze({
   maxCallsPerTurn: MAX_COACH_TOOL_CALLS_PER_TURN,
   defaultStatus: 'proposal',
   defaultMode: 'proposal',
+  maxStratCorrections: MAX_STRAT_SELF_CORRECTIONS,
 });
 
 const GEMINI_KEY_COOLDOWN_MAX_ENTRIES = 100;
@@ -491,10 +513,95 @@ export function extractInteractionFunctionCalls(interaction) {
   return out;
 }
 
+function extractPointFromRejectionReason(reason) {
+  const m = /\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/.exec(String(reason || ''));
+  if (!m) return null;
+  const x = Number(m[1]);
+  const y = Number(m[2]);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+function extractQuotedCalloutFromReason(reason) {
+  const m = /Callout\s+"([^"]+)"/i.exec(String(reason || ''));
+  return m ? m[1].trim() : '';
+}
+
+export function evaluateCompiledStratHardErrors(compiled) {
+  const doc = compiled?.compiledBoardDoc || null;
+  const layers = doc?.layers || {};
+  const compiledAfterCount =
+    (Array.isArray(layers.suggested) ? layers.suggested.length : 0) +
+    (Array.isArray(layers.utility) ? layers.utility.length : 0) +
+    (Array.isArray(layers.sightlines) ? layers.sightlines.length : 0) +
+    (Array.isArray(layers.timing) ? layers.timing.length : 0);
+  const allActionsRejected = !doc || compiledAfterCount === 0;
+  const rejectedReasons = Array.isArray(compiled?.rejectedReasons) ? compiled.rejectedReasons : [];
+  const hardReasons = rejectedReasons.filter((r) =>
+    HARD_STRAT_COMPILER_ERROR_CODES.has(String(r?.errorCode || ''))
+  );
+  return {
+    allActionsRejected,
+    compiledAfterCount,
+    hardReasons,
+    hasHardError: allActionsRejected || hardReasons.length > 0,
+  };
+}
+
+function buildStratCorrectionPayload(validated, compiled) {
+  const doc = compiled?.compiledBoardDoc || null;
+  const mapSlug = doc?.slug || compiled?.groundedBefore?.mapSlug || validated?.args?.mapSlug || '';
+  const level = doc?.level || compiled?.groundedBefore?.level || validated?.args?.sourceAnchor?.level || null;
+  const rejectedReasons = Array.isArray(compiled?.rejectedReasons) ? compiled.rejectedReasons : [];
+
+  const rejectedItems = rejectedReasons.slice(0, 8).map((r) => {
+    const pt = extractPointFromRejectionReason(r?.reason);
+    const badCallout = extractQuotedCalloutFromReason(r?.reason);
+    const nearest = mapSlug
+      ? suggestNearestCallouts(mapSlug, pt || badCallout || null, { level, limit: 4 })
+      : [];
+    return {
+      id: String(r?.id || 'item'),
+      step: Number.isInteger(r?.step) ? r.step : null,
+      kind: String(r?.kind || 'unknown'),
+      errorCode: String(r?.errorCode || 'SPATIAL_REJECTED'),
+      reason: String(r?.reason || 'Action rejected by server strat compiler'),
+      ...(r?.field ? { field: String(r.field) } : {}),
+      ...(nearest.length ? { suggestedCallouts: nearest } : {}),
+    };
+  });
+
+  if (rejectedItems.length === 0) {
+    rejectedItems.push({
+      id: 'actions',
+      step: null,
+      kind: 'actions',
+      errorCode: 'MISSING_REQUIRED_FIELD',
+      reason: 'All actions were rejected or missing; provide 2-6 valid actions using canonical map callouts.',
+      ...(mapSlug ? { suggestedCallouts: suggestNearestCallouts(mapSlug, null, { level, limit: 5 }) } : {}),
+    });
+  }
+
+  const focusInventory = compiled?.groundedBefore?.focusInventory ?? null;
+  const suggestedCallouts = mapSlug ? suggestNearestCallouts(mapSlug, null, { level, limit: 8 }) : [];
+  const calloutListText = mapSlug ? listMapCalloutsForPrompt(mapSlug, level) : '';
+  const summaryReason = rejectedItems
+    .slice(0, 3)
+    .map((it) => `${it.errorCode}: ${it.reason}`)
+    .join('; ');
+
+  return {
+    rejectedItems,
+    focusInventory,
+    suggestedCallouts,
+    calloutListText,
+    summaryReason: summaryReason || 'Strat diagram failed server grounding/inventory checks.',
+  };
+}
+
 export function buildProposedActionRecord(
   validatedCall,
   index = 0,
-  { dataSource = 'personal', coachingMode = 'solo_pro', storageMeta = null } = {}
+  { dataSource = 'personal', coachingMode = 'solo_pro', storageMeta = null, compiledStrat = null } = {}
 ) {
   const scope = coachingMode === 'solo_pro'
     ? 'personal'
@@ -537,6 +644,12 @@ export function buildProposedActionRecord(
     ...defaultStratMeta,
     ...(storageMeta && typeof storageMeta === 'object' ? storageMeta : {}),
     args: validatedCall.args,
+    ...(compiledStrat?.compiledBoardDoc ? { compiledBoardDoc: compiledStrat.compiledBoardDoc } : {}),
+    ...(compiledStrat?.groundingReport ? { grounding_report: compiledStrat.groundingReport } : {}),
+    ...(compiledStrat?.coachingSummary ? { coaching_summary: compiledStrat.coachingSummary } : {}),
+    ...(Array.isArray(compiledStrat?.warnings) && compiledStrat.warnings.length > 0
+      ? { compilerWarnings: compiledStrat.warnings }
+      : {}),
   };
 }
 
@@ -552,6 +665,12 @@ export function processCoachToolCallBatch(
     matchCatalog = null,
     forbiddenClubMatchIds = null,
     dynamicClubTerms = [],
+    coachSceneContext = null,
+    deepDoc = null,
+    overviewDoc = null,
+    resolveDocsForMatch = null,
+    stratCorrectionCount = 0,
+    maxStratCorrections = MAX_STRAT_SELF_CORRECTIONS,
   } = {}
 ) {
   const internalSet = new Set(Array.isArray(internalToolNames) ? internalToolNames.map((n) => String(n || '').trim()) : []);
@@ -561,6 +680,8 @@ export function processCoachToolCallBatch(
     : MAX_COACH_TOOL_CALLS_PER_TURN;
   const usedSoFar = Math.max(0, Math.floor(Number(existingProposedCount) || 0));
   const remainingBudget = Math.max(0, cap - usedSoFar);
+  const corrBudget = Math.max(0, Math.floor(Number(maxStratCorrections) ?? MAX_STRAT_SELF_CORRECTIONS));
+  const priorCorrUsed = Math.max(0, Math.floor(Number(stratCorrectionCount) || 0));
 
   const internalCalls = [];
   const coachCandidates = [];
@@ -581,6 +702,8 @@ export function processCoachToolCallBatch(
   const outcomesByCallIndex = new Map();
   const proposedActions = [];
   const rejectedCalls = [];
+  const needsCorrectionCalls = [];
+  let stratCorrectionRequestedCount = 0;
 
   if (coachCandidates.length > 0) {
     for (let j = 0; j < coachCandidates.length; j++) {
@@ -627,10 +750,70 @@ export function processCoachToolCallBatch(
         continue;
       }
 
+      let compiledStrat = null;
+      if (validated.toolName === 'draw_strat_diagram') {
+        const anchorMatchId =
+          validated.args?.sourceAnchor?.matchId ||
+          validated.args?.sourceContext?.matchId ||
+          '';
+        const resolvedDocs = typeof resolveDocsForMatch === 'function'
+          ? (resolveDocsForMatch({ matchId: anchorMatchId }) || {})
+          : {};
+        compiledStrat = compileStratDiagramToolCall({
+          toolArgs: validated.args,
+          deepDoc: resolvedDocs.deepDoc ?? deepDoc ?? null,
+          overviewDoc: resolvedDocs.overviewDoc ?? overviewDoc ?? null,
+          coachSceneContext,
+          scope: coachingMode === 'lobby_5v5' && dataSource === 'group' ? 'club' : 'solo',
+        });
+
+        const hardEval = evaluateCompiledStratHardErrors(compiledStrat);
+        if (hardEval.hasHardError) {
+          const corrDetails = buildStratCorrectionPayload(validated, compiledStrat);
+          const corrUsedSoFar = priorCorrUsed + stratCorrectionRequestedCount;
+          if (corrUsedSoFar < corrBudget) {
+            stratCorrectionRequestedCount += 1;
+            const rej = {
+              index: j,
+              ok: false,
+              needsCorrection: true,
+              errorCode: 'STRAT_NEEDS_CORRECTION',
+              reason: corrDetails.summaryReason,
+              toolName: validated.toolName,
+              rejectedItems: corrDetails.rejectedItems,
+              focusInventory: corrDetails.focusInventory,
+              suggestedCallouts: corrDetails.suggestedCallouts,
+              calloutListText: corrDetails.calloutListText,
+              retriesRemaining: Math.max(0, corrBudget - corrUsedSoFar - 1),
+            };
+            rejectedCalls.push(rej);
+            needsCorrectionCalls.push(rej);
+            outcomesByCallIndex.set(origIdx, { ok: false, rejected: rej });
+            continue;
+          }
+
+          const rej = {
+            index: j,
+            ok: false,
+            needsCorrection: false,
+            errorCode: 'STRAT_CORRECTION_EXHAUSTED',
+            reason: corrDetails.summaryReason,
+            toolName: validated.toolName,
+            rejectedItems: corrDetails.rejectedItems,
+            focusInventory: corrDetails.focusInventory,
+            retriesRemaining: 0,
+          };
+          rejectedCalls.push(rej);
+          outcomesByCallIndex.set(origIdx, { ok: false, rejected: rej });
+          continue;
+        }
+      }
+
       const actionRecord = buildProposedActionRecord(validated, usedSoFar + proposedActions.length, {
         dataSource,
         coachingMode,
         storageMeta: guardCheck.storageMeta || null,
+        compiledStrat,
       });
       proposedActions.push(actionRecord);
       outcomesByCallIndex.set(origIdx, { ok: true, validated, proposedAction: actionRecord });
@@ -641,6 +824,8 @@ export function processCoachToolCallBatch(
     internalCalls,
     proposedActions,
     rejectedCalls,
+    needsCorrectionCalls,
+    stratCorrectionRequestedCount,
     outcomesByCallIndex,
     maxCalls: cap,
     remainingBudget: Math.max(0, remainingBudget - proposedActions.length),
@@ -668,6 +853,25 @@ export function buildCoachProposalFunctionResult(outcome, rawCall = null, secret
     };
   }
   const rej = outcome?.rejected || {};
+  if (rej.needsCorrection === true) {
+    return {
+      type: 'function_result',
+      call_id: callId,
+      name: callName,
+      result: JSON.stringify({
+        status: 'needs_correction',
+        errorCode: String(rej.errorCode || 'STRAT_NEEDS_CORRECTION'),
+        reason: redactApiKeySecrets(String(rej.reason || 'Strat diagram failed server validation; fix rejectedItems and retry once.'), secretToRedact),
+        rejectedItems: Array.isArray(rej.rejectedItems) ? rej.rejectedItems : [],
+        focusInventory: rej.focusInventory ?? null,
+        suggestedCallouts: Array.isArray(rej.suggestedCallouts) ? rej.suggestedCallouts : [],
+        ...(rej.calloutListText ? { calloutCatalogHint: rej.calloutListText } : {}),
+        retriesRemaining: Number.isInteger(rej.retriesRemaining) ? rej.retriesRemaining : 0,
+        autoExecuted: false,
+        persisted: false,
+      }),
+    };
+  }
   return {
     type: 'function_result',
     call_id: callId,
@@ -676,6 +880,8 @@ export function buildCoachProposalFunctionResult(outcome, rawCall = null, secret
       status: 'rejected',
       errorCode: String(rej.errorCode || 'INVALID_TOOL_CALL'),
       reason: redactApiKeySecrets(String(rej.reason || 'Tool call rejected by allowlist validator'), secretToRedact),
+      ...(Array.isArray(rej.rejectedItems) && rej.rejectedItems.length > 0 ? { rejectedItems: rej.rejectedItems } : {}),
+      ...(rej.errorCode === 'STRAT_CORRECTION_EXHAUSTED' ? { retriesRemaining: 0 } : {}),
       autoExecuted: false,
       persisted: false,
     }),

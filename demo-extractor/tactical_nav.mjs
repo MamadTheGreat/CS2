@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAP_RADAR_META, normalizeMapName } from './map_callouts.mjs';
+import { MAP_RADAR_META, RADAR_CANVAS_SIZE, normalizeMapName } from './map_callouts.mjs';
 import {
   UNITS_PER_METER,
   isSegmentBlockedByWall,
@@ -28,6 +28,7 @@ export const DEFAULT_COMBAT_SPEED_U_PER_S = 225.0; // Rifle/utility combat swing
 export const DEFAULT_TRADE_PATH_MAX_M = 16.0;
 export const DEFAULT_TRADE_TRAVEL_MAX_SEC = 3.2;
 export const DEFAULT_MAX_ASTAR_EXPANSIONS = 32000;
+export const DEFAULT_SNAP_RADIUS_PX = 48;
 
 const NAV_CACHE = new Map();
 
@@ -219,6 +220,200 @@ function resolveLayerIndex(nav, level) {
   return null;
 }
 
+function normalizeNavLevelInput(level) {
+  if (typeof level !== 'string') return null;
+  const s = level.trim().toLowerCase();
+  if (s === 'upper' || s === 'lower' || s === 'shared') return s;
+  return null;
+}
+
+function extractRadarXY(radarPt) {
+  if (!radarPt || typeof radarPt !== 'object' || Array.isArray(radarPt)) return null;
+  const rx = finiteOrNull(radarPt.x ?? radarPt.radar_x ?? radarPt.radarX);
+  const ry = finiteOrNull(radarPt.y ?? radarPt.radar_y ?? radarPt.radarY);
+  if (rx === null || ry === null) return null;
+  return { rx, ry };
+}
+
+function resolveNavLayerContext(nav, radarPt, options) {
+  const hasOptLevel = options && options.level !== undefined && options.level !== null && options.level !== '';
+  const hasPtLevel = radarPt && typeof radarPt === 'object' && radarPt.level !== undefined && radarPt.level !== null && radarPt.level !== '';
+  const rawLevel = hasOptLevel ? options.level : (hasPtLevel ? radarPt.level : 'upper');
+  const normalizedReq = normalizeNavLevelInput(rawLevel);
+  if (!normalizedReq) return null;
+  const layerIdx = resolveLayerIndex(nav, normalizedReq);
+  if (layerIdx === null) return null;
+  const gridLayerName = nav.layerNames[layerIdx];
+  const canonicalLevel = nav.is_multi_level ? gridLayerName : 'upper';
+  return { layerIdx, gridLayerName, canonicalLevel };
+}
+
+/**
+ * Lightweight nav-grid walkability check for a [0..1024] radar point.
+ * Null-safe: returns { available: false, walkable: null, ... } when map/grid/coords are unavailable.
+ */
+export function isRadarPointWalkable(mapName, radarPt, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const normMap = normalizeMapName(mapName);
+  if (!normMap) {
+    return { available: false, walkable: null, byte: null, gx: null, gy: null, level: null, reason: 'unsupported_map' };
+  }
+  const nav = loadNavGrid(normMap);
+  if (!nav) {
+    return { available: false, walkable: null, byte: null, gx: null, gy: null, level: null, reason: 'no_nav_grid' };
+  }
+
+  const layerCtx = resolveNavLayerContext(nav, radarPt, opts);
+  if (!layerCtx) {
+    return { available: false, walkable: null, byte: null, gx: null, gy: null, level: null, reason: 'unsupported_layer' };
+  }
+
+  const coords = extractRadarXY(radarPt);
+  if (!coords) {
+    return { available: false, walkable: null, byte: null, gx: null, gy: null, level: null, reason: 'invalid_coordinates' };
+  }
+
+  const { rx, ry } = coords;
+  if (rx < 0 || rx > RADAR_CANVAS_SIZE || ry < 0 || ry > RADAR_CANVAS_SIZE) {
+    return {
+      available: true,
+      walkable: false,
+      byte: 0,
+      gx: null,
+      gy: null,
+      level: layerCtx.canonicalLevel,
+      reason: 'OUT_OF_MAP_BOUNDS',
+    };
+  }
+
+  const gx = clampCell(rx / nav.cell_px, nav.grid_size);
+  const gy = clampCell(ry / nav.cell_px, nav.grid_size);
+  const byte = nav.layers[layerCtx.layerIdx][gy * nav.grid_size + gx] === 1 ? 1 : 0;
+
+  return {
+    available: true,
+    walkable: byte === 1,
+    byte,
+    gx,
+    gy,
+    level: layerCtx.canonicalLevel,
+  };
+}
+
+/**
+ * Lightweight Euclidean circular snap on the active nav-grid layer within maxRadiusPx.
+ * Preserves the caller's deck level even near vertical ramps/portals unless explicitly changed.
+ */
+export function snapRadarPointToWalkable(mapName, radarPt, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const normMap = normalizeMapName(mapName);
+  if (!normMap) {
+    return { ok: false, reason: 'UNSUPPORTED_MAP', distPx: null };
+  }
+  const nav = loadNavGrid(normMap);
+  if (!nav) {
+    return { ok: false, reason: 'NO_NAV_GRID', distPx: null };
+  }
+
+  const layerCtx = resolveNavLayerContext(nav, radarPt, opts);
+  if (!layerCtx) {
+    return { ok: false, reason: 'UNSUPPORTED_LAYER', distPx: null };
+  }
+
+  const coords = extractRadarXY(radarPt);
+  if (!coords) {
+    return { ok: false, reason: 'INVALID_COORDINATES', distPx: null };
+  }
+
+  const { rx, ry } = coords;
+  if (rx < 0 || rx > RADAR_CANVAS_SIZE || ry < 0 || ry > RADAR_CANVAS_SIZE) {
+    return { ok: false, reason: 'OUT_OF_MAP_BOUNDS', distPx: null };
+  }
+
+  const { grid_size: N, cell_px: cellPx, layers } = nav;
+  const grid = layers[layerCtx.layerIdx];
+  const gx0 = clampCell(rx / cellPx, N);
+  const gy0 = clampCell(ry / cellPx, N);
+
+  if (grid[gy0 * N + gx0] === 1) {
+    return {
+      ok: true,
+      snapped: false,
+      x: rx,
+      y: ry,
+      level: layerCtx.canonicalLevel,
+      distPx: 0,
+    };
+  }
+
+  const rawRadius = finiteOrNull(opts.maxRadiusPx);
+  const maxR = rawRadius !== null ? Math.max(0, rawRadius) : DEFAULT_SNAP_RADIUS_PX;
+  if (maxR <= 0) {
+    return { ok: false, reason: 'OUT_OF_WALKABLE_AREA', distPx: null };
+  }
+
+  const maxR2 = maxR * maxR;
+  const maxCellR = Math.ceil(maxR / cellPx);
+  const minX = Math.max(0, gx0 - maxCellR);
+  const maxX = Math.min(N - 1, gx0 + maxCellR);
+  const minY = Math.max(0, gy0 - maxCellR);
+  const maxY = Math.min(N - 1, gy0 + maxCellR);
+
+  const candidates = [];
+  for (let ny = minY; ny <= maxY; ny += 1) {
+    const rowOffset = ny * N;
+    const cy = ny * cellPx + cellPx / 2;
+    const dy = cy - ry;
+    const dy2 = dy * dy;
+    if (dy2 > maxR2) continue;
+    for (let nx = minX; nx <= maxX; nx += 1) {
+      if (grid[rowOffset + nx] !== 1) continue;
+      const cx = nx * cellPx + cellPx / 2;
+      const dx = cx - rx;
+      const dist2 = dx * dx + dy2;
+      if (dist2 <= maxR2) {
+        candidates.push({ cx, cy, dist2 });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return { ok: false, reason: 'OUT_OF_WALKABLE_AREA', distPx: null };
+  }
+
+  candidates.sort((a, b) => a.dist2 - b.dist2);
+
+  const respectWalls = opts.respectWalls !== false;
+  let chosen = null;
+  if (respectWalls) {
+    const rawOrigin = { radar_x: rx, radar_y: ry, level: layerCtx.gridLayerName };
+    for (let i = 0; i < candidates.length; i += 1) {
+      const c = candidates[i];
+      const targetPt = { radar_x: c.cx, radar_y: c.cy, level: layerCtx.gridLayerName };
+      if (!isSegmentBlockedByWall(normMap, rawOrigin, targetPt, { level: layerCtx.gridLayerName, kind: 'sight', space: 'radar' })) {
+        chosen = c;
+        break;
+      }
+    }
+    if (!chosen) {
+      chosen = candidates[0];
+    }
+  } else {
+    chosen = candidates[0];
+  }
+
+  return {
+    ok: true,
+    snapped: true,
+    originalX: rx,
+    originalY: ry,
+    x: roundTo(chosen.cx, 1),
+    y: roundTo(chosen.cy, 1),
+    level: layerCtx.canonicalLevel,
+    distPx: roundTo(Math.sqrt(chosen.dist2), 1),
+  };
+}
+
 function snapEndpointToWalkable(nav, normMap, rawPt, layerIdx, maxSnapRadius = 2) {
   const { grid_size: N, cell_px: cellPx, layers } = nav;
   const grid = layers[layerIdx];
@@ -344,12 +539,17 @@ export function computeWalkablePath(mapName, pointA, pointB, options = {}) {
   const straightU = straightPx * nav.radar_scale;
   const straightM = roundTo(straightU / UNITS_PER_METER, 1);
 
-  if (nav.is_multi_level && (ptA.level === null || ptB.level === null)) {
+  const levelOverrideA = normalizeNavLevelInput(options.levelA);
+  const levelOverrideB = normalizeNavLevelInput(options.levelB);
+  const effectiveLevelA = levelOverrideA || ptA.level;
+  const effectiveLevelB = levelOverrideB || ptB.level;
+
+  if (nav.is_multi_level && (effectiveLevelA === null || effectiveLevelB === null)) {
     return emptyNavResult('missing_z_level', straightM);
   }
 
-  const layerA = resolveLayerIndex(nav, ptA.level);
-  const layerB = resolveLayerIndex(nav, ptB.level);
+  const layerA = resolveLayerIndex(nav, effectiveLevelA);
+  const layerB = resolveLayerIndex(nav, effectiveLevelB);
   if (layerA === null || layerB === null) {
     return emptyNavResult('unsupported_layer', straightM);
   }
@@ -379,7 +579,9 @@ export function computeWalkablePath(mapName, pointA, pointB, options = {}) {
   const targetNode = layerB * total + (endSnap.gy * N + endSnap.gx);
   const startZ = finiteOrNull(ptA.z);
 
+  const includePoints = options.includePoints === true;
   if (startNode === targetNode) {
+    const sameLevelName = nav.is_multi_level ? nav.layerNames[layerA] : 'upper';
     return {
       available: true,
       reason: null,
@@ -392,6 +594,9 @@ export function computeWalkablePath(mapName, pointA, pointB, options = {}) {
       travel_sec: 0,
       cross_deck: false,
       used_portals: [],
+      ...(includePoints
+        ? { points: [{ x: roundTo(ptA.radar_x, 1), y: roundTo(ptA.radar_y, 1), level: sameLevelName }] }
+        : {}),
     };
   }
 
@@ -513,15 +718,32 @@ export function computeWalkablePath(mapName, pointA, pointB, options = {}) {
     };
   }
 
-  // Reconstruct portal IDs used along shortest path
+  // Reconstruct portal IDs (and optional radar waypoints) along shortest path
   const usedPortalsRev = [];
+  const pointsRev = includePoints ? [] : null;
+  const halfCell = cellPx / 2;
   let trace = targetNode;
-  while (trace !== -1 && trace !== startNode) {
+  while (trace !== -1) {
+    if (pointsRev) {
+      const layerIdx = (trace / total) | 0;
+      const cellIdx = trace - layerIdx * total;
+      const cx = cellIdx % N;
+      const cy = (cellIdx / N) | 0;
+      pointsRev.push({
+        x: roundTo(cx * cellPx + halfCell, 1),
+        y: roundTo(cy * cellPx + halfCell, 1),
+        level: nav.is_multi_level ? nav.layerNames[layerIdx] : 'upper',
+      });
+    }
+    if (trace === startNode) break;
     const pid = parentPortalId.get(trace);
     if (pid) usedPortalsRev.push(pid);
     trace = parentNode[trace];
   }
   usedPortalsRev.reverse();
+  if (pointsRev) {
+    pointsRev.reverse();
+  }
 
   const pathPx = foundCostCells * cellPx;
   const pathU = pathPx * nav.radar_scale;
@@ -543,6 +765,7 @@ export function computeWalkablePath(mapName, pointA, pointB, options = {}) {
     travel_sec: travelSec,
     cross_deck: layerA !== layerB,
     used_portals: usedPortalsRev,
+    ...(pointsRev ? { points: pointsRev } : {}),
   };
 }
 

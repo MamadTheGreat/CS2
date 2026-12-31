@@ -80,6 +80,15 @@ export const STRAT_LIMITS = Object.freeze({
   maxNotesLen: 600,
   maxTextLen: 48,
   maxLabelLen: 40,
+  maxStepOrder: 12,
+  maxReasonLen: 160,
+  maxCalloutAnchorLen: 48,
+  maxProblemSummaryLen: 220,
+  maxCorrectionSummaryLen: 280,
+  maxExpectedOutcomeLen: 200,
+  maxGroundingWarnings: 8,
+  maxGroundingWarningLen: 64,
+  maxGroundingCount: 500,
 });
 
 const FORBIDDEN_STRAT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -91,6 +100,9 @@ const PHASES_SET = new Set(STRAT_TIMING_PHASES);
 const GRENADE_VEC_TYPES = new Set(['smoke', 'flash', 'molotov', 'he', 'decoy']);
 const THROW_STYLES = new Set(['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash']);
 const BOMB_STATES = new Set(['dropped', 'planted', 'carried']);
+const GROUNDING_MODES_SET = new Set(['demo_snapshot', 'callout_anchored', 'schematic']);
+const INVENTORY_CHECK_SET = new Set(['verified', 'partial', 'template_requires_buy', 'unverified']);
+const CONFIDENCE_LEVELS_SET = new Set(['high', 'medium', 'low']);
 
 function cleanText(raw, maxLen = 100) {
   if (raw === null || raw === undefined) return '';
@@ -259,6 +271,72 @@ export function normalizeSourceContextV2(raw) {
   return Object.keys(out).length ? out : null;
 }
 
+function attachV2MetaFields(target, raw) {
+  if (!target || !raw || typeof raw !== 'object') return target;
+  if (raw.step_order !== undefined && raw.step_order !== null && raw.step_order !== '') {
+    const so = Number(raw.step_order);
+    if (Number.isInteger(so) && so >= 1 && so <= STRAT_LIMITS.maxStepOrder) {
+      target.step_order = so;
+    }
+  }
+  if (typeof raw.reason === 'string') {
+    const reason = cleanText(raw.reason, STRAT_LIMITS.maxReasonLen);
+    if (reason) target.reason = reason;
+  }
+  if (typeof raw.callout_anchor === 'string') {
+    const anchor = cleanText(raw.callout_anchor, STRAT_LIMITS.maxCalloutAnchorLen);
+    if (anchor) target.callout_anchor = anchor;
+  }
+  return target;
+}
+
+export function sanitizeCoachingSummaryV2(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (hasForbiddenStratKey(raw)) return null;
+  const out = {};
+  if (typeof raw.problem_summary === 'string') {
+    const s = cleanText(raw.problem_summary, STRAT_LIMITS.maxProblemSummaryLen);
+    if (s) out.problem_summary = s;
+  }
+  if (typeof raw.correction_summary === 'string') {
+    const s = cleanText(raw.correction_summary, STRAT_LIMITS.maxCorrectionSummaryLen);
+    if (s) out.correction_summary = s;
+  }
+  if (typeof raw.expected_outcome === 'string') {
+    const s = cleanText(raw.expected_outcome, STRAT_LIMITS.maxExpectedOutcomeLen);
+    if (s) out.expected_outcome = s;
+  }
+  const groundingMode = typeof raw.grounding_mode === 'string' ? raw.grounding_mode.trim().toLowerCase() : '';
+  if (GROUNDING_MODES_SET.has(groundingMode)) out.grounding_mode = groundingMode;
+  const invCheck = typeof raw.inventory_check === 'string' ? raw.inventory_check.trim().toLowerCase() : '';
+  if (INVENTORY_CHECK_SET.has(invCheck)) out.inventory_check = invCheck;
+  const conf = typeof raw.confidence === 'string' ? raw.confidence.trim().toLowerCase() : '';
+  if (CONFIDENCE_LEVELS_SET.has(conf)) out.confidence = conf;
+  return Object.keys(out).length ? out : null;
+}
+
+export function sanitizeGroundingReportV2(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (hasForbiddenStratKey(raw)) return null;
+  const out = {};
+  for (const key of ['snapped_count', 'rejected_count', 'astar_routed_count']) {
+    const n = raw[key];
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= STRAT_LIMITS.maxGroundingCount) {
+      out[key] = n;
+    }
+  }
+  if (Array.isArray(raw.warnings)) {
+    const warnings = [];
+    for (let i = 0; i < raw.warnings.length && warnings.length < STRAT_LIMITS.maxGroundingWarnings; i += 1) {
+      if (typeof raw.warnings[i] !== 'string') continue;
+      const w = cleanText(raw.warnings[i], STRAT_LIMITS.maxGroundingWarningLen);
+      if (w && !warnings.includes(w)) warnings.push(w);
+    }
+    out.warnings = warnings;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || raw.type || '').trim().toLowerCase();
@@ -283,7 +361,7 @@ export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
     if (ROLES_SET.has(raw.role)) item.role = raw.role;
     const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
     if (label) item.label = label;
-    return item;
+    return attachV2MetaFields(item, raw);
   }
 
   if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
@@ -326,7 +404,7 @@ export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
     const playerLabel = cleanText(raw.player_label || '', 24);
     if (playerLabel) item.player_label = playerLabel;
     if (typeof raw.is_bomb_carrier === 'boolean') item.is_bomb_carrier = raw.is_bomb_carrier;
-    return item;
+    return attachV2MetaFields(item, raw);
   }
 
   if (kind === 'text') {
@@ -353,7 +431,7 @@ export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
       level,
     };
     if (BOMB_STATES.has(raw.state)) item.state = raw.state;
-    return item;
+    return attachV2MetaFields(item, raw);
   }
 
   return null;
@@ -381,9 +459,12 @@ export function sanitizeUtilityVectorItem(raw, { multiLevel = true } = {}) {
     item.offset_sec = clampRange(raw.offset_sec, 0, 120, 0);
   }
   if (THROW_STYLES.has(raw.throw_style)) item.throw_style = raw.throw_style;
+  if (typeof raw.inventory_check === 'string' && INVENTORY_CHECK_SET.has(raw.inventory_check)) {
+    item.inventory_check = raw.inventory_check;
+  }
   const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
   if (label) item.label = label;
-  return item;
+  return attachV2MetaFields(item, raw);
 }
 
 export function sanitizeSightlineConeItem(raw, { multiLevel = true } = {}) {
@@ -405,7 +486,7 @@ export function sanitizeSightlineConeItem(raw, { multiLevel = true } = {}) {
   if (/^#[0-9a-fA-F]{6}$/.test(String(raw.color || ''))) item.color = String(raw.color);
   const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
   if (label) item.label = label;
-  return item;
+  return attachV2MetaFields(item, raw);
 }
 
 export function sanitizeTimingMarkerItem(raw, { multiLevel = true } = {}) {
@@ -427,7 +508,7 @@ export function sanitizeTimingMarkerItem(raw, { multiLevel = true } = {}) {
   if (side === 'T' || side === 'CT') item.side = side;
   if (raw.target_item_id) item.target_item_id = safeId(raw.target_item_id, 'it', 64);
   if (ROLES_SET.has(raw.role)) item.role = raw.role;
-  return item;
+  return attachV2MetaFields(item, raw);
 }
 
 export function computeSightlineConeGeometry(cone = {}) {
@@ -686,6 +767,8 @@ export function convertStratV1ToV2(raw = {}, { defaultScope = 'solo' } = {}) {
 
   const createdAt = cleanText(src.createdAt || src.updatedAt || now, 40) || now;
   const updatedAt = cleanText(src.updatedAt || now, 40) || now;
+  const coachingSummary = sanitizeCoachingSummaryV2(src.coaching_summary ?? src.coachingSummary);
+  const groundingReport = sanitizeGroundingReportV2(src.grounding_report ?? src.groundingReport);
 
   return {
     schema_version: STRAT_SCHEMA_V2_VERSION,
@@ -701,6 +784,8 @@ export function convertStratV1ToV2(raw = {}, { defaultScope = 'solo' } = {}) {
     ...(isCoachDraft ? { is_coach_draft: true } : {}),
     layers: { actual, suggested, utility, sightlines, timing },
     layer_visibility: layerVisibility,
+    ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
+    ...(groundingReport ? { grounding_report: groundingReport } : {}),
     notes,
     ...(author ? { author } : {}),
     ...(linkedTodoId ? { linked_todo_id: linkedTodoId } : {}),
@@ -715,6 +800,17 @@ export function cloneStratV2Snapshot(doc, opts = {}) {
   return {
     ...norm,
     ...(norm.source_context ? { source_context: { ...norm.source_context } } : {}),
+    ...(norm.coaching_summary ? { coaching_summary: { ...norm.coaching_summary } } : {}),
+    ...(norm.grounding_report
+      ? {
+          grounding_report: {
+            ...norm.grounding_report,
+            ...(Array.isArray(norm.grounding_report.warnings)
+              ? { warnings: [...norm.grounding_report.warnings] }
+              : {}),
+          },
+        }
+      : {}),
     layers: {
       actual: norm.layers.actual.map(cloneBaseItem),
       suggested: norm.layers.suggested.map(cloneBaseItem),
@@ -1565,6 +1661,9 @@ export function applyCoachDraftToSuggestedLayer(baseDoc = {}, coachDraftDoc = {}
   const notes = cleanText(normDraft.notes || normBase.notes || '', STRAT_LIMITS.maxNotesLen);
   const now = new Date().toISOString();
 
+  const coachingSummary = sanitizeCoachingSummaryV2(normDraft.coaching_summary || normBase.coaching_summary);
+  const groundingReport = sanitizeGroundingReportV2(normDraft.grounding_report || normBase.grounding_report);
+
   const out = {
     schema_version: STRAT_SCHEMA_V2_VERSION,
     id: normDraft.id || normBase.id || safeId('', 'strat', 80),
@@ -1579,6 +1678,8 @@ export function applyCoachDraftToSuggestedLayer(baseDoc = {}, coachDraftDoc = {}
     is_coach_draft: true,
     layers: { actual, suggested, utility, sightlines, timing },
     layer_visibility: layerVisibility,
+    ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
+    ...(groundingReport ? { grounding_report: groundingReport } : {}),
     notes,
     ...(normBase.linked_todo_id ? { linked_todo_id: normBase.linked_todo_id } : {}),
     ...(normBase.tags?.length ? { tags: [...normBase.tags] } : {}),

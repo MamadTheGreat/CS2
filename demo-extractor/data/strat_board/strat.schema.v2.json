@@ -139,6 +139,49 @@
         "teamSide": { "$ref": "#/$defs/side" }
       }
     },
+    "stepOrder": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+    },
+    "reasonText": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "calloutAnchor": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "inventoryCheck": {
+      "type": "string",
+      "enum": ["verified", "partial", "template_requires_buy", "unverified"]
+    },
+    "coachingSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "problem_summary": { "type": "string", "maxLength": 220 },
+        "correction_summary": { "type": "string", "maxLength": 280 },
+        "expected_outcome": { "type": "string", "maxLength": 200 },
+        "grounding_mode": { "type": "string", "enum": ["demo_snapshot", "callout_anchored", "schematic"] },
+        "inventory_check": { "$ref": "#/$defs/inventoryCheck" },
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] }
+      }
+    },
+    "groundingReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "snapped_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "rejected_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "astar_routed_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "warnings": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        }
+      }
+    },
     "arrowItem": {
       "type": "object",
       "additionalProperties": false,
@@ -157,7 +200,10 @@
         "phase": { "$ref": "#/$defs/timingPhase" },
         "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
         "role": { "$ref": "#/$defs/clubRole" },
-        "label": { "type": "string", "maxLength": 40 }
+        "label": { "type": "string", "maxLength": 40 },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "utilityStampItem": {
@@ -191,7 +237,10 @@
         "role": { "$ref": "#/$defs/clubRole" },
         "yaw_deg": { "type": "number", "minimum": -360, "maximum": 360 },
         "player_label": { "type": "string", "maxLength": 24 },
-        "is_bomb_carrier": { "type": "boolean" }
+        "is_bomb_carrier": { "type": "boolean" },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "textItem": {
@@ -218,7 +267,10 @@
         "x": { "type": "number", "minimum": 0, "maximum": 1024 },
         "y": { "type": "number", "minimum": 0, "maximum": 1024 },
         "level": { "$ref": "#/$defs/level" },
-        "state": { "type": "string", "enum": ["dropped", "planted", "carried"] }
+        "state": { "type": "string", "enum": ["dropped", "planted", "carried"] },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "v1Element": {
@@ -254,7 +306,11 @@
         "phase": { "$ref": "#/$defs/timingPhase" },
         "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
         "throw_style": { "type": "string", "enum": ["stand", "jumpthrow", "runthrow", "crouch", "popflash"] },
-        "label": { "type": "string", "maxLength": 40 }
+        "inventory_check": { "$ref": "#/$defs/inventoryCheck" },
+        "label": { "type": "string", "maxLength": 40 },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "sightlineConeItem": {
@@ -272,7 +328,10 @@
         "level": { "$ref": "#/$defs/level" },
         "side": { "$ref": "#/$defs/side" },
         "color": { "$ref": "#/$defs/hexColor" },
-        "label": { "type": "string", "maxLength": 40 }
+        "label": { "type": "string", "maxLength": 40 },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "timingMarkerItem": {
@@ -289,7 +348,10 @@
         "side": { "$ref": "#/$defs/side" },
         "target_item_id": { "$ref": "#/$defs/itemId" },
         "role": { "$ref": "#/$defs/clubRole" },
-        "label": { "type": "string", "minLength": 1, "maxLength": 40 }
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "reason": { "$ref": "#/$defs/reasonText" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
       }
     },
     "layersV2": {
@@ -380,6 +442,8 @@
         "is_coach_draft": { "type": "boolean" },
         "layers": { "$ref": "#/$defs/layersV2" },
         "layer_visibility": { "$ref": "#/$defs/layerVisibility" },
+        "coaching_summary": { "$ref": "#/$defs/coachingSummary" },
+        "grounding_report": { "$ref": "#/$defs/groundingReport" },
         "notes": { "type": "string", "maxLength": 600 },
         "author": { "$ref": "#/$defs/clubAuthor" },
         "linked_todo_id": { "type": "string", "minLength": 1, "maxLength": 80 },

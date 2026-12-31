@@ -24,6 +24,9 @@ import {
   DEFAULT_STRAT_LAYER_VISIBILITY,
   STRAT_CLUB_ROLES,
   STRAT_COMPARE_MODES_V2,
+  STRAT_CONFIDENCE_LEVELS,
+  STRAT_GROUNDING_MODES,
+  STRAT_INVENTORY_CHECK_VALUES,
   STRAT_LAYER_KEYS,
   STRAT_LIMITS,
   STRAT_MISTAKE_CODES,
@@ -35,6 +38,8 @@ import {
   STRAT_TIMING_PHASES,
   createEmptyStratLayersV2,
   detectStratSchemaVersion,
+  sanitizeStratCoachingSummary,
+  sanitizeStratGroundingReport,
   validateStratSemanticInvariants,
 } from '../strat_schema_v2.mjs';
 import { ACTIVE_DUTY_MAPS } from '../../public/js/core/maps-meta.js';
@@ -42,6 +47,12 @@ import { MISTAKE_CODES } from '../../server/services/demo-insights/mistakes.js';
 import { STRAT_CANVAS_MAX, STRAT_CANVAS_MIN } from '../../server/services/ai-tools/registry.js';
 import { CLUB_STRAT_MAX_BYTES, CLUB_STRAT_VALID_MAPS, normalizeClubStratPayload } from '../../server/services/sheets-store/strats.js';
 import { STRAT_CANVAS_SIZE, STRAT_COMPARE_MODES, normalizeStratDocument } from '../../public/js/components/strat-board.js';
+import {
+  STRAT_LIMITS as CLIENT_STRAT_LIMITS,
+  convertStratV1ToV2,
+  sanitizeCoachingSummaryV2,
+  sanitizeGroundingReportV2,
+} from '../../public/js/components/strat-board-state.js';
 import { validateAgainstSchema } from './v4_metrics_harness_test.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -370,6 +381,40 @@ export function runStratSchemaV2Tests({ quiet = false } = {}) {
   assert.equal(STRAT_PHASE_DEFAULT_OFFSETS_SEC.phase_3, 6);
   assert.deepEqual([...STRAT_CLUB_ROLES], ['entry', 'support', 'awp', 'igl', 'lurk']);
   assert.deepEqual([...STRAT_MULTI_LEVEL_MAP_SLUGS].sort(), ['nuke', 'train', 'vertigo']);
+  assert.deepEqual(
+    [...schema.$defs.coachingSummary.properties.grounding_mode.enum],
+    [...STRAT_GROUNDING_MODES],
+    'Schema grounding_mode enum must match STRAT_GROUNDING_MODES'
+  );
+  assert.deepEqual(
+    [...schema.$defs.inventoryCheck.enum],
+    [...STRAT_INVENTORY_CHECK_VALUES],
+    'Schema inventoryCheck enum must match STRAT_INVENTORY_CHECK_VALUES'
+  );
+  assert.deepEqual(
+    [...schema.$defs.coachingSummary.properties.confidence.enum],
+    [...STRAT_CONFIDENCE_LEVELS],
+    'Schema confidence enum must match STRAT_CONFIDENCE_LEVELS'
+  );
+  for (const limitKey of [
+    'maxLabelLen',
+    'maxNotesLen',
+    'maxStepOrder',
+    'maxReasonLen',
+    'maxCalloutAnchorLen',
+    'maxProblemSummaryLen',
+    'maxCorrectionSummaryLen',
+    'maxExpectedOutcomeLen',
+    'maxGroundingWarnings',
+    'maxGroundingWarningLen',
+    'maxGroundingCount',
+  ]) {
+    assert.equal(
+      STRAT_LIMITS[limitKey],
+      CLIENT_STRAT_LIMITS[limitKey],
+      `Server/client STRAT_LIMITS mismatch for ${limitKey}`
+    );
+  }
   assert.deepEqual(createEmptyStratLayersV2(), {
     actual: [],
     suggested: [],
@@ -518,6 +563,154 @@ export function runStratSchemaV2Tests({ quiet = false } = {}) {
   assert.equal(detectStratSchemaVersion({ foo: 'bar' }), 'unknown');
   assert.ok(validateStratDocumentV2OrV1({ foo: 'bar' }, schema).length > 0);
   pass('Unknown / unversioned payloads rejected cleanly');
+
+  // 6. Positive v2.1 contract (coaching_summary, grounding_report, step_order/reason/callout_anchor on all 6 element types + client round-trip)
+  function buildSampleV21Doc() {
+    const doc = buildSampleV2SoloMirageDoc();
+    doc.id = 'strat_v21_solo_mirage_mid';
+    doc.coaching_summary = {
+      problem_summary: 'Solo dry peek into Mid without Window smoke or teammate trade setup.',
+      correction_summary: '1) Smoke Window from Top Mid, 2) Wait for support flash, 3) Swing together for trade.',
+      expected_outcome: 'Eliminate isolated early death and force the Window AWPer off the angle.',
+      grounding_mode: 'demo_snapshot',
+      inventory_check: 'verified',
+      confidence: 'high',
+    };
+    doc.grounding_report = {
+      snapped_count: 2,
+      rejected_count: 1,
+      astar_routed_count: 1,
+      warnings: ['TEMPLATE_REQUIRES_BUY', 'SIGHTLINE_BLOCKED_BY_WALL'],
+    };
+    doc.layers.suggested[0].step_order = 1;
+    doc.layers.suggested[0].reason = 'Start from cover near Top Mid before taking contact.';
+    doc.layers.suggested[0].callout_anchor = 'Top Mid';
+
+    doc.layers.suggested[1].step_order = 2;
+    doc.layers.suggested[1].reason = 'Reposition along walkable route to avoid exposed line.';
+    doc.layers.suggested[1].callout_anchor = 'Connector';
+
+    doc.layers.suggested.push({
+      id: 'sug_bomb_1',
+      kind: 'bomb',
+      x: 560,
+      y: 510,
+      level: 'upper',
+      state: 'dropped',
+      step_order: 6,
+      reason: 'Secure dropped C4 before committing to the site.',
+      callout_anchor: 'A Site',
+    });
+
+    doc.layers.utility[0].step_order = 3;
+    doc.layers.utility[0].reason = 'Block Window AWP sightline prior to scaling Mid.';
+    doc.layers.utility[0].callout_anchor = 'Window';
+    doc.layers.utility[0].inventory_check = 'verified';
+
+    doc.layers.sightlines[0].step_order = 4;
+    doc.layers.sightlines[0].reason = 'Hold Ramp push while teammate finishes reposition.';
+    doc.layers.sightlines[0].callout_anchor = 'Ramp';
+
+    doc.layers.timing[0].step_order = 5;
+    doc.layers.timing[0].reason = 'Synchronize swing with smoke bloom timing.';
+    doc.layers.timing[0].callout_anchor = 'Short';
+    return doc;
+  }
+
+  const v21Doc = buildSampleV21Doc();
+  assert.equal(detectStratSchemaVersion(v21Doc), 'v2');
+  const v21Errs = validateStratDocumentV2OrV1(v21Doc, schema);
+  assert.equal(v21Errs.length, 0, `v2.1 document errors: ${v21Errs.join('; ')}`);
+
+  // Client convertStratV1ToV2 round-trip must preserve schema_version 2.0.0 and all v2.1 fields
+  const v21RoundTrip = convertStratV1ToV2(v21Doc);
+  assert.equal(v21RoundTrip.schema_version, STRAT_SCHEMA_V2_VERSION);
+  assert.deepEqual(v21RoundTrip.coaching_summary, v21Doc.coaching_summary);
+  assert.deepEqual(v21RoundTrip.grounding_report, v21Doc.grounding_report);
+  assert.equal(v21RoundTrip.layers.utility[0].inventory_check, 'verified');
+  assert.equal(v21RoundTrip.layers.utility[0].step_order, 3);
+  assert.equal(v21RoundTrip.layers.suggested.find((it) => it.kind === 'bomb')?.step_order, 6);
+  assert.deepEqual(validateStratDocumentV2OrV1(v21RoundTrip, schema), []);
+
+  // Pure sanitizers parity & safety (server + client)
+  const cleanSummarySrv = sanitizeStratCoachingSummary({
+    problem_summary: '<script>x</script>Bad\u0007 peek',
+    correction_summary: 'Wait for smoke',
+    expected_outcome: 'Safer trade',
+    grounding_mode: 'callout_anchored',
+    inventory_check: 'template_requires_buy',
+    confidence: 'medium',
+  });
+  const cleanSummaryCli = sanitizeCoachingSummaryV2({
+    problem_summary: '<script>x</script>Bad\u0007 peek',
+    correction_summary: 'Wait for smoke',
+    expected_outcome: 'Safer trade',
+    grounding_mode: 'callout_anchored',
+    inventory_check: 'template_requires_buy',
+    confidence: 'medium',
+  });
+  assert.ok(cleanSummarySrv && !cleanSummarySrv.problem_summary.includes('<') && !cleanSummarySrv.problem_summary.includes('\u0007'));
+  assert.ok(cleanSummaryCli && !cleanSummaryCli.problem_summary.includes('<') && !cleanSummaryCli.problem_summary.includes('\u0007'));
+  assert.equal(sanitizeStratCoachingSummary(JSON.parse('{"__proto__":{"v21p":true},"problem_summary":"x"}')), null);
+  assert.equal(sanitizeCoachingSummaryV2(JSON.parse('{"__proto__":{"v21p":true},"problem_summary":"x"}')), null);
+
+  const rawWarnings = ['W1', 'W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9'];
+  assert.equal(sanitizeStratGroundingReport({ snapped_count: 1, rejected_count: 2, astar_routed_count: 1, warnings: rawWarnings }).warnings.length, 8);
+  assert.equal(sanitizeGroundingReportV2({ snapped_count: 1, rejected_count: 2, astar_routed_count: 1, warnings: rawWarnings }).warnings.length, 8);
+  assert.equal(sanitizeStratGroundingReport(JSON.parse('{"__proto__":{"v21g":true},"snapped_count":1}')), null);
+  assert.equal(sanitizeGroundingReportV2(JSON.parse('{"__proto__":{"v21g":true},"snapped_count":1}')), null);
+  assert.equal(({}).v21p, undefined);
+  assert.equal(({}).v21g, undefined);
+  pass('v2.1 coaching_summary, grounding_report, 6-element metadata, client round-trip & sanitizers verified');
+
+  // 7. Negative v2.1 contract rejections (bounds, lengths, enums, unknown keys, prototype pollution)
+  const v21NegCases = [
+    [(d) => { d.coaching_summary.problem_summary = 'x'.repeat(221); }, 'coaching_summary.problem_summary > 220'],
+    [(d) => { d.coaching_summary.correction_summary = 'x'.repeat(281); }, 'coaching_summary.correction_summary > 280'],
+    [(d) => { d.coaching_summary.expected_outcome = 'x'.repeat(201); }, 'coaching_summary.expected_outcome > 200'],
+    [(d) => { d.coaching_summary.grounding_mode = 'guessed'; }, 'invalid coaching_summary.grounding_mode'],
+    [(d) => { d.coaching_summary.inventory_check = 'assumed'; }, 'invalid coaching_summary.inventory_check'],
+    [(d) => { d.coaching_summary.confidence = 'certain'; }, 'invalid coaching_summary.confidence'],
+    [(d) => { d.coaching_summary.extraField = true; }, 'unknown key inside coaching_summary'],
+    [(d) => { d.grounding_report.snapped_count = -1; }, 'grounding_report.snapped_count < 0'],
+    [(d) => { d.grounding_report.rejected_count = 1.5; }, 'non-integer grounding_report.rejected_count'],
+    [(d) => { d.grounding_report.astar_routed_count = 501; }, 'grounding_report.astar_routed_count > 500'],
+    [(d) => { d.grounding_report.warnings = Array.from({ length: 9 }, (_, i) => `WARN_${i}`); }, 'grounding_report.warnings > 8'],
+    [(d) => { d.grounding_report.warnings = ['W'.repeat(65)]; }, 'grounding_report warning string > 64'],
+    [(d) => { d.grounding_report.extraReportKey = 1; }, 'unknown key inside grounding_report'],
+    [(d) => { d.layers.suggested[1].step_order = 0; }, 'arrow step_order < 1'],
+    [(d) => { d.layers.suggested[1].step_order = 13; }, 'arrow step_order > 12'],
+    [(d) => { d.layers.suggested[0].step_order = 1.5; }, 'token non-integer step_order'],
+    [(d) => { d.layers.utility[0].step_order = '3'; }, 'utility_vector string step_order'],
+    [(d) => { d.layers.suggested[1].reason = 'r'.repeat(161); }, 'arrow reason > 160'],
+    [(d) => { d.layers.utility[0].reason = 'r'.repeat(161); }, 'utility_vector reason > 160'],
+    [(d) => { d.layers.sightlines[0].callout_anchor = 'c'.repeat(49); }, 'sightline_cone callout_anchor > 48'],
+    [(d) => { d.layers.timing[0].callout_anchor = 'c'.repeat(49); }, 'timing_marker callout_anchor > 48'],
+    [(d) => { d.layers.utility[0].inventory_check = 'unknown_inv'; }, 'invalid utility_vector.inventory_check'],
+    [(d) => { d.layers.utility[0].label = 'l'.repeat(41); }, 'utility_vector label > 40'],
+  ];
+  for (const [mutator, label] of v21NegCases) {
+    expectRejected(mutator, label, buildSampleV21Doc);
+  }
+
+  const nestedProtoSummary = JSON.parse(
+    JSON.stringify(buildSampleV21Doc()).replace('"problem_summary":', '"__proto__":{"pSum":true},"problem_summary":')
+  );
+  assert.ok(validateStratSemanticInvariants(nestedProtoSummary).some((e) => e.includes('prototype')));
+
+  const nestedProtoReport = JSON.parse(
+    JSON.stringify(buildSampleV21Doc()).replace('"snapped_count":', '"__proto__":{"pRep":true},"snapped_count":')
+  );
+  assert.ok(validateStratSemanticInvariants(nestedProtoReport).some((e) => e.includes('prototype')));
+
+  const nestedProtoElement = JSON.parse(
+    JSON.stringify(buildSampleV21Doc()).replace('"callout_anchor":"Window"', '"__proto__":{"pEl":true},"callout_anchor":"Window"')
+  );
+  assert.ok(validateStratSemanticInvariants(nestedProtoElement).some((e) => e.includes('prototype')));
+  assert.equal(({}).pSum, undefined);
+  assert.equal(({}).pRep, undefined);
+  assert.equal(({}).pEl, undefined);
+  pass(`All ${v21NegCases.length + 3} negative v2.1 length, step_order, enum, unknown-key & nested prototype rejections enforced`);
 
   if (!quiet) {
     console.log('===========================================================');

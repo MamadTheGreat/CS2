@@ -13,7 +13,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeWalkablePath, hasNavGrid, isTradePathFeasible, loadNavGrid } from '../tactical_nav.mjs';
+import {
+  computeWalkablePath,
+  hasNavGrid,
+  isRadarPointWalkable,
+  isTradePathFeasible,
+  loadNavGrid,
+  snapRadarPointToWalkable,
+} from '../tactical_nav.mjs';
 import { analyzeDeathSupportContext } from '../tactical_behavior.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -930,6 +937,109 @@ export function runTacticalNavTests({ quiet = false } = {}) {
   assert.ok(supportVtgBSiteOpen.teammate_nearest_path_m <= 12.0);
   assert.equal(supportVtgBSiteOpen.path_blocked_support, false);
   pass('analyzeDeathSupportContext suppresses Vertigo B Site<->Mid trade via nav-grid & preserves open B Site trade');
+
+  // 22. Lightweight isRadarPointWalkable & snapRadarPointToWalkable across all 9 maps + null-safety (v8.0 Action 2.1.1)
+  const missingGridCheck = isRadarPointWalkable('de_custom_uncalibrated', { x: 500, y: 500 });
+  assert.equal(missingGridCheck.available, false);
+  assert.equal(missingGridCheck.walkable, null);
+  assert.deepEqual(snapRadarPointToWalkable('de_custom_uncalibrated', { x: 500, y: 500 }), {
+    ok: false,
+    reason: 'NO_NAV_GRID',
+    distPx: null,
+  });
+  assert.equal(isRadarPointWalkable('de_mirage', null).available, false);
+  assert.equal(isRadarPointWalkable('de_mirage', null).walkable, null);
+  assert.equal(isRadarPointWalkable('de_mirage', { x: NaN, y: 500 }).walkable, null);
+  assert.equal(snapRadarPointToWalkable('de_mirage', { x: NaN, y: 500 }).ok, false);
+
+  const oobCheck = isRadarPointWalkable('de_mirage', { x: -10, y: 500 });
+  assert.equal(oobCheck.available, true);
+  assert.equal(oobCheck.walkable, false);
+  assert.equal(oobCheck.byte, 0);
+  const oobSnap = snapRadarPointToWalkable('de_mirage', { radarX: 1025, radarY: 500 });
+  assert.equal(oobSnap.ok, false);
+  assert.equal(oobSnap.reason, 'OUT_OF_MAP_BOUNDS');
+  assert.equal(oobSnap.distPx, null);
+
+  const walkSnapCases = [
+    ['de_nuke', { x: 495, y: 600 }, { x: 495, y: 608 }, { x: 20, y: 20 }, 'upper'],
+    ['de_mirage', { x: 498, y: 740 }, { x: 506, y: 748 }, { x: 20, y: 20 }, 'upper'],
+    ['de_inferno', { x: 580, y: 350 }, { x: 620, y: 350 }, { x: 20, y: 20 }, 'upper'],
+    ['de_dust2', { x: 468, y: 366 }, { x: 452, y: 369 }, { x: 20, y: 20 }, 'upper'],
+    ['de_ancient', { x: 784, y: 412 }, { x: 752, y: 418 }, { x: 20, y: 20 }, 'upper'],
+    ['de_anubis', { x: 583, y: 563 }, { x: 566, y: 563 }, { x: 20, y: 20 }, 'upper'],
+    ['de_overpass', { x: 620, y: 235 }, { x: 516, y: 218 }, { x: 20, y: 980 }, 'upper'],
+    ['de_train', { x: 538, y: 412 }, { x: 538, y: 444 }, { x: 20, y: 20 }, 'upper'],
+    ['de_vertigo', { x: 720, y: 598 }, { x: 475, y: 620 }, { x: 20, y: 20 }, 'upper'],
+  ];
+
+  for (const [mapName, walkPt, wallPt, voidPt, level] of walkSnapCases) {
+    const wRes = isRadarPointWalkable(mapName, walkPt, { level });
+    assert.equal(wRes.available, true, `${mapName} walkable check must succeed`);
+    assert.equal(wRes.walkable, true, `${mapName} (${walkPt.x},${walkPt.y}) must be walkable`);
+    assert.equal(wRes.byte, 1);
+    assert.equal(wRes.level, level);
+
+    const noSnap = snapRadarPointToWalkable(mapName, { radar_x: walkPt.x, radar_y: walkPt.y }, { level });
+    assert.equal(noSnap.ok, true);
+    assert.equal(noSnap.snapped, false);
+    assert.equal(noSnap.distPx, 0);
+    assert.equal(noSnap.level, level);
+
+    const nwRes = isRadarPointWalkable(mapName, wallPt, { level });
+    assert.equal(nwRes.available, true);
+    assert.equal(nwRes.walkable, false, `${mapName} (${wallPt.x},${wallPt.y}) must be non-walkable before snap`);
+    assert.equal(nwRes.byte, 0);
+
+    const snapped = snapRadarPointToWalkable(mapName, wallPt, { level, maxRadiusPx: 48 });
+    assert.equal(snapped.ok, true, `${mapName} near-wall point must snap`);
+    assert.equal(snapped.snapped, true);
+    assert.equal(snapped.originalX, wallPt.x);
+    assert.equal(snapped.originalY, wallPt.y);
+    assert.equal(snapped.level, level);
+    assert.ok(snapped.distPx > 0 && snapped.distPx <= 48, `${mapName} distPx out of bounds: ${snapped.distPx}`);
+    const afterSnap = isRadarPointWalkable(mapName, snapped, { level });
+    assert.equal(afterSnap.walkable, true, `${mapName} snapped point must be walkable`);
+
+    const voidSnap = snapRadarPointToWalkable(mapName, voidPt, { level, maxRadiusPx: 48 });
+    assert.equal(voidSnap.ok, false, `${mapName} border void must fail snap`);
+    assert.equal(voidSnap.reason, 'OUT_OF_WALKABLE_AREA');
+    assert.equal(voidSnap.distPx, null);
+  }
+  pass('v8.0 Action 2.1.1: isRadarPointWalkable & snapRadarPointToWalkable across all 9 CS2 maps, bounds & null-safety');
+
+  // 23. Multi-level portal deck preservation, wall-snap isolation & <0.5ms perf budget (v8.0 Action 2.1.1)
+  // Portal points keep exact requested deck even when stacked floors exist on lower/upper
+  const nukeRampUpperSnap = snapRadarPointToWalkable('de_nuke', { x: 584, y: 412 }, { level: 'upper' });
+  assert.equal(nukeRampUpperSnap.ok, true);
+  assert.equal(nukeRampUpperSnap.snapped, false);
+  assert.equal(nukeRampUpperSnap.level, 'upper');
+
+  const nukeRampLowerSnap = snapRadarPointToWalkable('de_nuke', { x: 584, y: 412, level: 'lower' });
+  assert.equal(nukeRampLowerSnap.ok, true);
+  assert.equal(nukeRampLowerSnap.snapped, false);
+  assert.equal(nukeRampLowerSnap.level, 'lower');
+
+  // Vertigo T Spawn (410, 740) exists only on lower deck; snapping on upper never silently jumps to lower
+  assert.equal(isRadarPointWalkable('de_vertigo', { x: 410, y: 740 }, { level: 'upper' }).walkable, false);
+  assert.equal(isRadarPointWalkable('de_vertigo', { x: 410, y: 740 }, { level: 'lower' }).walkable, true);
+  const vtgUpperPortalKeep = snapRadarPointToWalkable('de_vertigo', { x: 410, y: 740 }, { level: 'upper', maxRadiusPx: 16 });
+  assert.equal(vtgUpperPortalKeep.ok, false);
+  assert.equal(vtgUpperPortalKeep.reason, 'OUT_OF_WALKABLE_AREA');
+
+  // Train Popdog portal area (390, 590) preserves lower/upper explicitly
+  assert.equal(snapRadarPointToWalkable('de_train', { x: 390, y: 590 }, { level: 'lower' }).level, 'lower');
+
+  // Performance budget DoD: < 0.5ms per call across mixed walkable checks & snaps
+  const perfIterations = 1000;
+  const tPerfStart = performance.now();
+  for (let i = 0; i < perfIterations; i += 1) {
+    isRadarPointWalkable('de_nuke', { x: 515, y: 595 }, { level: 'upper' });
+    snapRadarPointToWalkable('de_dust2', { x: 452, y: 369 }, { level: 'upper', maxRadiusPx: 48 });
+  }
+  const perCallMs = (performance.now() - tPerfStart) / (perfIterations * 2);
+  assert.ok(perCallMs < 0.5, `Expected < 0.5 ms per call, measured ${perCallMs.toFixed(4)} ms`);
+  pass('v8.0 Action 2.1.1: Multi-level portal deck preservation & < 0.5ms performance budget', `${perCallMs.toFixed(4)} ms/call`);
 
   if (!quiet) {
     console.log('===========================================================');

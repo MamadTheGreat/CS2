@@ -24,6 +24,14 @@ export const MAX_STRAT_ELEMENTS = 18;
 export const MAX_PRACTICE_TODO_ITEMS = 5;
 export const MAX_COMPARE_FOCUS_METRICS = 8;
 
+export const MAX_STRAT_ACTIONS = 10;
+export const MIN_STRAT_ACTION_REASON_LEN = 10;
+export const MAX_STRAT_ACTION_REASON_LEN = 160;
+export const MAX_STRAT_PROBLEM_SUMMARY_LEN = 220;
+export const MAX_STRAT_CORRECTION_SUMMARY_LEN = 280;
+export const MAX_STRAT_EXPECTED_OUTCOME_LEN = 200;
+export const MAX_STRAT_CALLOUT_ANCHOR_LEN = 48;
+
 export const STRAT_DOCUMENT_LIMITS = Object.freeze({
   canvasMin: STRAT_CANVAS_MIN,
   canvasMax: STRAT_CANVAS_MAX,
@@ -36,11 +44,21 @@ export const STRAT_DOCUMENT_LIMITS = Object.freeze({
   maxTimingMarkers: 64,
   maxArrowPoints: 180,
   maxAiElements: MAX_STRAT_ELEMENTS,
+  maxAiActions: MAX_STRAT_ACTIONS,
   maxTags: 10,
   maxTitleLen: 100,
   maxNotesLen: 600,
   maxTextLen: 48,
   maxLabelLen: 40,
+  maxStepOrder: 12,
+  maxReasonLen: MAX_STRAT_ACTION_REASON_LEN,
+  maxCalloutAnchorLen: MAX_STRAT_CALLOUT_ANCHOR_LEN,
+  maxProblemSummaryLen: MAX_STRAT_PROBLEM_SUMMARY_LEN,
+  maxCorrectionSummaryLen: MAX_STRAT_CORRECTION_SUMMARY_LEN,
+  maxExpectedOutcomeLen: MAX_STRAT_EXPECTED_OUTCOME_LEN,
+  maxGroundingWarnings: 8,
+  maxGroundingWarningLen: 64,
+  maxGroundingCount: 500,
 });
 
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -71,6 +89,45 @@ export const COACH_ALLOWED_STRAT_ELEMENT_TYPES = Object.freeze([
   'player',
 ]);
 const ALLOWED_STRAT_ELEMENT_TYPES_SET = new Set(COACH_ALLOWED_STRAT_ELEMENT_TYPES);
+
+export const COACH_ALLOWED_STRAT_MODES = Object.freeze([
+  'fix_current_moment',
+  'next_round_template',
+]);
+const ALLOWED_STRAT_MODES_SET = new Set(COACH_ALLOWED_STRAT_MODES);
+
+export const COACH_ALLOWED_STRAT_LEVELS = Object.freeze(['upper', 'lower']);
+const ALLOWED_STRAT_LEVELS_SET = new Set(COACH_ALLOWED_STRAT_LEVELS);
+
+export const COACH_ALLOWED_STRAT_PHASES = Object.freeze(['phase_1', 'phase_2', 'phase_3']);
+const ALLOWED_STRAT_PHASES_SET = new Set(COACH_ALLOWED_STRAT_PHASES);
+
+export const COACH_ALLOWED_STRAT_ACTION_KINDS = Object.freeze([
+  'move_player',
+  'throw_utility',
+  'hold_angle',
+  'place_marker',
+]);
+const ALLOWED_STRAT_ACTION_KINDS_SET = new Set(COACH_ALLOWED_STRAT_ACTION_KINDS);
+
+export const COACH_ALLOWED_STRAT_GRENADES = Object.freeze(['smoke', 'flash', 'molotov', 'he']);
+const ALLOWED_STRAT_GRENADES_SET = new Set(COACH_ALLOWED_STRAT_GRENADES);
+
+export const COACH_ALLOWED_STRAT_THROW_STYLES = Object.freeze([
+  'stand',
+  'jumpthrow',
+  'runthrow',
+  'crouch',
+  'popflash',
+]);
+const ALLOWED_STRAT_THROW_STYLES_SET = new Set(COACH_ALLOWED_STRAT_THROW_STYLES);
+
+export const COACH_ALLOWED_STRAT_MARKER_KINDS = Object.freeze([
+  'bomb',
+  'text',
+  'timing_marker',
+]);
+const ALLOWED_STRAT_MARKER_KINDS_SET = new Set(COACH_ALLOWED_STRAT_MARKER_KINDS);
 
 export const COACH_ALLOWED_GOAL_TIMEFRAMES = Object.freeze([3, 5, 10]);
 const ALLOWED_GOAL_TIMEFRAMES_SET = new Set(COACH_ALLOWED_GOAL_TIMEFRAMES);
@@ -400,9 +457,56 @@ function validateHighlightMistakeEvidenceArgs(rawArgs) {
   };
 }
 
-const DRAW_STRAT_KEYS = new Set(['mapSlug', 'side', 'title', 'notes', 'elements', 'beforeElements', 'sourceContext']);
+const DRAW_STRAT_KEYS = new Set([
+  'mapSlug',
+  'side',
+  'level',
+  'title',
+  'mode',
+  'problemSummary',
+  'correctionSummary',
+  'expectedOutcome',
+  'notes',
+  'sourceAnchor',
+  'actions',
+  'elements',
+  'beforeElements',
+  'sourceContext',
+]);
 const DRAW_STRAT_ELEMENT_KEYS = new Set(['type', 'x', 'y', 'x2', 'y2', 'label']);
 const DRAW_STRAT_SOURCE_CONTEXT_KEYS = new Set(['matchId', 'roundNumber', 'tick', 'callout', 'criticalMomentId']);
+const DRAW_STRAT_SOURCE_ANCHOR_KEYS = new Set([
+  'matchId',
+  'roundNumber',
+  'tick',
+  'sec',
+  'criticalMomentId',
+  'callout',
+  'level',
+  'focusPlayerId',
+]);
+const DRAW_STRAT_ACTION_KEYS_BY_KIND = Object.freeze({
+  move_player: new Set([
+    'kind', 'step', 'side', 'actorLabel',
+    'fromCallout', 'toCallout', 'fromX', 'fromY', 'toX', 'toY',
+    'level', 'phase', 'reason',
+  ]),
+  throw_utility: new Set([
+    'kind', 'step', 'side', 'grenade', 'actorLabel',
+    'fromCallout', 'toCallout', 'fromX', 'fromY', 'toX', 'toY',
+    'throwStyle', 'level', 'phase', 'reason',
+  ]),
+  hold_angle: new Set([
+    'kind', 'step', 'side', 'actorLabel',
+    'atCallout', 'aimAtCallout', 'atX', 'atY', 'aimAtX', 'aimAtY',
+    'fovDeg', 'level', 'phase', 'reason',
+  ]),
+  place_marker: new Set([
+    'kind', 'step', 'markerKind',
+    'atCallout', 'x', 'y', 'label',
+    'level', 'phase', 'reason',
+  ]),
+});
 
 export function validateStratRadarCoordinate(raw, field = 'coord') {
   const numRes = parseFiniteStrictNumber(raw, {
@@ -589,6 +693,360 @@ function validateDrawStratSourceContext(rawCtx) {
   return { ok: true, value: Object.keys(out).length ? out : undefined };
 }
 
+function validateDrawStratSourceAnchor(rawAnchor) {
+  if (rawAnchor === undefined || rawAnchor === null) return { ok: true, value: undefined };
+  const objCheck = inspectStrictPlainObject(rawAnchor, DRAW_STRAT_SOURCE_ANCHOR_KEYS, 'draw_strat_diagram.arguments.sourceAnchor');
+  if (!objCheck.ok) return objCheck;
+
+  const matchRes = validateMatchId(rawAnchor.matchId, 'sourceAnchor.matchId');
+  if (!matchRes.ok) return matchRes;
+
+  const roundRes = parseFiniteStrictNumber(rawAnchor.roundNumber, {
+    min: MIN_ROUND_NUMBER,
+    max: MAX_ROUND_NUMBER,
+    integer: true,
+    field: 'sourceAnchor.roundNumber',
+  });
+  if (!roundRes.ok) return failValidation('INVALID_ROUND_NUMBER', roundRes.reason, roundRes.details);
+
+  const out = {
+    matchId: matchRes.value,
+    roundNumber: roundRes.value,
+  };
+
+  if (rawAnchor.tick !== undefined && rawAnchor.tick !== null) {
+    const tRes = parseFiniteStrictNumber(rawAnchor.tick, {
+      min: MIN_TICK,
+      max: MAX_TICK,
+      integer: true,
+      field: 'sourceAnchor.tick',
+    });
+    if (!tRes.ok) return failValidation('INVALID_TICK', tRes.reason, tRes.details);
+    out.tick = tRes.value;
+  }
+  if (rawAnchor.sec !== undefined && rawAnchor.sec !== null) {
+    const sRes = parseFiniteStrictNumber(rawAnchor.sec, {
+      min: MIN_START_SEC,
+      max: MAX_START_SEC,
+      integer: false,
+      field: 'sourceAnchor.sec',
+    });
+    if (!sRes.ok) return failValidation('INVALID_START_SEC', sRes.reason, sRes.details);
+    out.sec = Math.round(sRes.value * 10) / 10;
+  }
+  if (rawAnchor.criticalMomentId !== undefined && rawAnchor.criticalMomentId !== null && rawAnchor.criticalMomentId !== '') {
+    const cmRes = sanitizeUntrustedText(rawAnchor.criticalMomentId, {
+      minLen: 1,
+      maxLen: 96,
+      field: 'sourceAnchor.criticalMomentId',
+      required: false,
+    });
+    if (!cmRes.ok) return cmRes;
+    if (!/^[A-Za-z0-9_.:-]{1,96}$/.test(cmRes.value)) {
+      return failValidation('INVALID_CRITICAL_MOMENT_ID', '"sourceAnchor.criticalMomentId" contains invalid characters', {
+        field: 'sourceAnchor.criticalMomentId',
+      });
+    }
+    out.criticalMomentId = cmRes.value;
+  }
+  if (rawAnchor.callout !== undefined && rawAnchor.callout !== null) {
+    const cRes = sanitizeUntrustedText(rawAnchor.callout, {
+      minLen: 0,
+      maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN,
+      field: 'sourceAnchor.callout',
+      required: false,
+    });
+    if (!cRes.ok) return cRes;
+    if (cRes.value) out.callout = cRes.value;
+  }
+  if (rawAnchor.level !== undefined && rawAnchor.level !== null && rawAnchor.level !== '') {
+    if (typeof rawAnchor.level !== 'string') {
+      return failValidation('INVALID_LEVEL', '"sourceAnchor.level" must be "upper" or "lower"', { field: 'sourceAnchor.level' });
+    }
+    const lvl = rawAnchor.level.trim().toLowerCase();
+    if (!ALLOWED_STRAT_LEVELS_SET.has(lvl)) {
+      return failValidation('INVALID_LEVEL', '"sourceAnchor.level" must be "upper" or "lower"', { field: 'sourceAnchor.level' });
+    }
+    out.level = lvl;
+  }
+  if (rawAnchor.focusPlayerId !== undefined && rawAnchor.focusPlayerId !== null && rawAnchor.focusPlayerId !== '') {
+    const fpRes = sanitizeUntrustedText(rawAnchor.focusPlayerId, {
+      minLen: 1,
+      maxLen: 80,
+      field: 'sourceAnchor.focusPlayerId',
+      required: false,
+    });
+    if (!fpRes.ok) return fpRes;
+    if (fpRes.value) out.focusPlayerId = fpRes.value;
+  }
+
+  return { ok: true, value: out };
+}
+
+function validateOptionalCoordPair(rawAction, xKey, yKey, label) {
+  const hasX = rawAction[xKey] !== undefined && rawAction[xKey] !== null;
+  const hasY = rawAction[yKey] !== undefined && rawAction[yKey] !== null;
+  if (!hasX && !hasY) return { ok: true, present: false };
+  if (hasX !== hasY) {
+    const missing = hasX ? yKey : xKey;
+    return failValidation('MISSING_COORDINATE', `${label}.${missing} must be provided alongside ${hasX ? xKey : yKey}`, {
+      field: `${label}.${missing}`,
+    });
+  }
+  const xRes = validateStratRadarCoordinate(rawAction[xKey], `${label}.${xKey}`);
+  if (!xRes.ok) return xRes;
+  const yRes = validateStratRadarCoordinate(rawAction[yKey], `${label}.${yKey}`);
+  if (!yRes.ok) return yRes;
+  return { ok: true, present: true, x: xRes.value, y: yRes.value };
+}
+
+function validateStratSemanticActions(rawActions) {
+  if (!Array.isArray(rawActions)) {
+    return failValidation('INVALID_ACTIONS', '"actions" must be an array', { field: 'actions' });
+  }
+  if (rawActions.length < 1 || rawActions.length > MAX_STRAT_ACTIONS) {
+    return failValidation(
+      'INVALID_ACTIONS_COUNT',
+      `"actions" must contain 1 to ${MAX_STRAT_ACTIONS} items`,
+      { field: 'actions', count: rawActions.length, max: MAX_STRAT_ACTIONS }
+    );
+  }
+
+  const cleanActions = [];
+  for (let i = 0; i < rawActions.length; i += 1) {
+    const act = rawActions[i];
+    const label = `actions[${i}]`;
+    if (!act || typeof act !== 'object' || Array.isArray(act)) {
+      return failValidation('INVALID_OBJECT', `${label} must be a plain object`, { field: label });
+    }
+    const proto = Object.getPrototypeOf(act);
+    if (proto !== Object.prototype && proto !== null) {
+      return failValidation('INVALID_PROTOTYPE', `${label} has a non-plain prototype`, { field: label });
+    }
+    for (const key of Object.getOwnPropertyNames(act)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+        return failValidation('FORBIDDEN_KEY', `Forbidden prototype key "${key}" in ${label}`, { field: key });
+      }
+    }
+    if (typeof act.kind !== 'string') {
+      return failValidation('INVALID_ACTION_KIND', `${label}.kind must be a string`, { field: `${label}.kind`, index: i });
+    }
+    const kind = act.kind.trim().toLowerCase();
+    if (!ALLOWED_STRAT_ACTION_KINDS_SET.has(kind)) {
+      return failValidation('INVALID_ACTION_KIND', `${label}.kind "${kind.slice(0, 32)}" is not allowed`, {
+        field: `${label}.kind`,
+        index: i,
+        kind: kind.slice(0, 32),
+      });
+    }
+
+    const allowedKeys = DRAW_STRAT_ACTION_KEYS_BY_KIND[kind];
+    const keyCheck = inspectStrictPlainObject(act, allowedKeys, label);
+    if (!keyCheck.ok) return keyCheck;
+
+    const stepRes = parseFiniteStrictNumber(act.step, {
+      min: 1,
+      max: STRAT_DOCUMENT_LIMITS.maxStepOrder,
+      integer: true,
+      field: `${label}.step`,
+    });
+    if (!stepRes.ok) return stepRes;
+
+    const reasonRes = sanitizeUntrustedText(act.reason, {
+      minLen: MIN_STRAT_ACTION_REASON_LEN,
+      maxLen: MAX_STRAT_ACTION_REASON_LEN,
+      field: `${label}.reason`,
+      required: true,
+    });
+    if (!reasonRes.ok) return reasonRes;
+
+    const out = { kind, step: stepRes.value, reason: reasonRes.value };
+
+    if (act.level !== undefined && act.level !== null && act.level !== '') {
+      if (typeof act.level !== 'string') {
+        return failValidation('INVALID_LEVEL', `${label}.level must be "upper" or "lower"`, { field: `${label}.level` });
+      }
+      const lvl = act.level.trim().toLowerCase();
+      if (!ALLOWED_STRAT_LEVELS_SET.has(lvl)) {
+        return failValidation('INVALID_LEVEL', `${label}.level must be "upper" or "lower"`, { field: `${label}.level` });
+      }
+      out.level = lvl;
+    }
+
+    if (act.phase !== undefined && act.phase !== null && act.phase !== '') {
+      if (typeof act.phase !== 'string') {
+        return failValidation('INVALID_PHASE', `${label}.phase must be phase_1, phase_2, or phase_3`, { field: `${label}.phase` });
+      }
+      const phase = act.phase.trim().toLowerCase();
+      if (!ALLOWED_STRAT_PHASES_SET.has(phase)) {
+        return failValidation('INVALID_PHASE', `${label}.phase must be phase_1, phase_2, or phase_3`, { field: `${label}.phase` });
+      }
+      out.phase = phase;
+    }
+
+    if (kind === 'move_player' || kind === 'throw_utility' || kind === 'hold_angle') {
+      if (typeof act.side !== 'string') {
+        return failValidation('INVALID_SIDE', `${label}.side must be "T" or "CT"`, { field: `${label}.side` });
+      }
+      const actSide = act.side.trim().toUpperCase();
+      if (!ALLOWED_SIDES_SET.has(actSide)) {
+        return failValidation('INVALID_SIDE', `${label}.side must be strictly "T" or "CT"`, { field: `${label}.side` });
+      }
+      out.side = actSide;
+    }
+
+    if (kind === 'move_player') {
+      const actorRes = sanitizeUntrustedText(act.actorLabel, { minLen: 1, maxLen: 24, field: `${label}.actorLabel`, required: true });
+      if (!actorRes.ok) return actorRes;
+      out.actorLabel = actorRes.value;
+
+      const fromCalloutRes = sanitizeUntrustedText(act.fromCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.fromCallout`, required: false });
+      if (!fromCalloutRes.ok) return fromCalloutRes;
+      if (fromCalloutRes.value) out.fromCallout = fromCalloutRes.value;
+
+      const toCalloutRes = sanitizeUntrustedText(act.toCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.toCallout`, required: false });
+      if (!toCalloutRes.ok) return toCalloutRes;
+      if (toCalloutRes.value) out.toCallout = toCalloutRes.value;
+
+      const fromPair = validateOptionalCoordPair(act, 'fromX', 'fromY', label);
+      if (!fromPair.ok) return fromPair;
+      if (fromPair.present) {
+        out.fromX = fromPair.x;
+        out.fromY = fromPair.y;
+      }
+
+      const toPair = validateOptionalCoordPair(act, 'toX', 'toY', label);
+      if (!toPair.ok) return toPair;
+      if (toPair.present) {
+        out.toX = toPair.x;
+        out.toY = toPair.y;
+      }
+
+      if (!out.toCallout && !toPair.present) {
+        return failValidation('MISSING_TARGET_LOCATION', `${label} (move_player) requires toCallout or toX/toY`, { field: label });
+      }
+    } else if (kind === 'throw_utility') {
+      if (typeof act.grenade !== 'string') {
+        return failValidation('INVALID_GRENADE', `${label}.grenade must be smoke, flash, molotov, or he`, { field: `${label}.grenade` });
+      }
+      const grenade = act.grenade.trim().toLowerCase();
+      if (!ALLOWED_STRAT_GRENADES_SET.has(grenade)) {
+        return failValidation('INVALID_GRENADE', `${label}.grenade "${grenade.slice(0, 24)}" is not allowed`, { field: `${label}.grenade` });
+      }
+      out.grenade = grenade;
+
+      const actorRes = sanitizeUntrustedText(act.actorLabel, { maxLen: 24, field: `${label}.actorLabel`, required: false });
+      if (!actorRes.ok) return actorRes;
+      if (actorRes.value) out.actorLabel = actorRes.value;
+
+      const fromCalloutRes = sanitizeUntrustedText(act.fromCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.fromCallout`, required: false });
+      if (!fromCalloutRes.ok) return fromCalloutRes;
+      if (fromCalloutRes.value) out.fromCallout = fromCalloutRes.value;
+
+      const toCalloutRes = sanitizeUntrustedText(act.toCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.toCallout`, required: false });
+      if (!toCalloutRes.ok) return toCalloutRes;
+      if (toCalloutRes.value) out.toCallout = toCalloutRes.value;
+
+      const fromPair = validateOptionalCoordPair(act, 'fromX', 'fromY', label);
+      if (!fromPair.ok) return fromPair;
+      if (fromPair.present) {
+        out.fromX = fromPair.x;
+        out.fromY = fromPair.y;
+      }
+
+      const toPair = validateOptionalCoordPair(act, 'toX', 'toY', label);
+      if (!toPair.ok) return toPair;
+      if (toPair.present) {
+        out.toX = toPair.x;
+        out.toY = toPair.y;
+      }
+
+      if (!out.toCallout && !toPair.present) {
+        return failValidation('MISSING_TARGET_LOCATION', `${label} (throw_utility) requires toCallout or toX/toY`, { field: label });
+      }
+
+      if (act.throwStyle !== undefined && act.throwStyle !== null && act.throwStyle !== '') {
+        if (typeof act.throwStyle !== 'string') {
+          return failValidation('INVALID_THROW_STYLE', `${label}.throwStyle must be a string`, { field: `${label}.throwStyle` });
+        }
+        const style = act.throwStyle.trim().toLowerCase();
+        if (!ALLOWED_STRAT_THROW_STYLES_SET.has(style)) {
+          return failValidation('INVALID_THROW_STYLE', `${label}.throwStyle "${style.slice(0, 24)}" is not allowed`, { field: `${label}.throwStyle` });
+        }
+        out.throwStyle = style;
+      }
+    } else if (kind === 'hold_angle') {
+      const actorRes = sanitizeUntrustedText(act.actorLabel, { minLen: 1, maxLen: 24, field: `${label}.actorLabel`, required: true });
+      if (!actorRes.ok) return actorRes;
+      out.actorLabel = actorRes.value;
+
+      const atCalloutRes = sanitizeUntrustedText(act.atCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.atCallout`, required: false });
+      if (!atCalloutRes.ok) return atCalloutRes;
+      if (atCalloutRes.value) out.atCallout = atCalloutRes.value;
+
+      const aimCalloutRes = sanitizeUntrustedText(act.aimAtCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.aimAtCallout`, required: false });
+      if (!aimCalloutRes.ok) return aimCalloutRes;
+      if (aimCalloutRes.value) out.aimAtCallout = aimCalloutRes.value;
+
+      const atPair = validateOptionalCoordPair(act, 'atX', 'atY', label);
+      if (!atPair.ok) return atPair;
+      if (atPair.present) {
+        out.atX = atPair.x;
+        out.atY = atPair.y;
+      }
+
+      const aimPair = validateOptionalCoordPair(act, 'aimAtX', 'aimAtY', label);
+      if (!aimPair.ok) return aimPair;
+      if (aimPair.present) {
+        out.aimAtX = aimPair.x;
+        out.aimAtY = aimPair.y;
+      }
+
+      if (!out.aimAtCallout && !aimPair.present) {
+        return failValidation('MISSING_TARGET_LOCATION', `${label} (hold_angle) requires aimAtCallout or aimAtX/aimAtY`, { field: label });
+      }
+
+      if (act.fovDeg !== undefined && act.fovDeg !== null) {
+        const fovRes = parseFiniteStrictNumber(act.fovDeg, { min: 5, max: 140, integer: false, field: `${label}.fovDeg` });
+        if (!fovRes.ok) return fovRes;
+        out.fovDeg = Math.round(fovRes.value * 10) / 10;
+      }
+    } else if (kind === 'place_marker') {
+      if (typeof act.markerKind !== 'string') {
+        return failValidation('INVALID_MARKER_KIND', `${label}.markerKind must be bomb, text, or timing_marker`, { field: `${label}.markerKind` });
+      }
+      const mk = act.markerKind.trim().toLowerCase();
+      if (!ALLOWED_STRAT_MARKER_KINDS_SET.has(mk)) {
+        return failValidation('INVALID_MARKER_KIND', `${label}.markerKind "${mk.slice(0, 24)}" is not allowed`, { field: `${label}.markerKind` });
+      }
+      out.markerKind = mk;
+
+      const labelRes = sanitizeUntrustedText(act.label, { minLen: 1, maxLen: 40, field: `${label}.label`, required: true });
+      if (!labelRes.ok) return labelRes;
+      out.label = labelRes.value;
+
+      const atCalloutRes = sanitizeUntrustedText(act.atCallout, { maxLen: MAX_STRAT_CALLOUT_ANCHOR_LEN, field: `${label}.atCallout`, required: false });
+      if (!atCalloutRes.ok) return atCalloutRes;
+      if (atCalloutRes.value) out.atCallout = atCalloutRes.value;
+
+      const posPair = validateOptionalCoordPair(act, 'x', 'y', label);
+      if (!posPair.ok) return posPair;
+      if (posPair.present) {
+        out.x = posPair.x;
+        out.y = posPair.y;
+      }
+
+      if (!out.atCallout && !posPair.present) {
+        return failValidation('MISSING_TARGET_LOCATION', `${label} (place_marker) requires atCallout or x/y`, { field: label });
+      }
+    }
+
+    cleanActions.push(out);
+  }
+
+  return { ok: true, value: cleanActions };
+}
+
 function validateDrawStratDiagramArgs(rawArgs) {
   const objCheck = inspectStrictPlainObject(rawArgs, DRAW_STRAT_KEYS, 'draw_strat_diagram.arguments');
   if (!objCheck.ok) return objCheck;
@@ -607,6 +1065,30 @@ function validateDrawStratDiagramArgs(rawArgs) {
     });
   }
 
+  let levelVal;
+  if (rawArgs.level !== undefined && rawArgs.level !== null && rawArgs.level !== '') {
+    if (typeof rawArgs.level !== 'string') {
+      return failValidation('INVALID_LEVEL', '"level" must be "upper" or "lower"', { field: 'level' });
+    }
+    const lvl = rawArgs.level.trim().toLowerCase();
+    if (!ALLOWED_STRAT_LEVELS_SET.has(lvl)) {
+      return failValidation('INVALID_LEVEL', '"level" must be "upper" or "lower"', { field: 'level' });
+    }
+    levelVal = lvl;
+  }
+
+  let modeVal;
+  if (rawArgs.mode !== undefined && rawArgs.mode !== null && rawArgs.mode !== '') {
+    if (typeof rawArgs.mode !== 'string') {
+      return failValidation('INVALID_MODE', '"mode" must be fix_current_moment or next_round_template', { field: 'mode' });
+    }
+    const md = rawArgs.mode.trim().toLowerCase();
+    if (!ALLOWED_STRAT_MODES_SET.has(md)) {
+      return failValidation('INVALID_MODE', '"mode" must be fix_current_moment or next_round_template', { field: 'mode' });
+    }
+    modeVal = md;
+  }
+
   const titleRes = sanitizeUntrustedText(rawArgs.title, {
     minLen: 1,
     maxLen: 80,
@@ -615,19 +1097,67 @@ function validateDrawStratDiagramArgs(rawArgs) {
   });
   if (!titleRes.ok) return titleRes;
 
+  const hasActions = rawArgs.actions !== undefined && rawArgs.actions !== null;
+  const hasLegacyElements = rawArgs.elements !== undefined && rawArgs.elements !== null;
+
+  if (!hasActions && !hasLegacyElements) {
+    return failValidation(
+      'MISSING_REQUIRED_FIELD',
+      '"actions" (with problemSummary and correctionSummary) is required for draw_strat_diagram',
+      { field: 'actions' }
+    );
+  }
+
+  // v8.0 Semantic-First calls REQUIRE problemSummary, correctionSummary, and reason on every action.
+  const problemSummaryRes = sanitizeUntrustedText(rawArgs.problemSummary, {
+    minLen: hasActions ? 1 : 0,
+    maxLen: MAX_STRAT_PROBLEM_SUMMARY_LEN,
+    field: 'problemSummary',
+    required: hasActions,
+  });
+  if (!problemSummaryRes.ok) return problemSummaryRes;
+
+  const correctionSummaryRes = sanitizeUntrustedText(rawArgs.correctionSummary, {
+    minLen: hasActions ? 1 : 0,
+    maxLen: MAX_STRAT_CORRECTION_SUMMARY_LEN,
+    field: 'correctionSummary',
+    required: hasActions,
+  });
+  if (!correctionSummaryRes.ok) return correctionSummaryRes;
+
+  const expectedOutcomeRes = sanitizeUntrustedText(rawArgs.expectedOutcome, {
+    minLen: 0,
+    maxLen: MAX_STRAT_EXPECTED_OUTCOME_LEN,
+    field: 'expectedOutcome',
+    required: false,
+  });
+  if (!expectedOutcomeRes.ok) return expectedOutcomeRes;
+
   const notesRes = sanitizeUntrustedText(rawArgs.notes, {
     minLen: 0,
-    maxLen: 320,
+    maxLen: STRAT_DOCUMENT_LIMITS.maxNotesLen,
     field: 'notes',
     required: false,
   });
   if (!notesRes.ok) return notesRes;
 
-  const afterRes = validateStratElementList(rawArgs.elements, 'elements', {
-    min: 1,
-    max: MAX_STRAT_ELEMENTS,
-  });
-  if (!afterRes.ok) return afterRes;
+  let cleanActions;
+  if (hasActions) {
+    const actionsRes = validateStratSemanticActions(rawArgs.actions);
+    if (!actionsRes.ok) return actionsRes;
+    cleanActions = actionsRes.value;
+    modeVal = modeVal || 'fix_current_moment';
+  }
+
+  let cleanElements;
+  if (hasLegacyElements) {
+    const afterRes = validateStratElementList(rawArgs.elements, 'elements', {
+      min: 1,
+      max: MAX_STRAT_ELEMENTS,
+    });
+    if (!afterRes.ok) return afterRes;
+    cleanElements = afterRes.value;
+  }
 
   let cleanBeforeElements;
   if (rawArgs.beforeElements !== undefined && rawArgs.beforeElements !== null) {
@@ -639,6 +1169,9 @@ function validateDrawStratDiagramArgs(rawArgs) {
     if (beforeRes.value.length > 0) cleanBeforeElements = beforeRes.value;
   }
 
+  const anchorRes = validateDrawStratSourceAnchor(rawArgs.sourceAnchor);
+  if (!anchorRes.ok) return anchorRes;
+
   const srcRes = validateDrawStratSourceContext(rawArgs.sourceContext);
   if (!srcRes.ok) return srcRes;
 
@@ -647,9 +1180,16 @@ function validateDrawStratDiagramArgs(rawArgs) {
     value: {
       mapSlug: mapRes.value,
       side,
+      ...(levelVal ? { level: levelVal } : {}),
       title: titleRes.value,
+      ...(modeVal ? { mode: modeVal } : {}),
+      ...(problemSummaryRes.value ? { problemSummary: problemSummaryRes.value } : {}),
+      ...(correctionSummaryRes.value ? { correctionSummary: correctionSummaryRes.value } : {}),
+      ...(expectedOutcomeRes.value ? { expectedOutcome: expectedOutcomeRes.value } : {}),
       ...(notesRes.value ? { notes: notesRes.value } : {}),
-      elements: afterRes.value,
+      ...(anchorRes.value ? { sourceAnchor: anchorRes.value } : {}),
+      ...(cleanActions ? { actions: cleanActions } : {}),
+      ...(cleanElements ? { elements: cleanElements } : {}),
       ...(cleanBeforeElements ? { beforeElements: cleanBeforeElements } : {}),
       ...(srcRes.value ? { sourceContext: srcRes.value } : {}),
     },
@@ -908,64 +1448,94 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
     mutating: true,
     previewImmediately: true,
     description:
-      'Render a tactical Before/After diagram preview on the 1024x1024 CS2 Strat Board (elements = suggested After plan, optional beforeElements = actual Before snapshot, optional sourceContext). Saving requires explicit user click.',
+      'Build a grounded tactical Before/After correction diagram on the CS2 Strat Board using semantic actions (prefer callout anchors and actorLabel over raw coordinates). The server injects the real Before scene, checks utility inventory, snaps points to walkable Nav-Grid tiles, and routes movement via A*. Always provide problemSummary, correctionSummary, and a concrete reason on every action. Saving requires explicit user click.',
     parameters: Object.freeze({
       type: 'object',
       additionalProperties: false,
       properties: Object.freeze({
         mapSlug: { type: 'string', enum: COACH_SUPPORTED_MAP_SLUGS },
         side: { type: 'string', enum: COACH_ALLOWED_SIDES },
+        level: { type: 'string', enum: COACH_ALLOWED_STRAT_LEVELS },
         title: { type: 'string', minLength: 1, maxLength: 80 },
-        notes: { type: 'string', maxLength: 320 },
-        elements: {
-          type: 'array',
-          minItems: 1,
-          maxItems: MAX_STRAT_ELEMENTS,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: Object.freeze({
-              type: { type: 'string', enum: COACH_ALLOWED_STRAT_ELEMENT_TYPES },
-              x: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              y: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              x2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              y2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              label: { type: 'string', maxLength: 40 },
-            }),
-            required: Object.freeze(['type', 'x', 'y']),
-          },
+        mode: { type: 'string', enum: COACH_ALLOWED_STRAT_MODES },
+        problemSummary: {
+          type: 'string',
+          minLength: 1,
+          maxLength: MAX_STRAT_PROBLEM_SUMMARY_LEN,
+          description: 'Concise description of the exact tactical mistake in this moment.',
         },
-        beforeElements: {
-          type: 'array',
-          minItems: 0,
-          maxItems: MAX_STRAT_ELEMENTS,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            properties: Object.freeze({
-              type: { type: 'string', enum: COACH_ALLOWED_STRAT_ELEMENT_TYPES },
-              x: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              y: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              x2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              y2: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
-              label: { type: 'string', maxLength: 40 },
-            }),
-            required: Object.freeze(['type', 'x', 'y']),
-          },
+        correctionSummary: {
+          type: 'string',
+          minLength: 1,
+          maxLength: MAX_STRAT_CORRECTION_SUMMARY_LEN,
+          description: 'Step-by-step summary of the corrective play.',
         },
-        sourceContext: Object.freeze({
+        expectedOutcome: {
+          type: 'string',
+          maxLength: MAX_STRAT_EXPECTED_OUTCOME_LEN,
+          description: 'Expected tactical outcome if the correction is executed.',
+        },
+        notes: { type: 'string', maxLength: STRAT_DOCUMENT_LIMITS.maxNotesLen },
+        sourceAnchor: Object.freeze({
           type: 'object',
           additionalProperties: false,
           properties: Object.freeze({
             matchId: { type: 'string', minLength: 1, maxLength: 128 },
             roundNumber: { type: 'integer', minimum: MIN_ROUND_NUMBER, maximum: MAX_ROUND_NUMBER },
             tick: { type: 'integer', minimum: MIN_TICK, maximum: MAX_TICK },
-            callout: { type: 'string', maxLength: 60 },
+            sec: { type: 'number', minimum: MIN_START_SEC, maximum: MAX_START_SEC },
             criticalMomentId: { type: 'string', minLength: 1, maxLength: 96 },
+            callout: { type: 'string', maxLength: MAX_STRAT_CALLOUT_ANCHOR_LEN },
+            level: { type: 'string', enum: COACH_ALLOWED_STRAT_LEVELS },
+            focusPlayerId: { type: 'string', minLength: 1, maxLength: 80 },
+          }),
+          required: Object.freeze(['matchId', 'roundNumber']),
+        }),
+        actions: Object.freeze({
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_STRAT_ACTIONS,
+          items: Object.freeze({
+            type: 'object',
+            additionalProperties: false,
+            properties: Object.freeze({
+              kind: { type: 'string', enum: COACH_ALLOWED_STRAT_ACTION_KINDS },
+              step: { type: 'integer', minimum: 1, maximum: STRAT_DOCUMENT_LIMITS.maxStepOrder },
+              side: { type: 'string', enum: COACH_ALLOWED_SIDES },
+              actorLabel: { type: 'string', minLength: 1, maxLength: 24 },
+              grenade: { type: 'string', enum: COACH_ALLOWED_STRAT_GRENADES },
+              throwStyle: { type: 'string', enum: COACH_ALLOWED_STRAT_THROW_STYLES },
+              markerKind: { type: 'string', enum: COACH_ALLOWED_STRAT_MARKER_KINDS },
+              label: { type: 'string', minLength: 1, maxLength: 40 },
+              fromCallout: { type: 'string', maxLength: MAX_STRAT_CALLOUT_ANCHOR_LEN },
+              toCallout: { type: 'string', maxLength: MAX_STRAT_CALLOUT_ANCHOR_LEN },
+              atCallout: { type: 'string', maxLength: MAX_STRAT_CALLOUT_ANCHOR_LEN },
+              aimAtCallout: { type: 'string', maxLength: MAX_STRAT_CALLOUT_ANCHOR_LEN },
+              fromX: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              fromY: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              toX: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              toY: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              atX: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              atY: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              aimAtX: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              aimAtY: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              x: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              y: { type: 'number', minimum: STRAT_CANVAS_MIN, maximum: STRAT_CANVAS_MAX },
+              fovDeg: { type: 'number', minimum: 5, maximum: 140 },
+              level: { type: 'string', enum: COACH_ALLOWED_STRAT_LEVELS },
+              phase: { type: 'string', enum: COACH_ALLOWED_STRAT_PHASES },
+              reason: {
+                type: 'string',
+                minLength: MIN_STRAT_ACTION_REASON_LEN,
+                maxLength: MAX_STRAT_ACTION_REASON_LEN,
+                description: 'Concrete tactical reason explaining why this action is needed.',
+              },
+            }),
+            required: Object.freeze(['kind', 'step', 'reason']),
           }),
         }),
       }),
-      required: Object.freeze(['mapSlug', 'side', 'title', 'elements']),
+      required: Object.freeze(['mapSlug', 'side', 'title', 'problemSummary', 'correctionSummary', 'actions']),
     }),
     validate: validateDrawStratDiagramArgs,
   }),

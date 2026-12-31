@@ -518,26 +518,54 @@ export function validateCoachActionOwnershipAndScope(
   }
 
   if (toolName === 'draw_strat_diagram') {
-    if (args.sourceContext?.matchId && matchCatalog instanceof Map) {
-      const srcCheck = verifySingleOwnedMatchRound(
-        args.sourceContext.matchId,
-        args.sourceContext.roundNumber ?? null,
-        toolName,
-        {
-          matchCatalog,
-          forbiddenClubMatchIds,
-          spacePolicy: policy,
-        }
-      );
-      if (!srcCheck.ok) return srcCheck;
+    if (matchCatalog instanceof Map) {
+      for (const anchorObj of [args.sourceContext, args.sourceAnchor]) {
+        if (!anchorObj?.matchId) continue;
+        const srcCheck = verifySingleOwnedMatchRound(
+          anchorObj.matchId,
+          anchorObj.roundNumber ?? null,
+          toolName,
+          {
+            matchCatalog,
+            forbiddenClubMatchIds,
+            spacePolicy: policy,
+          }
+        );
+        if (!srcCheck.ok) return srcCheck;
+      }
     }
 
     if (isSoloIsolation) {
+      const actionFields = [];
+      if (Array.isArray(args.actions)) {
+        for (let idx = 0; idx < args.actions.length; idx += 1) {
+          const act = args.actions[idx];
+          if (!act || typeof act !== 'object') continue;
+          actionFields.push(
+            [`actions[${idx}].reason`, act.reason],
+            [`actions[${idx}].actorLabel`, act.actorLabel],
+            [`actions[${idx}].label`, act.label],
+            [`actions[${idx}].fromCallout`, act.fromCallout],
+            [`actions[${idx}].toCallout`, act.toCallout],
+            [`actions[${idx}].atCallout`, act.atCallout],
+            [`actions[${idx}].aimAtCallout`, act.aimAtCallout]
+          );
+        }
+      }
+
       const fieldsToCheck = [
         ['title', args.title],
+        ['problemSummary', args.problemSummary],
+        ['correctionSummary', args.correctionSummary],
+        ['expectedOutcome', args.expectedOutcome],
         ['notes', args.notes],
         ['sourceContext.callout', args.sourceContext?.callout],
         ['sourceContext.criticalMomentId', args.sourceContext?.criticalMomentId],
+        ['sourceContext.focusPlayerId', args.sourceContext?.focusPlayerId],
+        ['sourceAnchor.callout', args.sourceAnchor?.callout],
+        ['sourceAnchor.criticalMomentId', args.sourceAnchor?.criticalMomentId],
+        ['sourceAnchor.focusPlayerId', args.sourceAnchor?.focusPlayerId],
+        ...actionFields,
         ...(Array.isArray(args.elements) ? args.elements.map((el, idx) => [`elements[${idx}].label`, el?.label]) : []),
         ...(Array.isArray(args.beforeElements) ? args.beforeElements.map((el, idx) => [`beforeElements[${idx}].label`, el?.label]) : []),
       ];

@@ -50,6 +50,7 @@ import { computeRankBenchmarkComparison } from '../services/rank-engine.js';
 import { personalMapAdviceEngine } from '../services/map-advice.js';
 import {
   MAX_COACH_TOOL_CALLS_PER_TURN,
+  MAX_STRAT_SELF_CORRECTIONS,
   getGeminiClient,
   withTimeout,
   isRetryableGeminiError,
@@ -92,6 +93,25 @@ import {
   sanitizeUntrustedPromptText,
   wrapUntrustedData,
 } from '../services/ai-context.js';
+
+export const DEFAULT_CHAT_MAX_HOPS = 3;
+export const VISUAL_CHAT_MAX_HOPS = 4;
+export const DEFAULT_CHAT_BUDGET_MS = 40000;
+export const VISUAL_CHAT_BUDGET_MS = 45000;
+
+const VISUAL_COACHING_PERSIAN_RE = /(?:تخته|تاکتیک|بکش|رسم|نقشه|رادار|جای[\s\u200c]*گیری|پوزیشن|زاویه|اسموک|فلش|مولوتف|چطور\s+اصلاح)/;
+const VISUAL_COACHING_ENGLISH_RE = /\b(?:strat(?:s|egy|egies)?|board|draw|diagram|smoke|flash(?:es)?|molotov|position(?:s|ing)?|angle(?:s)?|fix|correct|how\s+to\s+play|radar|tactic(?:al|s)?)\b/i;
+
+export function wantsVisualCoaching(rawMessage = '', coachSceneContext = null) {
+  if (coachSceneContext && typeof coachSceneContext === 'object' && !Array.isArray(coachSceneContext)) {
+    const hasMistake = typeof coachSceneContext.mistakeCode === 'string' && coachSceneContext.mistakeCode.trim().length > 0;
+    const hasMoment = typeof coachSceneContext.criticalMomentId === 'string' && coachSceneContext.criticalMomentId.trim().length > 0;
+    if (hasMistake || hasMoment) return true;
+  }
+  const msg = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+  if (!msg) return false;
+  return VISUAL_COACHING_PERSIAN_RE.test(msg) || VISUAL_COACHING_ENGLISH_RE.test(msg);
+}
 
 const COACH_JSON_KEYS = [
   'goalSuggestions',
@@ -1161,6 +1181,31 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         }
       }
 
+      const loadedDemoDocsByMatchId = new Map();
+      const recordLoadedDemoDocs = (matchIdKey, overviewDoc = null, deepDoc = null) => {
+        const key = String(matchIdKey || '').trim();
+        if (!key) return;
+        if (loadedDemoDocsByMatchId.size >= 4 && !loadedDemoDocsByMatchId.has(key)) {
+          const oldest = loadedDemoDocsByMatchId.keys().next().value;
+          if (oldest) loadedDemoDocsByMatchId.delete(oldest);
+        }
+        const prev = loadedDemoDocsByMatchId.get(key) || { overviewDoc: null, deepDoc: null };
+        loadedDemoDocsByMatchId.set(key, {
+          overviewDoc: overviewDoc || prev.overviewDoc || null,
+          deepDoc: deepDoc || prev.deepDoc || null,
+        });
+      };
+      const resolveLoadedDocsForMatch = ({ matchId } = {}) => {
+        const explicitKey = String(matchId || '').trim();
+        if (explicitKey && loadedDemoDocsByMatchId.has(explicitKey)) {
+          return loadedDemoDocsByMatchId.get(explicitKey);
+        }
+        if (scope.mode === 'match' && scope.matchId && loadedDemoDocsByMatchId.has(String(scope.matchId))) {
+          return loadedDemoDocsByMatchId.get(String(scope.matchId));
+        }
+        return { overviewDoc: null, deepDoc: null };
+      };
+
       let scopedMatchDemoCoaching = null;
       if (scope.mode === 'match' && scope.matchId) {
         const personalMatchArch = dataSource !== 'group'
@@ -1184,6 +1229,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                     isOv && matchArchive.rawFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
                     matchArchive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, matchArchive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
                   ]);
+                  recordLoadedDemoDocs(scope.matchId, isOv ? primaryDoc : null, isOv ? secondaryDoc : primaryDoc);
                   const insights = computeDossierCoachingInsights(primaryDoc, [auth.player], [], '', secondaryDoc, reportDoc, locale);
                   const pmRow = personalMatches.find((x) => String(x.id) === String(matchArchive.personalMatchId));
                   let focused = resolvePersonalMetricsFromInsights(insights, primaryDoc, auth.player, pmRow, reportDoc);
@@ -1243,6 +1289,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                   isOv && matchArchive.rawFileId ? downloadDriveJsonFile(token, matchArchive.rawFileId).catch(() => null) : Promise.resolve(null),
                   matchArchive.reportFileId ? downloadDriveJsonFile(token, matchArchive.reportFileId).catch(() => null) : Promise.resolve(null),
                 ]);
+                recordLoadedDemoDocs(scope.matchId, isOv ? primaryDoc : null, isOv ? secondaryDoc : primaryDoc);
                 scopedMatchDemoCoaching = {
                   source: 'group-drive',
                   folderName: matchArchive.folderName,
@@ -1771,6 +1818,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               needDeep ? downloadPersonalDriveJsonFile(personalDriveToken, archive.rawFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
               archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
             ]);
+            recordLoadedDemoDocs(archive.personalMatchId || archive.siteMatchId, isOv ? primaryDoc : null, isOv ? secondaryDoc : primaryDoc);
             const qRes = queryMatchDossierSection(primaryDoc, args, [auth.player], [], secondaryDoc, reportDoc, locale);
             if (String(args.section || '').toLowerCase() === 'coaching' && !qRes.focused_player_coaching) {
               const pmRow = personalMatches.find((x) => String(x.id) === String(archive.personalMatchId));
@@ -1797,6 +1845,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             needDeep ? downloadDriveJsonFile(token, archive.rawFileId).catch(() => null) : Promise.resolve(null),
             archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
           ]);
+          recordLoadedDemoDocs(archive.siteMatchId || archive.personalMatchId, isOv ? primaryDoc : null, isOv ? secondaryDoc : primaryDoc);
           return {
             source: 'group-drive',
             folderName: archive.folderName,
@@ -1827,6 +1876,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               archive.matchFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.matchFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
               archive.reportFileId ? downloadPersonalDriveJsonFile(personalDriveToken, archive.reportFileId, reqPersonalJsonCache).catch(() => null) : Promise.resolve(null),
             ]);
+            recordLoadedDemoDocs(archive.personalMatchId || archive.siteMatchId, primaryDoc, secondaryDoc);
             return {
               source: 'personal-drive',
               folderName: archive.folderName,
@@ -1841,6 +1891,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             archive.matchFileId ? downloadDriveJsonFile(token, archive.matchFileId).catch(() => null) : Promise.resolve(null),
             archive.reportFileId ? downloadDriveJsonFile(token, archive.reportFileId).catch(() => null) : Promise.resolve(null),
           ]);
+          recordLoadedDemoDocs(archive.siteMatchId || archive.personalMatchId, primaryDoc, secondaryDoc);
           return {
             source: 'group-drive',
             folderName: archive.folderName,
@@ -1961,15 +2012,18 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           })
         : getGeminiClient(locale, userByokChat.active ? userByokChat.apiKey : '');
       const wantsDeepDetails = /(تیک|tick|رویداد|event|اسنپ|snapshot|موقعیت|مکان|پوزیشن|خرید|اکونومی|buy|purchase|economy|اسموک|مولوتوف|smoke|molotov|fire|flash|blind|شلیک|shot|راند\s*\d+|round\s*\d+)/i.test(rawMessage);
+      const visualCoaching = wantsVisualCoaching(rawMessage, coachSceneContext);
       const activeDemoTools = chatTools.length && (!scopedMatchDemoCoaching || wantsDeepDetails) ? chatTools : [];
       const { tools: activeTools, demoToolNames } = buildCoachToolDeclarations({
         includeDemoTools: activeDemoTools,
         allowMutatingProposals: true,
         includeCoachActions: true,
       });
-      const maxHops = activeTools.length ? 3 : 1;
+      const maxHops = activeTools.length
+        ? (visualCoaching ? VISUAL_CHAT_MAX_HOPS : DEFAULT_CHAT_MAX_HOPS)
+        : 1;
       const chatStartTs = Date.now();
-      const TOTAL_CHAT_BUDGET_MS = 40000;
+      const TOTAL_CHAT_BUDGET_MS = visualCoaching ? VISUAL_CHAT_BUDGET_MS : DEFAULT_CHAT_BUDGET_MS;
 
       const attempts = [
         { model: 'gemini-helium', timeoutMs: 20000, delayMs: 0, thinkingLevel: 'minimal' },
@@ -1993,6 +2047,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
 
           const attemptProposedActions = [];
           const attemptRejectedCalls = [];
+          let attemptStratCorrectionCount = 0;
           let finalInteractionText = '';
           for (let hop = 0; hop < maxHops; hop++) {
             const remainingMs = TOTAL_CHAT_BUDGET_MS - (Date.now() - chatStartTs);
@@ -2064,7 +2119,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                 matchCatalog: matchCatalogBundle.catalog,
                 forbiddenClubMatchIds: matchCatalogBundle.forbiddenClubMatchIds,
                 dynamicClubTerms,
+                coachSceneContext,
+                resolveDocsForMatch: resolveLoadedDocsForMatch,
+                stratCorrectionCount: attemptStratCorrectionCount,
+                maxStratCorrections: MAX_STRAT_SELF_CORRECTIONS,
               });
+              if (batch.stratCorrectionRequestedCount > 0) {
+                attemptStratCorrectionCount += batch.stratCorrectionRequestedCount;
+              }
               if (batch.proposedActions.length > 0) {
                 attemptProposedActions.push(...batch.proposedActions);
               }
@@ -2091,7 +2153,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               }
 
               const inlineText = extractInteractionText(interaction);
-              if (batch.internalCalls.length === 0 && inlineText) {
+              if (batch.internalCalls.length === 0 && batch.stratCorrectionRequestedCount === 0 && inlineText) {
                 finalInteractionText = inlineText;
                 break;
               }
@@ -2121,9 +2183,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                 })
               );
 
+              const hasPendingWork = batch.internalCalls.length > 0 || batch.stratCorrectionRequestedCount > 0;
               emitStage(
-                batch.internalCalls.length === 0 && batch.proposedActions.length > 0 ? 'actions' : 'synthesizing',
-                batch.internalCalls.length === 0 && batch.proposedActions.length > 0
+                !hasPendingWork && batch.proposedActions.length > 0 ? 'actions' : 'synthesizing',
+                !hasPendingWork && batch.proposedActions.length > 0
                   ? tServer(locale, 'chatStagePreparingActions')
                   : tServer(locale, 'chatStageSynthesizing')
               );

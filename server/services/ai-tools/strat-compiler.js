@@ -1,0 +1,1273 @@
+/* MatchMind CS2 — Server-Side Semantic Strat Compiler Core (v8.0 Phase 3 · Action 3.2.2)
+ * (/server/services/ai-tools/strat-compiler.js)
+ *
+ * Pure, cycle-free semantic-to-spatial resolution layer:
+ *   1. Injects the real grounded `Before` scene via `buildGroundedBeforeScene()`
+ *      when `sourceAnchor`, `sourceContext`, or matching `coachSceneContext.sceneSnapshot` is present.
+ *   2. Resolves each item in `draw_strat_diagram.actions[]` with strict location priority:
+ *        (a) Callout anchor from `callout-catalog.js` (`fromCallout`/`toCallout`/`atCallout`/`aimAtCallout`)
+ *        (b) Grounded player position from `Before` scene (`actorLabel` match)
+ *        (c) Explicit numeric radar coordinates (`fromX/Y`, `toX/Y`, `atX/Y`, `aimAtX/Y`, `x/y`)
+ *   3. Computes exact `angle_deg` for `hold_angle` via `resolveAngleDegBetweenPoints`.
+ *
+ * Never clamps out-of-bounds coordinates silently and never mutates caller inputs.
+ * Downstream `spatial-validator.js` integration & v2.1 `compiledBoardDoc` assembly live in Action 3.2.3.
+ */
+
+import { buildGroundedBeforeScene, resolveSceneMapMeta } from './scene-grounding.js';
+import { resolveAngleDegBetweenPoints, resolveCalloutAnchor } from './callout-catalog.js';
+import { MAX_GROUNDING_WARNINGS, UTILITY_MODES, validateSpatialElements } from './spatial-validator.js';
+import {
+  DEFAULT_STRAT_LAYER_VISIBILITY,
+  STRAT_LIMITS,
+  STRAT_PHASE_DEFAULT_OFFSETS_SEC,
+  STRAT_SCHEMA_V2_VERSION,
+  sanitizeStratCoachingSummary,
+  sanitizeStratGroundingReport,
+} from '../../../demo-extractor/strat_schema_v2.mjs';
+
+export const STRAT_COMPILER_VERSION = '1.1.0';
+
+const DEFAULT_SIGHTLINE_FOV_DEG = 45;
+const MIN_SIGHTLINE_LENGTH_PX = 80;
+const MAX_SIGHTLINE_LENGTH_PX = 320;
+const DEFAULT_SIGHTLINE_LENGTH_PX = 170;
+
+const FOCUS_ACTOR_ALIASES = new Set(['focus', 'focus_player', 'you', 'self', 'me', 'player']);
+
+function toFiniteNumber(val) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  return val;
+}
+
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function normalizeLevel(lvl) {
+  if (typeof lvl !== 'string') return null;
+  const s = lvl.trim().toLowerCase();
+  if (s === 'upper' || s === 'lower') return s;
+  return null;
+}
+
+function normalizeSide(raw, fallback = 'T') {
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (s === 'T' || s === 'CT') return s;
+  return fallback === 'CT' ? 'CT' : 'T';
+}
+
+function normalizeActorKey(raw) {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function makeEmptyBeforeScene(mapInfo, anchor = null) {
+  return {
+    available: false,
+    grounding_fidelity: 'none',
+    mapSlug: mapInfo.mapSlug,
+    mapName: mapInfo.mapName,
+    isMultiLevel: mapInfo.isMultiLevel,
+    level: null,
+    roundNumber: anchor?.roundNumber ?? null,
+    tick: anchor?.tick ?? null,
+    sec: anchor?.sec ?? null,
+    focusPlayerId: anchor?.focusPlayerId ?? null,
+    focusPlayer: null,
+    focusInventory: null,
+    players: [],
+    bomb: null,
+    activeUtility: [],
+    eventEvidence: null,
+    layers: {
+      actual: [],
+      utility: [],
+      sightlines: [],
+    },
+  };
+}
+
+/**
+ * Finds the matching player inside a grounded `Before` scene by slotLabel (T1..CT5),
+ * displayName, playerId, or focus alias. Never silently substitutes an unrelated teammate.
+ */
+export function resolveActorFromBefore(groundedBefore, actorLabel, side = null, { fallbackToFocusOnSameSide = false } = {}) {
+  const players = Array.isArray(groundedBefore?.players) ? groundedBefore.players : [];
+  if (!players.length) return null;
+
+  const targetSide = side === 'T' || side === 'CT' ? side : null;
+  const key = normalizeActorKey(actorLabel);
+
+  if (key) {
+    // 1. Exact slotLabel (e.g. T1, CT2) — enforce matching side if explicitly given
+    const slotMatch = players.find(
+      (p) => normalizeActorKey(p.slotLabel) === key && (!targetSide || p.side === targetSide)
+    );
+    if (slotMatch) return slotMatch;
+
+    // 2. Focus player aliases (only when on matching side if specified)
+    if (FOCUS_ACTOR_ALIASES.has(key)) {
+      const fp = groundedBefore.focusPlayer;
+      if (fp && (!targetSide || fp.side === targetSide)) return fp;
+    }
+
+    // 3. Exact displayName or playerId match
+    const identityMatch = players.find(
+      (p) =>
+        (!targetSide || p.side === targetSide) &&
+        (normalizeActorKey(p.displayName) === key || normalizeActorKey(p.playerId) === key)
+    );
+    if (identityMatch) return identityMatch;
+  }
+
+  // 4. Optional focus fallback ONLY when actorLabel was omitted (e.g., throw_utility without actorLabel)
+  if (!key && fallbackToFocusOnSameSide) {
+    const fp = groundedBefore.focusPlayer;
+    if (fp && (!targetSide || fp.side === targetSide)) return fp;
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a single semantic location with strict priority:
+ *   1. `callout` via `callout-catalog.js`
+ *   2. `fallbackPlayer` position from grounded `Before` scene
+ *   3. explicit finite numeric coordinates (`x`, `y`)
+ */
+export function resolveActionLocation({
+  callout = null,
+  x = null,
+  y = null,
+  mapSlug = null,
+  preferredLevel = null,
+  isMultiLevel = false,
+  fallbackPlayer = null,
+} = {}) {
+  const cleanCallout = typeof callout === 'string' ? callout.trim() : '';
+  const nx = toFiniteNumber(x);
+  const ny = toFiniteNumber(y);
+  const hasCoords = nx !== null && ny !== null;
+  const prefLvl = isMultiLevel ? normalizeLevel(preferredLevel) : null;
+
+  // Priority 1: Callout catalog lookup
+  if (cleanCallout) {
+    const anchor = resolveCalloutAnchor(mapSlug, cleanCallout, prefLvl);
+    if (anchor) {
+      return {
+        ok: true,
+        x: anchor.radarX,
+        y: anchor.radarY,
+        level: isMultiLevel ? (anchor.level || prefLvl || 'upper') : 'upper',
+        callout_anchor: anchor.name,
+        source: 'callout_catalog',
+        matchType: anchor.matchType,
+        warning: null,
+      };
+    }
+    if (hasCoords) {
+      return {
+        ok: true,
+        x: round1(nx),
+        y: round1(ny),
+        level: isMultiLevel ? (prefLvl || 'upper') : 'upper',
+        callout_anchor: cleanCallout.slice(0, 48),
+        source: 'numeric_coords',
+        matchType: null,
+        warning: 'CALLOUT_FALLBACK_TO_COORDS',
+      };
+    }
+    return {
+      ok: false,
+      errorCode: 'UNKNOWN_CALLOUT',
+      reason: `Callout "${cleanCallout.slice(0, 48)}" could not be resolved on map "${mapSlug || 'unknown'}"`,
+      callout: cleanCallout.slice(0, 48),
+    };
+  }
+
+  // Priority 2: Grounded Before player position (when callout omitted)
+  const px = toFiniteNumber(fallbackPlayer?.radarX);
+  const py = toFiniteNumber(fallbackPlayer?.radarY);
+  if (px !== null && py !== null) {
+    const playerLvl = isMultiLevel ? (normalizeLevel(fallbackPlayer.level) || prefLvl || 'upper') : 'upper';
+    return {
+      ok: true,
+      x: round1(px),
+      y: round1(py),
+      level: playerLvl,
+      callout_anchor: typeof fallbackPlayer.callout === 'string' && fallbackPlayer.callout.trim()
+        ? fallbackPlayer.callout.trim().slice(0, 48)
+        : null,
+      source: 'before_player',
+      actorSlot: fallbackPlayer.slotLabel || null,
+      matchType: null,
+      warning: null,
+    };
+  }
+
+  // Priority 3: Explicit numeric radar coordinates (validated downstream without clamping)
+  if (hasCoords) {
+    return {
+      ok: true,
+      x: round1(nx),
+      y: round1(ny),
+      level: isMultiLevel ? (prefLvl || 'upper') : 'upper',
+      callout_anchor: null,
+      source: 'numeric_coords',
+      matchType: null,
+      warning: null,
+    };
+  }
+
+  return {
+    ok: false,
+    errorCode: 'MISSING_LOCATION',
+    reason: 'Action location could not be resolved from callout, Before scene, or coordinates',
+  };
+}
+
+/**
+ * Resolves the grounded Before scene and canonical map/level metadata for a tool call.
+ */
+export function resolveBeforeSceneForStrat({
+  toolArgs = {},
+  deepDoc = null,
+  overviewDoc = null,
+  coachSceneContext = null,
+} = {}) {
+  const anchor = toolArgs?.sourceAnchor || toolArgs?.sourceContext || null;
+  const mapInfo = resolveSceneMapMeta({
+    mapSlug: toolArgs?.mapSlug || null,
+    deepDoc,
+    overviewDoc,
+    coachSceneContext,
+    anchor,
+  });
+
+  const shouldGround = Boolean(
+    anchor ||
+      coachSceneContext?.sceneSnapshot?.hasRealSnapshot ||
+      (deepDoc && (anchor?.roundNumber || coachSceneContext?.roundNumber))
+  );
+
+  const groundedBefore = shouldGround
+    ? buildGroundedBeforeScene({
+        mapSlug: mapInfo.mapSlug,
+        deepDoc,
+        overviewDoc,
+        coachSceneContext,
+        anchor,
+      })
+    : makeEmptyBeforeScene(mapInfo, anchor);
+
+  const effectiveLevel = mapInfo.isMultiLevel
+    ? (normalizeLevel(toolArgs?.level) ||
+        normalizeLevel(anchor?.level) ||
+        normalizeLevel(groundedBefore?.level) ||
+        'upper')
+    : 'upper';
+
+  return {
+    mapInfo,
+    groundedBefore,
+    effectiveLevel,
+    anchor,
+  };
+}
+
+/**
+ * Compiles semantic `draw_strat_diagram.actions[]` into raw spatial elements
+ * (with resolved callout/Before positions and computed `angle_deg`) ready for
+ * `spatial-validator.js` (Action 3.2.3).
+ */
+export function resolveSemanticActionsToRawElements({
+  toolArgs = {},
+  groundedBefore = null,
+  preferredLevel = null,
+} = {}) {
+  const mapInfo = resolveSceneMapMeta({
+    mapSlug: toolArgs?.mapSlug || groundedBefore?.mapSlug || null,
+  });
+  const mapSlug = mapInfo.mapSlug;
+  const isMultiLevel = mapInfo.isMultiLevel;
+  const defaultSide = normalizeSide(toolArgs?.side, 'T');
+  const baseLevel = isMultiLevel
+    ? (normalizeLevel(preferredLevel) || normalizeLevel(toolArgs?.level) || normalizeLevel(groundedBefore?.level) || 'upper')
+    : 'upper';
+
+  const actions = Array.isArray(toolArgs?.actions) ? toolArgs.actions : [];
+  const rawElements = [];
+  const unresolvedActions = [];
+  const warnings = [];
+  const pushWarning = (code) => {
+    if (code && !warnings.includes(code)) warnings.push(code);
+  };
+
+  for (let i = 0; i < actions.length; i += 1) {
+    const act = actions[i];
+    if (!act || typeof act !== 'object') {
+      unresolvedActions.push({
+        index: i,
+        step: i + 1,
+        kind: 'unknown',
+        errorCode: 'INVALID_ACTION',
+        reason: `actions[${i}] is not an object`,
+      });
+      continue;
+    }
+
+    const step = Number.isInteger(act.step) ? act.step : i + 1;
+    const kind = typeof act.kind === 'string' ? act.kind.trim().toLowerCase() : '';
+    const actSide = normalizeSide(act.side, defaultSide);
+    const actPrefLevel = isMultiLevel ? (normalizeLevel(act.level) || baseLevel) : 'upper';
+    const actPhase = typeof act.phase === 'string' && act.phase.trim() ? act.phase.trim().toLowerCase() : undefined;
+    const actReason = typeof act.reason === 'string' ? act.reason.trim() : '';
+
+    if (kind === 'move_player') {
+      const actor = resolveActorFromBefore(groundedBefore, act.actorLabel, actSide, {
+        fallbackToFocusOnSameSide: false,
+      });
+      const fromRes = resolveActionLocation({
+        callout: act.fromCallout,
+        x: act.fromX,
+        y: act.fromY,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: actor,
+      });
+      if (!fromRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: fromRes.errorCode,
+          reason: `move_player origin unresolved: ${fromRes.reason}`,
+        });
+        continue;
+      }
+      if (fromRes.warning) pushWarning(fromRes.warning);
+
+      const toRes = resolveActionLocation({
+        callout: act.toCallout,
+        x: act.toX,
+        y: act.toY,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: null,
+      });
+      if (!toRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: toRes.errorCode,
+          reason: `move_player destination unresolved: ${toRes.reason}`,
+        });
+        continue;
+      }
+      if (toRes.warning) pushWarning(toRes.warning);
+
+      rawElements.push({
+        id: `act_move_${step}_${i + 1}`,
+        type: 'move_player',
+        step_order: step,
+        side: actSide,
+        actorLabel: act.actorLabel || actor?.slotLabel || `${actSide}1`,
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        fromX: fromRes.x,
+        fromY: fromRes.y,
+        toX: toRes.x,
+        toY: toRes.y,
+        level: isMultiLevel ? (normalizeLevel(act.level) || fromRes.level || baseLevel) : 'upper',
+        targetLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
+        ...(actPhase ? { phase: actPhase } : {}),
+        ...(toRes.callout_anchor || fromRes.callout_anchor
+          ? { callout_anchor: toRes.callout_anchor || fromRes.callout_anchor }
+          : {}),
+        ...(fromRes.callout_anchor ? { fromCallout: fromRes.callout_anchor } : {}),
+        ...(toRes.callout_anchor ? { toCallout: toRes.callout_anchor } : {}),
+        reason: actReason,
+        location_source: `${fromRes.source}->${toRes.source}`,
+      });
+      continue;
+    }
+
+    if (kind === 'throw_utility') {
+      const actor = resolveActorFromBefore(groundedBefore, act.actorLabel, actSide, {
+        fallbackToFocusOnSameSide: !act.actorLabel,
+      });
+      const fromRes = resolveActionLocation({
+        callout: act.fromCallout,
+        x: act.fromX,
+        y: act.fromY,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: actor,
+      });
+      if (!fromRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: fromRes.errorCode,
+          reason: `throw_utility origin unresolved: ${fromRes.reason}`,
+        });
+        continue;
+      }
+      if (fromRes.warning) pushWarning(fromRes.warning);
+
+      const toRes = resolveActionLocation({
+        callout: act.toCallout,
+        x: act.toX,
+        y: act.toY,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: null,
+      });
+      if (!toRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: toRes.errorCode,
+          reason: `throw_utility landing unresolved: ${toRes.reason}`,
+        });
+        continue;
+      }
+      if (toRes.warning) pushWarning(toRes.warning);
+
+      rawElements.push({
+        id: `act_util_${step}_${i + 1}`,
+        type: 'utility_vector',
+        step_order: step,
+        side: actSide,
+        grenade: act.grenade,
+        ...(act.actorLabel || actor?.slotLabel ? { actorLabel: act.actorLabel || actor.slotLabel } : {}),
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        ...(actor ? { isFocus: Boolean(actor.isFocus) } : {}),
+        ...(act.throwStyle ? { throw_style: act.throwStyle } : {}),
+        fromX: fromRes.x,
+        fromY: fromRes.y,
+        toX: toRes.x,
+        toY: toRes.y,
+        level: isMultiLevel ? (normalizeLevel(act.level) || fromRes.level || baseLevel) : 'upper',
+        landingLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
+        ...(actPhase ? { phase: actPhase } : {}),
+        ...(toRes.callout_anchor || fromRes.callout_anchor
+          ? { callout_anchor: toRes.callout_anchor || fromRes.callout_anchor }
+          : {}),
+        ...(fromRes.callout_anchor ? { fromCallout: fromRes.callout_anchor } : {}),
+        ...(toRes.callout_anchor ? { toCallout: toRes.callout_anchor } : {}),
+        reason: actReason,
+        location_source: `${fromRes.source}->${toRes.source}`,
+      });
+      continue;
+    }
+
+    if (kind === 'hold_angle') {
+      const actor = resolveActorFromBefore(groundedBefore, act.actorLabel, actSide, {
+        fallbackToFocusOnSameSide: false,
+      });
+      const atRes = resolveActionLocation({
+        callout: act.atCallout,
+        x: act.atX,
+        y: act.atY,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: actor,
+      });
+      if (!atRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: atRes.errorCode,
+          reason: `hold_angle position unresolved: ${atRes.reason}`,
+        });
+        continue;
+      }
+      if (atRes.warning) pushWarning(atRes.warning);
+
+      const aimRes = resolveActionLocation({
+        callout: act.aimAtCallout,
+        x: act.aimAtX,
+        y: act.aimAtY,
+        mapSlug,
+        preferredLevel: atRes.level,
+        isMultiLevel,
+        fallbackPlayer: null,
+      });
+      if (!aimRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: aimRes.errorCode,
+          reason: `hold_angle target unresolved: ${aimRes.reason}`,
+        });
+        continue;
+      }
+      if (aimRes.warning) pushWarning(aimRes.warning);
+
+      const angleDeg = resolveAngleDegBetweenPoints(
+        { x: atRes.x, y: atRes.y },
+        { x: aimRes.x, y: aimRes.y }
+      );
+      if (angleDeg === null) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: 'ZERO_LENGTH_SIGHTLINE',
+          reason: 'hold_angle position and aimAt target coincide; angle_deg cannot be computed',
+        });
+        continue;
+      }
+
+      const rawDist = Math.hypot(aimRes.x - atRes.x, aimRes.y - atRes.y);
+      const lengthPx = Number.isFinite(rawDist)
+        ? Math.max(MIN_SIGHTLINE_LENGTH_PX, Math.min(MAX_SIGHTLINE_LENGTH_PX, Math.round(rawDist)))
+        : DEFAULT_SIGHTLINE_LENGTH_PX;
+
+      rawElements.push({
+        id: `act_hold_${step}_${i + 1}`,
+        type: 'sightline_cone',
+        step_order: step,
+        side: actSide,
+        actorLabel: act.actorLabel || actor?.slotLabel || `${actSide}1`,
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        x: atRes.x,
+        y: atRes.y,
+        aimAtX: aimRes.x,
+        aimAtY: aimRes.y,
+        angle_deg: angleDeg,
+        fov_deg: toFiniteNumber(act.fovDeg) ?? DEFAULT_SIGHTLINE_FOV_DEG,
+        length_px: lengthPx,
+        level: isMultiLevel ? (normalizeLevel(act.level) || atRes.level || baseLevel) : 'upper',
+        ...(actPhase ? { phase: actPhase } : {}),
+        ...(atRes.callout_anchor || aimRes.callout_anchor
+          ? { callout_anchor: atRes.callout_anchor || aimRes.callout_anchor }
+          : {}),
+        ...(aimRes.callout_anchor ? { aimAtCallout: aimRes.callout_anchor } : {}),
+        reason: actReason,
+        location_source: `${atRes.source}->${aimRes.source}`,
+      });
+      continue;
+    }
+
+    if (kind === 'place_marker') {
+      const posRes = resolveActionLocation({
+        callout: act.atCallout,
+        x: act.x,
+        y: act.y,
+        mapSlug,
+        preferredLevel: actPrefLevel,
+        isMultiLevel,
+        fallbackPlayer: null,
+      });
+      if (!posRes.ok) {
+        unresolvedActions.push({
+          index: i,
+          step,
+          kind,
+          errorCode: posRes.errorCode,
+          reason: `place_marker location unresolved: ${posRes.reason}`,
+        });
+        continue;
+      }
+      if (posRes.warning) pushWarning(posRes.warning);
+
+      rawElements.push({
+        id: `act_mark_${step}_${i + 1}`,
+        type: act.markerKind,
+        step_order: step,
+        side: defaultSide,
+        x: posRes.x,
+        y: posRes.y,
+        label: act.label,
+        level: isMultiLevel ? (normalizeLevel(act.level) || posRes.level || baseLevel) : 'upper',
+        ...(actPhase ? { phase: actPhase } : {}),
+        ...(posRes.callout_anchor ? { callout_anchor: posRes.callout_anchor } : {}),
+        reason: actReason,
+        location_source: posRes.source,
+      });
+      continue;
+    }
+
+    unresolvedActions.push({
+      index: i,
+      step,
+      kind,
+      errorCode: 'UNSUPPORTED_ACTION_KIND',
+      reason: `Unsupported action kind "${kind}"`,
+    });
+  }
+
+  return {
+    ok: unresolvedActions.length === 0 && rawElements.length > 0,
+    mapSlug,
+    mapName: mapInfo.mapName,
+    isMultiLevel,
+    level: baseLevel,
+    groundedBefore,
+    rawElements,
+    unresolvedActions,
+    warnings,
+  };
+}
+
+/**
+ * Convenience entry point combining Before-scene grounding and semantic action
+ * resolution prior to `spatial-validator.js` validation (Action 3.2.3).
+ */
+export function prepareStratCompilationContext({
+  toolArgs = {},
+  deepDoc = null,
+  overviewDoc = null,
+  coachSceneContext = null,
+} = {}) {
+  const { mapInfo, groundedBefore, effectiveLevel, anchor } = resolveBeforeSceneForStrat({
+    toolArgs,
+    deepDoc,
+    overviewDoc,
+    coachSceneContext,
+  });
+
+  const resolved = resolveSemanticActionsToRawElements({
+    toolArgs: { ...toolArgs, mapSlug: toolArgs?.mapSlug || mapInfo.mapSlug },
+    groundedBefore,
+    preferredLevel: effectiveLevel,
+  });
+
+  return {
+    ...resolved,
+    anchor,
+  };
+}
+
+const TOKEN_ROSTER_SET = new Set([
+  'T1', 'T2', 'T3', 'T4', 'T5',
+  'CT1', 'CT2', 'CT3', 'CT4', 'CT5',
+]);
+const GRENADE_DEFAULT_RADII = Object.freeze({
+  smoke: 36,
+  molotov: 32,
+  he: 28,
+  flash: 22,
+  decoy: 18,
+});
+const VALID_PHASES_SET = new Set(['phase_1', 'phase_2', 'phase_3']);
+const VALID_INVENTORY_ENUM_SET = new Set(['verified', 'partial', 'template_requires_buy', 'unverified']);
+const VALID_THROW_STYLES_SET = new Set(['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash']);
+const VALID_SOURCE_PAGES_SET = new Set(['replay_2d', 'coach', 'matches', 'dashboard', 'radar_overview']);
+const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function sanitizeIdToken(raw, fallback) {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_.:-]/g, '_')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, 64);
+  if (!clean || !SAFE_ID_RE.test(clean)) return fallback;
+  return clean;
+}
+
+function dedupePush(list, seenIds, item, maxItems) {
+  if (!item || !item.id || list.length >= maxItems) return;
+  let id = item.id;
+  let n = 1;
+  while (seenIds.has(id)) {
+    id = `${item.id.slice(0, 56)}_${n}`;
+    n += 1;
+  }
+  seenIds.add(id);
+  list.push(id === item.id ? item : { ...item, id });
+}
+
+function sanitizeShortLabel(raw, maxLen = STRAT_LIMITS.maxLabelLen) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function attachOptionalV2Meta(target, el) {
+  if (Number.isInteger(el.step_order) && el.step_order >= 1 && el.step_order <= STRAT_LIMITS.maxStepOrder) {
+    target.step_order = el.step_order;
+  }
+  const reason = sanitizeShortLabel(el.reason, STRAT_LIMITS.maxReasonLen);
+  if (reason) target.reason = reason;
+  const anchor = sanitizeShortLabel(el.callout_anchor, STRAT_LIMITS.maxCalloutAnchorLen);
+  if (anchor) target.callout_anchor = anchor;
+  return target;
+}
+
+function resolveCanonicalTokenLabel(rawLabel, side, fallbackIdx = 1) {
+  const upper = String(rawLabel || '').trim().toUpperCase();
+  if (TOKEN_ROSTER_SET.has(upper)) {
+    const matchesSide = upper.startsWith(side);
+    if (matchesSide) return upper;
+  }
+  const slot = Math.max(1, Math.min(5, fallbackIdx));
+  return `${side}${slot}`;
+}
+
+function normalizeLegacyElementsToRaw(elements = [], defaultSide = 'T', defaultLevel = 'upper', isMultiLevel = false) {
+  const out = [];
+  for (let i = 0; i < elements.length; i += 1) {
+    const el = elements[i];
+    if (!el || typeof el !== 'object') continue;
+    const type = String(el.type || el.kind || '').trim().toLowerCase();
+    const level = isMultiLevel ? (normalizeLevel(el.level) || defaultLevel) : 'upper';
+    const side = normalizeSide(el.side, defaultSide);
+    const label = sanitizeShortLabel(el.label || '');
+
+    if (type === 'arrow') {
+      const fx = toFiniteNumber(el.x);
+      const fy = toFiniteNumber(el.y);
+      const tx = toFiniteNumber(el.x2);
+      const ty = toFiniteNumber(el.y2);
+      if (fx === null || fy === null || tx === null || ty === null) continue;
+      out.push({
+        id: `leg_move_${i + 1}`,
+        type: 'move_player',
+        side,
+        fromX: fx,
+        fromY: fy,
+        toX: tx,
+        toY: ty,
+        level,
+        targetLevel: level,
+        ...(label ? { label } : {}),
+        location_source: 'numeric_coords',
+      });
+      continue;
+    }
+
+    if (type === 'player' || type === 'token') {
+      const x = toFiniteNumber(el.x);
+      const y = toFiniteNumber(el.y);
+      if (x === null || y === null) continue;
+      out.push({
+        id: `leg_tok_${i + 1}`,
+        type: 'token',
+        side,
+        x,
+        y,
+        level,
+        label: label || `${side}1`,
+        location_source: 'numeric_coords',
+      });
+      continue;
+    }
+
+    if (type === 'smoke' || type === 'flash' || type === 'molotov' || type === 'he') {
+      const x = toFiniteNumber(el.x);
+      const y = toFiniteNumber(el.y);
+      if (x === null || y === null) continue;
+      out.push({
+        id: `leg_${type}_${i + 1}`,
+        type,
+        side,
+        x,
+        y,
+        level,
+        radius: GRENADE_DEFAULT_RADII[type] || 28,
+        ...(label ? { label } : {}),
+        location_source: 'numeric_coords',
+      });
+      continue;
+    }
+
+    out.push({
+      id: `leg_el_${i + 1}`,
+      ...el,
+      level,
+    });
+  }
+  return out;
+}
+
+function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, defaultSide, tokenCounter }) {
+  const kind = String(el.kind || el.type || '').trim().toLowerCase();
+  const level = isMultiLevel ? (normalizeLevel(el.level) || 'upper') : 'upper';
+  const side = normalizeSide(el.side, defaultSide);
+  const phase = VALID_PHASES_SET.has(el.phase) ? el.phase : undefined;
+  const offsetSec = phase ? STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase] : undefined;
+
+  if (kind === 'move_player') {
+    const rawPts = Array.isArray(el.points) && el.points.length >= 2
+      ? el.points
+      : [
+          { x: el.fromX, y: el.fromY },
+          { x: el.toX, y: el.toY },
+        ];
+    const pts = rawPts
+      .filter((pt) => pt && toFiniteNumber(pt.x) !== null && toFiniteNumber(pt.y) !== null)
+      .map((pt) => ({
+        x: Math.max(0, Math.min(1024, round1(pt.x))),
+        y: Math.max(0, Math.min(1024, round1(pt.y))),
+      }))
+      .slice(0, STRAT_LIMITS.maxArrowPoints);
+    if (pts.length < 2) return;
+
+    const arrow = {
+      id: sanitizeIdToken(el.id, `sug_arr_${layers.suggested.length + 1}`),
+      kind: 'arrow',
+      points: pts,
+      color: side === 'CT' ? '#38bdf8' : '#c8f36b',
+      level,
+    };
+    if (phase) {
+      arrow.phase = phase;
+      arrow.offset_sec = offsetSec;
+    }
+    const label = sanitizeShortLabel(el.label || el.actorLabel || '');
+    if (label) arrow.label = label;
+    attachOptionalV2Meta(arrow, el);
+    dedupePush(layers.suggested, seenIds, arrow, STRAT_LIMITS.maxSuggestedItems);
+    return;
+  }
+
+  if (kind === 'utility_vector' || kind === 'throw_utility') {
+    const fx = toFiniteNumber(el.fromX ?? el.origin?.x);
+    const fy = toFiniteNumber(el.fromY ?? el.origin?.y);
+    const tx = toFiniteNumber(el.toX ?? el.landing?.x);
+    const ty = toFiniteNumber(el.toY ?? el.landing?.y);
+    if (fx === null || fy === null || tx === null || ty === null) return;
+    const grenade = ['smoke', 'flash', 'molotov', 'he', 'decoy'].includes(el.grenade)
+      ? el.grenade
+      : 'smoke';
+    const vec = {
+      id: sanitizeIdToken(el.id, `sug_uvec_${layers.utility.length + 1}`),
+      kind: 'utility_vector',
+      grenade,
+      origin: { x: Math.max(0, Math.min(1024, round1(fx))), y: Math.max(0, Math.min(1024, round1(fy))) },
+      landing: { x: Math.max(0, Math.min(1024, round1(tx))), y: Math.max(0, Math.min(1024, round1(ty))) },
+      radius: GRENADE_DEFAULT_RADII[grenade] || 28,
+      level,
+      side,
+    };
+    if (phase) {
+      vec.phase = phase;
+      vec.offset_sec = offsetSec;
+    }
+    if (VALID_THROW_STYLES_SET.has(el.throw_style)) {
+      vec.throw_style = el.throw_style;
+    }
+    if (VALID_INVENTORY_ENUM_SET.has(el.inventory_check)) {
+      vec.inventory_check = el.inventory_check;
+    }
+    const label = sanitizeShortLabel(el.label || el.toCallout || grenade);
+    if (label) vec.label = label;
+    attachOptionalV2Meta(vec, el);
+    dedupePush(layers.utility, seenIds, vec, STRAT_LIMITS.maxUtilityVectors);
+    return;
+  }
+
+  if (kind === 'sightline_cone' || kind === 'hold_angle') {
+    const px = toFiniteNumber(el.x ?? el.position?.x);
+    const py = toFiniteNumber(el.y ?? el.position?.y);
+    if (px === null || py === null) return;
+    const rawLen = toFiniteNumber(el.length_px) ?? DEFAULT_SIGHTLINE_LENGTH_PX;
+    const cone = {
+      id: sanitizeIdToken(el.id, `sug_fov_${layers.sightlines.length + 1}`),
+      kind: 'sightline_cone',
+      position: { x: Math.max(0, Math.min(1024, round1(px))), y: Math.max(0, Math.min(1024, round1(py))) },
+      angle_deg: Math.max(-360, Math.min(360, round1(toFiniteNumber(el.angle_deg) ?? 0))),
+      fov_deg: Math.max(5, Math.min(140, round1(toFiniteNumber(el.fov_deg) ?? DEFAULT_SIGHTLINE_FOV_DEG))),
+      length_px: Math.max(20, Math.min(420, round1(rawLen))),
+      opacity: 0.28,
+      level,
+      side,
+      color: side === 'CT' ? '#38bdf8' : '#f59e0b',
+    };
+    const label = sanitizeShortLabel(el.label || el.aimAtCallout || el.actorLabel || '');
+    if (label) cone.label = label;
+    attachOptionalV2Meta(cone, el);
+    dedupePush(layers.sightlines, seenIds, cone, STRAT_LIMITS.maxSightlines);
+    return;
+  }
+
+  if (kind === 'token' || kind === 'player') {
+    const x = toFiniteNumber(el.x);
+    const y = toFiniteNumber(el.y);
+    if (x === null || y === null) return;
+    tokenCounter[side] += 1;
+    const tokLabel = resolveCanonicalTokenLabel(el.label || el.actorSlot, side, tokenCounter[side]);
+    const tokSide = tokLabel.startsWith('CT') ? 'CT' : 'T';
+    const token = {
+      id: sanitizeIdToken(el.id, `sug_tok_${layers.suggested.length + 1}`),
+      kind: 'token',
+      label: tokLabel,
+      side: tokSide,
+      x: Math.max(0, Math.min(1024, round1(x))),
+      y: Math.max(0, Math.min(1024, round1(y))),
+      level,
+    };
+    attachOptionalV2Meta(token, el);
+    dedupePush(layers.suggested, seenIds, token, STRAT_LIMITS.maxSuggestedItems);
+    return;
+  }
+
+  if (kind === 'timing_marker') {
+    const x = toFiniteNumber(el.x ?? el.position?.x);
+    const y = toFiniteNumber(el.y ?? el.position?.y);
+    if (x === null || y === null) return;
+    const tmPhase = phase || 'phase_1';
+    const tm = {
+      id: sanitizeIdToken(el.id, `sug_tm_${layers.timing.length + 1}`),
+      kind: 'timing_marker',
+      phase: tmPhase,
+      offset_sec: STRAT_PHASE_DEFAULT_OFFSETS_SEC[tmPhase],
+      position: { x: Math.max(0, Math.min(1024, round1(x))), y: Math.max(0, Math.min(1024, round1(y))) },
+      level,
+      side,
+      label: sanitizeShortLabel(el.label || `+${STRAT_PHASE_DEFAULT_OFFSETS_SEC[tmPhase]}s`) || '+0s',
+    };
+    attachOptionalV2Meta(tm, el);
+    dedupePush(layers.timing, seenIds, tm, STRAT_LIMITS.maxTimingMarkers);
+    return;
+  }
+
+  if (kind === 'bomb') {
+    const x = toFiniteNumber(el.x);
+    const y = toFiniteNumber(el.y);
+    if (x === null || y === null) return;
+    const bomb = {
+      id: sanitizeIdToken(el.id, `sug_bomb_${layers.suggested.length + 1}`),
+      kind: 'bomb',
+      x: Math.max(0, Math.min(1024, round1(x))),
+      y: Math.max(0, Math.min(1024, round1(y))),
+      level,
+      state: ['dropped', 'planted', 'carried'].includes(el.state) ? el.state : 'dropped',
+    };
+    attachOptionalV2Meta(bomb, el);
+    dedupePush(layers.suggested, seenIds, bomb, STRAT_LIMITS.maxSuggestedItems);
+    return;
+  }
+
+  if (kind === 'text') {
+    const x = toFiniteNumber(el.x);
+    const y = toFiniteNumber(el.y);
+    const text = sanitizeShortLabel(el.text || el.label || '', STRAT_LIMITS.maxTextLen);
+    if (x === null || y === null || !text) return;
+    dedupePush(
+      layers.suggested,
+      seenIds,
+      {
+        id: sanitizeIdToken(el.id, `sug_txt_${layers.suggested.length + 1}`),
+        kind: 'text',
+        text,
+        color: '#edf2f5',
+        x: Math.max(0, Math.min(1024, round1(x))),
+        y: Math.max(0, Math.min(1024, round1(y))),
+        level,
+      },
+      STRAT_LIMITS.maxSuggestedItems
+    );
+    return;
+  }
+
+  if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
+    const x = toFiniteNumber(el.x);
+    const y = toFiniteNumber(el.y);
+    if (x === null || y === null) return;
+    const stamp = {
+      id: sanitizeIdToken(el.id, `sug_${kind}_${layers.suggested.length + 1}`),
+      kind,
+      x: Math.max(0, Math.min(1024, round1(x))),
+      y: Math.max(0, Math.min(1024, round1(y))),
+      level,
+      radius: Math.max(6, Math.min(120, toFiniteNumber(el.radius) ?? GRENADE_DEFAULT_RADII[kind] ?? 28)),
+    };
+    if (phase) {
+      stamp.phase = phase;
+      stamp.offset_sec = offsetSec;
+    }
+    const label = sanitizeShortLabel(el.label || '');
+    if (label) stamp.label = label;
+    dedupePush(layers.suggested, seenIds, stamp, STRAT_LIMITS.maxSuggestedItems);
+  }
+}
+
+function aggregateInventoryCheck(utilityItems, rejectedReasons) {
+  if (rejectedReasons.some((r) => r.errorCode === 'UTILITY_NOT_IN_INVENTORY')) {
+    const hasVerified = utilityItems.some((u) => u.inventory_check === 'verified');
+    return hasVerified ? 'partial' : 'unverified';
+  }
+  if (!utilityItems.length) return 'unverified';
+  const states = utilityItems.map((u) => u.inventory_check || 'unverified');
+  const hasVerified = states.includes('verified');
+  const hasTemplate = states.includes('template_requires_buy');
+  const hasUnverified = states.includes('unverified');
+  if (hasVerified && !hasTemplate && !hasUnverified) return 'verified';
+  if (hasVerified && (hasTemplate || hasUnverified)) return 'partial';
+  if (hasTemplate) return 'template_requires_buy';
+  return 'unverified';
+}
+
+function buildSourceContextV2(anchor, groundedBefore) {
+  if (!anchor && !groundedBefore?.available) return null;
+  const ctx = {};
+  const sourcePage = VALID_SOURCE_PAGES_SET.has(anchor?.source_page)
+    ? anchor.source_page
+    : (groundedBefore?.grounding_fidelity === 'live_snapshot' ? 'replay_2d' : 'coach');
+  ctx.source_page = sourcePage;
+  if (typeof anchor?.matchId === 'string' && anchor.matchId.trim()) {
+    ctx.matchId = anchor.matchId.trim().slice(0, 128);
+  }
+  const rn = anchor?.roundNumber ?? groundedBefore?.roundNumber;
+  if (Number.isInteger(rn) && rn >= 1 && rn <= 60) ctx.roundNumber = rn;
+  const tk = anchor?.tick ?? groundedBefore?.tick;
+  if (Number.isInteger(tk) && tk >= 0 && tk <= 2000000) ctx.tick = tk;
+  const sc = anchor?.sec ?? groundedBefore?.sec;
+  if (typeof sc === 'number' && Number.isFinite(sc) && sc >= 0 && sc <= 180) {
+    ctx.sec = round1(sc);
+  }
+  if (typeof anchor?.criticalMomentId === 'string' && SAFE_ID_RE.test(anchor.criticalMomentId.trim())) {
+    ctx.criticalMomentId = anchor.criticalMomentId.trim().slice(0, 96);
+  }
+  const focusId = anchor?.focusPlayerId ?? groundedBefore?.focusPlayerId;
+  if (typeof focusId === 'string' && focusId.trim()) {
+    ctx.focusPlayerId = focusId.trim().slice(0, 80);
+  }
+  const callout = sanitizeShortLabel(anchor?.callout || '', 60);
+  if (callout) ctx.callout = callout;
+  return Object.keys(ctx).length ? ctx : null;
+}
+
+/**
+ * Action 3.2.3 — Full deterministic compiler pipeline:
+ *   1. Injects real `Before` scene (`buildGroundedBeforeScene`).
+ *   2. Resolves semantic `actions[]` (or legacy `elements[]` for backward compat).
+ *   3. Runs `spatial-validator.js` (bounds, snap, A* + RDP, sightline clipping,
+ *      utility inventory guard, rotation duration & dead-player guards).
+ *   4. Emits a `strat.schema.v2` (`v2.1`) `compiledBoardDoc` + structured `rejectedReasons[]`
+ *      for the Phase 4 Self-Correction loop.
+ */
+export function compileStratDiagramToolCall({
+  toolArgs = {},
+  deepDoc = null,
+  overviewDoc = null,
+  coachSceneContext = null,
+  scope = 'solo',
+  nowIso = null,
+} = {}) {
+  const safeScope = scope === 'club' ? 'club' : 'solo';
+  const { mapInfo, groundedBefore, effectiveLevel, anchor } = resolveBeforeSceneForStrat({
+    toolArgs,
+    deepDoc,
+    overviewDoc,
+    coachSceneContext,
+  });
+
+  const hasSemanticActions = Array.isArray(toolArgs?.actions) && toolArgs.actions.length > 0;
+  const hasLegacyElements = Array.isArray(toolArgs?.elements) && toolArgs.elements.length > 0;
+  const defaultSide = normalizeSide(toolArgs?.side, 'T');
+
+  let rawElements = [];
+  const rejectedReasons = [];
+  const collectedWarnings = [];
+  const pushWarning = (w) => {
+    const clean = sanitizeShortLabel(w, STRAT_LIMITS.maxGroundingWarningLen);
+    if (clean && !collectedWarnings.includes(clean) && collectedWarnings.length < MAX_GROUNDING_WARNINGS) {
+      collectedWarnings.push(clean);
+    }
+  };
+
+  if (hasSemanticActions) {
+    const resolved = resolveSemanticActionsToRawElements({
+      toolArgs: { ...toolArgs, mapSlug: toolArgs?.mapSlug || mapInfo.mapSlug },
+      groundedBefore,
+      preferredLevel: effectiveLevel,
+    });
+    rawElements = resolved.rawElements;
+    for (const u of resolved.unresolvedActions) {
+      rejectedReasons.push({
+        source: 'semantic_resolver',
+        id: `action_${u.step}_${u.index + 1}`,
+        step: u.step,
+        kind: u.kind,
+        errorCode: u.errorCode,
+        reason: u.reason,
+      });
+    }
+    for (const w of resolved.warnings) pushWarning(w);
+  } else if (hasLegacyElements) {
+    rawElements = normalizeLegacyElementsToRaw(
+      toolArgs.elements,
+      defaultSide,
+      effectiveLevel,
+      mapInfo.isMultiLevel
+    );
+  } else {
+    rejectedReasons.push({
+      source: 'compiler',
+      id: 'actions',
+      step: null,
+      kind: 'actions',
+      errorCode: 'MISSING_REQUIRED_FIELD',
+      reason: 'Neither actions[] nor legacy elements[] were provided to strat-compiler.',
+    });
+  }
+
+  const validatorMode =
+    String(toolArgs?.mode || '').trim().toLowerCase() === UTILITY_MODES.NEXT_ROUND_TEMPLATE
+      ? UTILITY_MODES.NEXT_ROUND_TEMPLATE
+      : UTILITY_MODES.STRICT_CURRENT_MOMENT;
+
+  const spatialRes = validateSpatialElements(mapInfo.mapName, rawElements, {
+    mode: validatorMode,
+    defaultLevel: effectiveLevel,
+    groundedBefore,
+    focusInventory: groundedBefore?.focusInventory ?? null,
+    focusPlayerId: groundedBefore?.focusPlayerId ?? null,
+    focusSlot: groundedBefore?.focusPlayer?.slotLabel ?? null,
+    routeAStar: true,
+  });
+
+  for (const r of spatialRes.rejected) {
+    rejectedReasons.push({
+      source: 'spatial_validator',
+      id: r.id || `el_${r.index ?? 0}`,
+      kind: r.kind || 'unknown',
+      errorCode: r.code || 'SPATIAL_REJECTED',
+      reason: r.reason || 'Rejected by spatial-validator',
+      ...(r.field ? { field: r.field } : {}),
+    });
+  }
+  for (const w of spatialRes.grounding_report?.warnings || []) {
+    pushWarning(w);
+  }
+
+  const seenIds = new Set();
+  const layers = {
+    actual: [],
+    suggested: [],
+    utility: [],
+    sightlines: [],
+    timing: [],
+  };
+
+  // Inject grounded Before scene layers (actual players/bomb/stamps + Before utility/sightlines)
+  for (const el of groundedBefore?.layers?.actual || []) {
+    dedupePush(layers.actual, seenIds, { ...el }, STRAT_LIMITS.maxActualItems);
+  }
+  for (const el of groundedBefore?.layers?.utility || []) {
+    dedupePush(layers.utility, seenIds, { ...el }, STRAT_LIMITS.maxUtilityVectors);
+  }
+  for (const el of groundedBefore?.layers?.sightlines || []) {
+    dedupePush(layers.sightlines, seenIds, { ...el }, STRAT_LIMITS.maxSightlines);
+  }
+
+  // Pack validated After elements into exact strat.schema.v2 v2.1 layers
+  const tokenCounter = { T: 0, CT: 0 };
+  const suggestedUtilityStart = layers.utility.length;
+  for (const el of spatialRes.accepted) {
+    packValidatedElementIntoLayers(el, layers, seenIds, {
+      isMultiLevel: mapInfo.isMultiLevel,
+      defaultSide,
+      tokenCounter,
+    });
+  }
+
+  const newAfterUtility = layers.utility.slice(suggestedUtilityStart);
+  const usedCalloutAnchor = rawElements.some(
+    (el) => typeof el.location_source === 'string' && el.location_source.includes('callout_catalog')
+  );
+  const groundingMode =
+    groundedBefore?.grounding_fidelity === 'live_snapshot' || groundedBefore?.grounding_fidelity === 'deep_snapshot'
+      ? 'demo_snapshot'
+      : usedCalloutAnchor
+        ? 'callout_anchored'
+        : 'schematic';
+
+  const invCheck = aggregateInventoryCheck(newAfterUtility, rejectedReasons);
+  const hasRealGrounding = groundingMode === 'demo_snapshot' || groundingMode === 'callout_anchored';
+  const confidence =
+    rejectedReasons.length > 0 || !hasRealGrounding
+      ? 'low'
+      : collectedWarnings.length > 0
+        ? 'medium'
+        : 'high';
+
+  const coachingSummary = sanitizeStratCoachingSummary({
+    ...(toolArgs?.problemSummary ? { problem_summary: toolArgs.problemSummary } : {}),
+    ...(toolArgs?.correctionSummary
+      ? { correction_summary: toolArgs.correctionSummary }
+      : (toolArgs?.notes || toolArgs?.title ? { correction_summary: toolArgs.notes || toolArgs.title } : {})),
+    ...(toolArgs?.expectedOutcome ? { expected_outcome: toolArgs.expectedOutcome } : {}),
+    grounding_mode: groundingMode,
+    inventory_check: invCheck,
+    confidence,
+  });
+
+  const groundingReport = sanitizeStratGroundingReport({
+    snapped_count: Math.min(STRAT_LIMITS.maxGroundingCount, spatialRes.grounding_report?.snapped_count ?? 0),
+    rejected_count: Math.min(STRAT_LIMITS.maxGroundingCount, rejectedReasons.length),
+    astar_routed_count: Math.min(STRAT_LIMITS.maxGroundingCount, spatialRes.grounding_report?.astar_routed_count ?? 0),
+    warnings: collectedWarnings,
+  });
+
+  const ts = typeof nowIso === 'string' && nowIso.trim() ? nowIso.trim() : new Date().toISOString();
+  const docId = sanitizeIdToken(
+    `strat_coach_${mapInfo.mapSlug}_${anchor?.roundNumber ?? 0}_${(anchor?.tick ?? 0) % 100000}`,
+    'strat_coach_draft'
+  );
+  const sourceContext = buildSourceContextV2(anchor, groundedBefore);
+  const hasActual = layers.actual.length > 0;
+  const compiledCount = spatialRes.accepted.length;
+
+  const compiledBoardDoc = {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    id: docId,
+    scope: safeScope,
+    title: sanitizeShortLabel(toolArgs?.title || `${mapInfo.mapSlug} Tactical Plan`, STRAT_LIMITS.maxTitleLen),
+    slug: mapInfo.mapSlug,
+    map: mapInfo.mapName,
+    level: mapInfo.isMultiLevel ? effectiveLevel : 'upper',
+    side: defaultSide,
+    source_context: sourceContext,
+    ...(hasActual ? { compare_mode: 'overlay' } : {}),
+    is_coach_draft: true,
+    layers,
+    layer_visibility: { ...DEFAULT_STRAT_LAYER_VISIBILITY },
+    ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
+    ...(groundingReport ? { grounding_report: groundingReport } : {}),
+    notes: sanitizeShortLabel(toolArgs?.notes || '', STRAT_LIMITS.maxNotesLen),
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  const ok = compiledCount > 0 && rejectedReasons.length === 0;
+  const needsCorrection = rejectedReasons.length > 0;
+  const status = ok
+    ? 'compiled'
+    : compiledCount > 0
+      ? 'partial_with_rejections'
+      : 'needs_correction';
+
+  return {
+    ok,
+    needsCorrection,
+    status,
+    compilerVersion: STRAT_COMPILER_VERSION,
+    compiledBoardDoc: compiledCount > 0 || hasActual ? compiledBoardDoc : null,
+    rejectedReasons,
+    groundingReport,
+    coachingSummary,
+    groundedBefore,
+    warnings: collectedWarnings,
+  };
+}
+

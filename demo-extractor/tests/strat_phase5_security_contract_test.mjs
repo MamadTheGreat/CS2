@@ -735,6 +735,104 @@ export async function runStratPhase5SecurityContractTests({ quiet = false } = {}
     pass('6. Service Worker CACHE_NAME >= v177 verified', `v${swVer}`);
   }
 
+  // -------------------------------------------------------------------------
+  // 7. v8.0 Action 3.3.2 — Semantic Field XSS, Hard Bounds & actions[] Isolation
+  // -------------------------------------------------------------------------
+  {
+    const xssCall = validateCoachToolCall({
+      name: 'draw_strat_diagram',
+      arguments: {
+        mapSlug: 'mirage',
+        side: 'T',
+        title: '<script>alert(1)</script>Mid Plan',
+        problemSummary: '<img src=x onerror=alert(1)>Stalled at Top Mid without cover.',
+        correctionSummary: '<svg onload=alert(2)>Smoke Window and scale fast.',
+        expectedOutcome: '<b>Safer entry</b> into A site.',
+        sourceAnchor: { matchId: 'solo_m_1', roundNumber: 5, callout: '<b>Top Mid</b>' },
+        actions: [
+          {
+            step: 1,
+            side: 'T',
+            kind: 'move_player',
+            actorLabel: 'T1',
+            fromCallout: 'T Spawn',
+            toCallout: '<img onerror=alert(3)>Top Mid',
+            reason: '<script>evil()</script>Take safe Mid control with utility.',
+          },
+        ],
+      },
+    });
+    assert.equal(xssCall.ok, true, 'XSS payload must be sanitized cleanly without crashing');
+    for (const sanitizedVal of [
+      xssCall.args.title,
+      xssCall.args.problemSummary,
+      xssCall.args.correctionSummary,
+      xssCall.args.expectedOutcome,
+      xssCall.args.sourceAnchor.callout,
+      xssCall.args.actions[0].reason,
+      xssCall.args.actions[0].toCallout,
+    ]) {
+      assert.ok(!sanitizedVal.includes('<') && !sanitizedVal.includes('>'), `Angle brackets must be stripped: ${sanitizedVal}`);
+    }
+
+    // NaN / Infinity / -9999 must be rejected loudly without silent clamping
+    for (const badCoord of [Number.NaN, Infinity, -Infinity, -9999, 9999]) {
+      const badAction = validateCoachToolCall({
+        name: 'draw_strat_diagram',
+        arguments: {
+          mapSlug: 'mirage',
+          side: 'T',
+          title: 'Bad Coord Test',
+          problemSummary: 'Testing hard coordinate bounds.',
+          correctionSummary: 'Reject invalid numbers without silent clamping.',
+          actions: [
+            {
+              step: 1,
+              kind: 'place_marker',
+              markerKind: 'timing_marker',
+              x: badCoord,
+              y: 500,
+              label: 'Bad',
+              reason: 'Must be rejected with INVALID_COORDINATE error code.',
+            },
+          ],
+        },
+      });
+      assert.equal(badAction.ok, false, `Expected rejection for x=${String(badCoord)}`);
+      assert.equal(badAction.errorCode, 'INVALID_COORDINATE');
+    }
+
+    // Ownership guard blocks club leaks inside v8.0 actions[] & problemSummary in solo_pro
+    const soloPolicy = resolveCoachSpacePolicy({ role: 'public_user', isLobbyMember: false, player: { id: 'fb_332' } }, 'personal');
+    const leakyAction = validateCoachToolCall({
+      name: 'draw_strat_diagram',
+      arguments: {
+        mapSlug: 'mirage',
+        side: 'T',
+        title: 'Clean Title',
+        problemSummary: 'Entry timing lacked smoke support.',
+        correctionSummary: 'Throw smoke before crossing.',
+        actions: [
+          {
+            step: 1,
+            side: 'T',
+            kind: 'move_player',
+            actorLabel: 'T1',
+            toCallout: 'Top Mid',
+            reason: 'Copy فرتنگ execute timing into Mid.',
+          },
+        ],
+      },
+    });
+    assert.equal(leakyAction.ok, true);
+    const blocked = validateCoachActionOwnershipAndScope(leakyAction, { spacePolicy: soloPolicy });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.errorCode, 'CLUB_LEAK_BLOCKED');
+    assert.equal(blocked.details.field, 'actions[0].reason');
+
+    pass('7. v8.0 semantic XSS sanitization, non-clamped bad numeric rejections & actions[] club isolation verified');
+  }
+
   if (!quiet) {
     console.log('===========================================================');
     console.log(`Summary: ${checks.length} passed, 0 failed.`);

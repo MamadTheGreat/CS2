@@ -60,6 +60,18 @@ export const STRAT_SOURCE_PAGES = Object.freeze([
   'dashboard',
   'radar_overview',
 ]);
+export const STRAT_GROUNDING_MODES = Object.freeze([
+  'demo_snapshot',
+  'callout_anchored',
+  'schematic',
+]);
+export const STRAT_INVENTORY_CHECK_VALUES = Object.freeze([
+  'verified',
+  'partial',
+  'template_requires_buy',
+  'unverified',
+]);
+export const STRAT_CONFIDENCE_LEVELS = Object.freeze(['high', 'medium', 'low']);
 export const STRAT_LIMITS = Object.freeze({
   canvasMin: 0,
   canvasMax: 1024,
@@ -76,10 +88,111 @@ export const STRAT_LIMITS = Object.freeze({
   maxNotesLen: 600,
   maxTextLen: 48,
   maxLabelLen: 40,
+  maxStepOrder: 12,
+  maxReasonLen: 160,
+  maxCalloutAnchorLen: 48,
+  maxProblemSummaryLen: 220,
+  maxCorrectionSummaryLen: 280,
+  maxExpectedOutcomeLen: 200,
+  maxGroundingWarnings: 8,
+  maxGroundingWarningLen: 64,
+  maxGroundingCount: 500,
 });
 
 const MULTI_LEVEL_SET = new Set(STRAT_MULTI_LEVEL_MAP_SLUGS);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const GROUNDING_MODE_SET = new Set(STRAT_GROUNDING_MODES);
+const INVENTORY_CHECK_SET = new Set(STRAT_INVENTORY_CHECK_VALUES);
+const CONFIDENCE_LEVEL_SET = new Set(STRAT_CONFIDENCE_LEVELS);
+const COACHING_SUMMARY_KEYS = new Set([
+  'problem_summary',
+  'correction_summary',
+  'expected_outcome',
+  'grounding_mode',
+  'inventory_check',
+  'confidence',
+]);
+const GROUNDING_REPORT_KEYS = new Set([
+  'snapped_count',
+  'rejected_count',
+  'astar_routed_count',
+  'warnings',
+]);
+
+function stripUnsafeControlChars(str) {
+  let out = '';
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if ((code >= 0 && code <= 31) || code === 127) {
+      out += ' ';
+      continue;
+    }
+    if ((code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) {
+      continue;
+    }
+    const ch = str[i];
+    if (ch === '<' || ch === '>') continue;
+    out += ch;
+  }
+  return out.replace(/\s+/g, ' ');
+}
+
+function isPlainObjectSafe(val) {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const proto = Object.getPrototypeOf(val);
+  return proto === Object.prototype || proto === null;
+}
+
+export function sanitizeStratCoachingSummary(raw) {
+  if (!isPlainObjectSafe(raw)) return null;
+  if (findForbiddenPrototypeKeys(raw).length > 0) return null;
+  const out = {};
+  if (typeof raw.problem_summary === 'string') {
+    const s = stripUnsafeControlChars(raw.problem_summary).trim().slice(0, STRAT_LIMITS.maxProblemSummaryLen);
+    if (s) out.problem_summary = s;
+  }
+  if (typeof raw.correction_summary === 'string') {
+    const s = stripUnsafeControlChars(raw.correction_summary).trim().slice(0, STRAT_LIMITS.maxCorrectionSummaryLen);
+    if (s) out.correction_summary = s;
+  }
+  if (typeof raw.expected_outcome === 'string') {
+    const s = stripUnsafeControlChars(raw.expected_outcome).trim().slice(0, STRAT_LIMITS.maxExpectedOutcomeLen);
+    if (s) out.expected_outcome = s;
+  }
+  if (typeof raw.grounding_mode === 'string' && GROUNDING_MODE_SET.has(raw.grounding_mode)) {
+    out.grounding_mode = raw.grounding_mode;
+  }
+  if (typeof raw.inventory_check === 'string' && INVENTORY_CHECK_SET.has(raw.inventory_check)) {
+    out.inventory_check = raw.inventory_check;
+  }
+  if (typeof raw.confidence === 'string' && CONFIDENCE_LEVEL_SET.has(raw.confidence)) {
+    out.confidence = raw.confidence;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+export function sanitizeStratGroundingReport(raw) {
+  if (!isPlainObjectSafe(raw)) return null;
+  if (findForbiddenPrototypeKeys(raw).length > 0) return null;
+  const out = {};
+  for (const key of ['snapped_count', 'rejected_count', 'astar_routed_count']) {
+    const v = raw[key];
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= STRAT_LIMITS.maxGroundingCount) {
+      out[key] = v;
+    }
+  }
+  if (Array.isArray(raw.warnings)) {
+    const warnings = [];
+    for (let i = 0; i < raw.warnings.length && warnings.length < STRAT_LIMITS.maxGroundingWarnings; i += 1) {
+      const w = raw.warnings[i];
+      if (typeof w !== 'string') continue;
+      const clean = stripUnsafeControlChars(w).trim().slice(0, STRAT_LIMITS.maxGroundingWarningLen);
+      if (clean && !warnings.includes(clean)) warnings.push(clean);
+    }
+    out.warnings = warnings;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 export const DEFAULT_STRAT_LAYER_VISIBILITY = Object.freeze({
   actual: true,
@@ -196,12 +309,100 @@ export function validateStratSemanticInvariants(doc) {
           errs.push(`token "${it.label}" in ${section} must have side "${expectedSide}", got "${it.side}"`);
         }
       }
+      if (it.step_order !== undefined) {
+        if (
+          typeof it.step_order !== 'number'
+          || !Number.isInteger(it.step_order)
+          || it.step_order < 1
+          || it.step_order > STRAT_LIMITS.maxStepOrder
+        ) {
+          errs.push(`element "${it.id || i}" in ${section} has invalid step_order (must be integer 1..${STRAT_LIMITS.maxStepOrder})`);
+        }
+      }
+      if (it.reason !== undefined) {
+        if (typeof it.reason !== 'string' || it.reason.length > STRAT_LIMITS.maxReasonLen) {
+          errs.push(`element "${it.id || i}" in ${section} has invalid reason (string <= ${STRAT_LIMITS.maxReasonLen} chars)`);
+        }
+      }
+      if (it.callout_anchor !== undefined) {
+        if (typeof it.callout_anchor !== 'string' || it.callout_anchor.length > STRAT_LIMITS.maxCalloutAnchorLen) {
+          errs.push(`element "${it.id || i}" in ${section} has invalid callout_anchor (string <= ${STRAT_LIMITS.maxCalloutAnchorLen} chars)`);
+        }
+      }
+      if (it.kind === 'utility_vector' && it.inventory_check !== undefined) {
+        if (typeof it.inventory_check !== 'string' || !INVENTORY_CHECK_SET.has(it.inventory_check)) {
+          errs.push(`utility_vector "${it.id || i}" in ${section} has invalid inventory_check "${String(it.inventory_check)}"`);
+        }
+      }
     }
   };
 
   if (kind === 'v2') {
     if (doc.scope === 'solo' && doc.author !== undefined) {
       errs.push('scope "solo" must not include club "author" metadata');
+    }
+
+    if (doc.coaching_summary !== undefined) {
+      if (!isPlainObjectSafe(doc.coaching_summary)) {
+        errs.push('coaching_summary must be a plain object');
+      } else {
+        for (const k of Object.getOwnPropertyNames(doc.coaching_summary)) {
+          if (!COACHING_SUMMARY_KEYS.has(k)) {
+            errs.push(`coaching_summary contains unknown field "${k}"`);
+          }
+        }
+        const cs = doc.coaching_summary;
+        if (cs.problem_summary !== undefined && (typeof cs.problem_summary !== 'string' || cs.problem_summary.length > STRAT_LIMITS.maxProblemSummaryLen)) {
+          errs.push(`coaching_summary.problem_summary must be a string <= ${STRAT_LIMITS.maxProblemSummaryLen} chars`);
+        }
+        if (cs.correction_summary !== undefined && (typeof cs.correction_summary !== 'string' || cs.correction_summary.length > STRAT_LIMITS.maxCorrectionSummaryLen)) {
+          errs.push(`coaching_summary.correction_summary must be a string <= ${STRAT_LIMITS.maxCorrectionSummaryLen} chars`);
+        }
+        if (cs.expected_outcome !== undefined && (typeof cs.expected_outcome !== 'string' || cs.expected_outcome.length > STRAT_LIMITS.maxExpectedOutcomeLen)) {
+          errs.push(`coaching_summary.expected_outcome must be a string <= ${STRAT_LIMITS.maxExpectedOutcomeLen} chars`);
+        }
+        if (cs.grounding_mode !== undefined && (typeof cs.grounding_mode !== 'string' || !GROUNDING_MODE_SET.has(cs.grounding_mode))) {
+          errs.push(`coaching_summary.grounding_mode "${String(cs.grounding_mode)}" is invalid`);
+        }
+        if (cs.inventory_check !== undefined && (typeof cs.inventory_check !== 'string' || !INVENTORY_CHECK_SET.has(cs.inventory_check))) {
+          errs.push(`coaching_summary.inventory_check "${String(cs.inventory_check)}" is invalid`);
+        }
+        if (cs.confidence !== undefined && (typeof cs.confidence !== 'string' || !CONFIDENCE_LEVEL_SET.has(cs.confidence))) {
+          errs.push(`coaching_summary.confidence "${String(cs.confidence)}" is invalid`);
+        }
+      }
+    }
+
+    if (doc.grounding_report !== undefined) {
+      if (!isPlainObjectSafe(doc.grounding_report)) {
+        errs.push('grounding_report must be a plain object');
+      } else {
+        for (const k of Object.getOwnPropertyNames(doc.grounding_report)) {
+          if (!GROUNDING_REPORT_KEYS.has(k)) {
+            errs.push(`grounding_report contains unknown field "${k}"`);
+          }
+        }
+        const gr = doc.grounding_report;
+        for (const countKey of ['snapped_count', 'rejected_count', 'astar_routed_count']) {
+          if (gr[countKey] !== undefined) {
+            if (typeof gr[countKey] !== 'number' || !Number.isInteger(gr[countKey]) || gr[countKey] < 0 || gr[countKey] > STRAT_LIMITS.maxGroundingCount) {
+              errs.push(`grounding_report.${countKey} must be an integer 0..${STRAT_LIMITS.maxGroundingCount}`);
+            }
+          }
+        }
+        if (gr.warnings !== undefined) {
+          if (!Array.isArray(gr.warnings) || gr.warnings.length > STRAT_LIMITS.maxGroundingWarnings) {
+            errs.push(`grounding_report.warnings must be an array with <= ${STRAT_LIMITS.maxGroundingWarnings} items`);
+          } else {
+            for (let i = 0; i < gr.warnings.length; i += 1) {
+              const w = gr.warnings[i];
+              if (typeof w !== 'string' || w.length < 1 || w.length > STRAT_LIMITS.maxGroundingWarningLen) {
+                errs.push(`grounding_report.warnings[${i}] must be a non-empty string <= ${STRAT_LIMITS.maxGroundingWarningLen} chars`);
+              }
+            }
+          }
+        }
+      }
     }
 
     const layers = doc.layers && typeof doc.layers === 'object' ? doc.layers : {};
