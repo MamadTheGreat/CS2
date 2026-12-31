@@ -393,7 +393,7 @@ function extractMovePlayerEndpoints(el) {
     toPt = {
       x: el.toX !== undefined ? el.toX : el.x2,
       y: el.toY !== undefined ? el.toY : el.y2,
-      level: el.toLevel ?? el.level,
+      level: el.toLevel ?? el.targetLevel ?? el.level,
     };
   }
 
@@ -1154,7 +1154,7 @@ function extractUtilityEndpoints(el) {
     landingPt = {
       x: el.toX !== undefined ? el.toX : el.x2,
       y: el.toY !== undefined ? el.toY : el.y2,
-      level: el.toLevel ?? el.level,
+      level: el.toLevel ?? el.landingLevel ?? el.level,
     };
   }
 

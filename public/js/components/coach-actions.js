@@ -27,8 +27,14 @@ import {
   convertCoachStratDiagramToBoardDoc,
   renderStratBoardSvgMarkup,
   setPendingStratBoardDraft,
+  validateStratImportPayload,
 } from './strat-board.js';
 import { addPracticeTodos } from './todo-card.js';
+import {
+  hasForbiddenStratKey,
+  sanitizeCoachingSummaryV2,
+  sanitizeGroundingReportV2,
+} from './strat-board-state.js';
 
 export const COACH_ACTION_CARD_CONTRACT_VERSION = '6.0.0';
 
@@ -1417,6 +1423,174 @@ function normalizeStratElementsList(rawElements, maxItems = 40) {
   return elements;
 }
 
+const STRAT_STEP_GLYPHS = Object.freeze(['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']);
+const PHASE_DEFAULT_SEC = Object.freeze({ phase_1: 0, phase_2: 3, phase_3: 6 });
+
+function formatStratStepGlyph(stepOrder) {
+  const n = Math.round(Number(stepOrder));
+  if (Number.isInteger(n) && n >= 1 && n <= 10) return STRAT_STEP_GLYPHS[n - 1];
+  return String(Math.max(1, Number.isFinite(n) ? n : 1));
+}
+
+function normalizeStratStepKind(rawItem) {
+  if (!rawItem || typeof rawItem !== 'object') return 'other';
+  const kind = String(rawItem.kind || rawItem.type || '').trim().toLowerCase();
+  const grenade = String(rawItem.grenade || '').trim().toLowerCase();
+  if (['smoke', 'flash', 'molotov', 'he', 'decoy'].includes(grenade)) return grenade;
+  if (['smoke', 'flash', 'molotov', 'he', 'decoy'].includes(kind)) return kind;
+  if (kind === 'arrow' || kind === 'move_player') return 'move';
+  if (kind === 'sightline_cone' || kind === 'hold_angle') return 'angle';
+  if (kind === 'timing_marker' || kind === 'place_marker') return 'marker';
+  if (kind === 'bomb') return 'bomb';
+  if (kind === 'throw_utility' || kind === 'utility_vector') return 'smoke';
+  return 'other';
+}
+
+function getStratStepKindLabel(kind, locale) {
+  const isFa = locale === 'fa';
+  const map = {
+    move: ['chat.propStratStepMove', isFa ? 'حرکت' : 'Move'],
+    smoke: ['chat.propStratStepSmoke', isFa ? 'اسموک' : 'Smoke'],
+    flash: ['chat.propStratStepFlash', isFa ? 'فلش' : 'Flash'],
+    molotov: ['chat.propStratStepMolotov', isFa ? 'مولوتف' : 'Molotov'],
+    he: ['chat.propStratStepHe', isFa ? 'نارنجک HE' : 'HE Grenade'],
+    decoy: ['chat.propStratStepDecoy', isFa ? 'دیکوی' : 'Decoy'],
+    angle: ['chat.propStratStepAngle', isFa ? 'زاویه' : 'Angle'],
+    marker: ['chat.propStratStepMarker', isFa ? 'نشانه' : 'Marker'],
+    bomb: ['chat.propStratStepBomb', isFa ? 'بمب' : 'Bomb'],
+    other: ['chat.propStratStepOther', isFa ? 'اقدام' : 'Action'],
+  };
+  const entry = map[kind] || map.other;
+  return trChat(locale, entry[0], null, entry[1]);
+}
+
+function formatStratStepOffsetLabel(offsetSec) {
+  if (offsetSec === null || offsetSec === undefined || !Number.isFinite(Number(offsetSec))) return '';
+  const sec = Math.max(0, Math.min(180, Math.round(Number(offsetSec))));
+  return sec === 0 ? '0s' : `+${sec}s`;
+}
+
+function resolveStepOffsetSec(item) {
+  if (!item || typeof item !== 'object') return null;
+  if (item.offset_sec !== undefined && item.offset_sec !== null && Number.isFinite(Number(item.offset_sec))) {
+    return Math.max(0, Math.min(180, Math.round(Number(item.offset_sec))));
+  }
+  if (item.offsetSec !== undefined && item.offsetSec !== null && Number.isFinite(Number(item.offsetSec))) {
+    return Math.max(0, Math.min(180, Math.round(Number(item.offsetSec))));
+  }
+  const ph = String(item.phase || '').trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(PHASE_DEFAULT_SEC, ph)) return PHASE_DEFAULT_SEC[ph];
+  return null;
+}
+
+function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (let i = 0; i < list.length && out.length < maxItems; i += 1) {
+    const el = list[i];
+    if (!el || typeof el !== 'object' || Array.isArray(el)) continue;
+    const kind = String(el.kind || el.type || '').trim().toLowerCase();
+    const lbl = cleanUntrustedText(el.label || el.callout_anchor || '', 40);
+    if (kind === 'arrow' && Array.isArray(el.points) && el.points.length >= 2) {
+      const p0 = el.points[0];
+      const pN = el.points[el.points.length - 1];
+      const x = optNum(p0?.x, 0, 1024);
+      const y = optNum(p0?.y, 0, 1024);
+      const x2 = optNum(pN?.x, 0, 1024);
+      const y2 = optNum(pN?.y, 0, 1024);
+      if (x !== null && y !== null && x2 !== null && y2 !== null && Math.hypot(x2 - x, y2 - y) >= 6) {
+        out.push({ type: 'arrow', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, x2: Math.round(x2 * 10) / 10, y2: Math.round(y2 * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+      }
+      continue;
+    }
+    if (kind === 'utility_vector') {
+      const grenade = ['smoke', 'flash', 'molotov', 'he', 'decoy'].includes(String(el.grenade || '').toLowerCase()) ? String(el.grenade).toLowerCase() : 'smoke';
+      const ox = optNum(el.origin?.x, 0, 1024);
+      const oy = optNum(el.origin?.y, 0, 1024);
+      const lx = optNum(el.landing?.x, 0, 1024);
+      const ly = optNum(el.landing?.y, 0, 1024);
+      if (lx !== null && ly !== null) {
+        if (ox !== null && oy !== null && Math.hypot(lx - ox, ly - oy) >= 6) {
+          out.push({ type: 'arrow', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, x2: Math.round(lx * 10) / 10, y2: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        }
+        out.push({ type: grenade, x: Math.round(lx * 10) / 10, y: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+      }
+      continue;
+    }
+    if (kind === 'sightline_cone') {
+      const ox = optNum(el.origin?.x ?? el.x, 0, 1024);
+      const oy = optNum(el.origin?.y ?? el.y, 0, 1024);
+      if (ox !== null && oy !== null) {
+        out.push({ type: 'token', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+      }
+      continue;
+    }
+    if (kind === 'timing_marker') {
+      const mx = optNum(el.x, 0, 1024);
+      const my = optNum(el.y, 0, 1024);
+      if (mx !== null && my !== null) {
+        out.push({ type: 'token', x: Math.round(mx * 10) / 10, y: Math.round(my * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+      }
+      continue;
+    }
+    if (ALLOWED_STRAT_EL_TYPES.has(kind)) {
+      const px = optNum(el.x, 0, 1024);
+      const py = optNum(el.y, 0, 1024);
+      if (px !== null && py !== null) {
+        out.push({ type: kind, x: Math.round(px * 10) / 10, y: Math.round(py * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+      }
+    }
+  }
+  return out.slice(0, maxItems);
+}
+
+function extractStratStepsList(rawCompiledLayers, rawActions, rawElements) {
+  const candidates = [];
+  if (rawCompiledLayers && typeof rawCompiledLayers === 'object' && !Array.isArray(rawCompiledLayers)) {
+    for (const layerKey of ['suggested', 'utility', 'sightlines', 'timing']) {
+      const list = Array.isArray(rawCompiledLayers[layerKey]) ? rawCompiledLayers[layerKey] : [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const hasReason = typeof item.reason === 'string' && item.reason.trim().length > 0;
+        const hasStep = Number.isInteger(item.step_order) && item.step_order >= 1 && item.step_order <= 10;
+        if (!hasReason && !hasStep) continue;
+        candidates.push(item);
+      }
+    }
+  }
+  if (!candidates.length && Array.isArray(rawActions)) {
+    for (const item of rawActions) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      candidates.push(item);
+    }
+  }
+  if (!candidates.length && Array.isArray(rawElements)) {
+    for (const item of rawElements) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const hasReason = typeof item.reason === 'string' && item.reason.trim().length > 0;
+      const hasStep = Number.isInteger(item.step_order) && item.step_order >= 1 && item.step_order <= 10;
+      if (hasReason || hasStep) candidates.push(item);
+    }
+  }
+  const steps = [];
+  const seenKeys = new Set();
+  for (let i = 0; i < candidates.length && steps.length < 10; i += 1) {
+    const item = candidates[i];
+    const rawStep = Number(item.step_order);
+    const stepOrder = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10 ? rawStep : i + 1;
+    const kind = normalizeStratStepKind(item);
+    const offsetSec = resolveStepOffsetSec(item);
+    const callout = cleanUntrustedText(item.callout_anchor || item.toCallout || item.callout || item.target || item.at || '', 48);
+    const reason = cleanUntrustedText(item.reason || item.label || '', 160);
+    if (!reason && !callout) continue;
+    const dedupeKey = `${stepOrder}:${kind}:${reason}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+    steps.push({ stepOrder, kind, offsetSec, callout, reason });
+  }
+  steps.sort((a, b) => a.stepOrder - b.stepOrder);
+  return steps.slice(0, 10);
+}
 /**
  * Defensive client-side validation & normalization for Human-in-the-Loop proposal tools:
  *   - draw_strat_diagram (open_strat_board_draft)
@@ -1451,25 +1625,58 @@ export function normalizeCoachProposalAction(
     const side = String(rawArgs.side || '').trim().toUpperCase() === 'CT' ? 'CT' : 'T';
     const title = cleanUntrustedText(rawArgs.title || '', 80);
     if (!title) return null;
-    const notes = cleanUntrustedText(rawArgs.notes || '', 320);
-    const elements = normalizeStratElementsList(rawArgs.elements, 40);
+    const rawCompiledDoc = raw.compiledBoardDoc && typeof raw.compiledBoardDoc === 'object' && !Array.isArray(raw.compiledBoardDoc) && !hasForbiddenStratKey(raw.compiledBoardDoc)
+      ? raw.compiledBoardDoc
+      : null;
+    const rawCompiledLayers = rawCompiledDoc?.layers && typeof rawCompiledDoc.layers === 'object' && !Array.isArray(rawCompiledDoc.layers)
+      ? rawCompiledDoc.layers
+      : null;
+    const notes = cleanUntrustedText(rawArgs.notes || rawCompiledDoc?.notes || '', 600);
+    let elements = normalizeStratElementsList(rawArgs.elements, 40);
+    if (!elements.length && rawCompiledLayers) {
+      elements = [
+        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.suggested, 20),
+        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.utility, 12),
+        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.sightlines, 8),
+        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.timing, 8),
+      ].slice(0, 40);
+    }
     if (!elements.length) return null;
 
-    const beforeElements = normalizeStratElementsList(rawArgs.beforeElements || rawArgs.actualElements, 30);
+    let beforeElements = normalizeStratElementsList(rawArgs.beforeElements || rawArgs.actualElements, 30);
+    if (!beforeElements.length && rawCompiledLayers?.actual) {
+      beforeElements = derivePreviewElementsFromCompiledLayer(rawCompiledLayers.actual, 30);
+    }
+    const rawSummary = raw.coaching_summary || rawCompiledDoc?.coaching_summary || null;
+    const coachingSummary = rawSummary ? sanitizeCoachingSummaryV2(rawSummary) : null;
+    const rawGrounding = raw.grounding_report || rawCompiledDoc?.grounding_report || null;
+    const groundingReport = rawGrounding ? sanitizeGroundingReportV2(rawGrounding) : null;
+    const groundingNotice = cleanUntrustedText(raw.groundingNotice || '', 220);
+    const stratSteps = extractStratStepsList(rawCompiledLayers, rawArgs.actions, rawArgs.elements);
     let sourceContext = null;
-    if (rawArgs.sourceContext && typeof rawArgs.sourceContext === 'object' && !Array.isArray(rawArgs.sourceContext)) {
-      const srcMatchId = rawArgs.sourceContext.matchId ? safeId(rawArgs.sourceContext.matchId) : '';
-      const srcRound = optNum(rawArgs.sourceContext.roundNumber, 1, 60);
-      const srcTick = optNum(rawArgs.sourceContext.tick, 0, 2000000);
-      const srcCallout = cleanUntrustedText(rawArgs.sourceContext.callout || '', 60);
-      const srcCritId = rawArgs.sourceContext.criticalMomentId ? safeId(rawArgs.sourceContext.criticalMomentId) : '';
-      if (srcMatchId || srcRound !== null || srcTick !== null || srcCallout || srcCritId) {
+    const rawSourceCtx =
+      rawArgs.sourceContext && typeof rawArgs.sourceContext === 'object' && !Array.isArray(rawArgs.sourceContext)
+        ? rawArgs.sourceContext
+        : rawCompiledDoc?.source_context && typeof rawCompiledDoc.source_context === 'object' && !Array.isArray(rawCompiledDoc.source_context)
+          ? rawCompiledDoc.source_context
+          : null;
+    if (rawSourceCtx) {
+      const srcMatchId = rawSourceCtx.matchId ? safeId(rawSourceCtx.matchId) : '';
+      const srcRound = optNum(rawSourceCtx.roundNumber, 1, 60);
+      const srcTick = optNum(rawSourceCtx.tick, 0, 2000000);
+      const srcSec = optNum(rawSourceCtx.sec, 0, 180);
+      const srcCallout = cleanUntrustedText(rawSourceCtx.callout || '', 60);
+      const srcCritId = rawSourceCtx.criticalMomentId ? safeId(rawSourceCtx.criticalMomentId) : '';
+      const srcFocusPid = rawSourceCtx.focusPlayerId ? safeId(rawSourceCtx.focusPlayerId) : '';
+      if (srcMatchId || srcRound !== null || srcTick !== null || srcSec !== null || srcCallout || srcCritId || srcFocusPid) {
         sourceContext = {
           ...(srcMatchId ? { matchId: srcMatchId } : {}),
           ...(srcRound !== null ? { roundNumber: Math.round(srcRound) } : {}),
           ...(srcTick !== null ? { tick: Math.round(srcTick) } : {}),
+          ...(srcSec !== null ? { sec: Math.round(srcSec * 10) / 10 } : {}),
           ...(srcCallout ? { callout: srcCallout } : {}),
           ...(srcCritId ? { criticalMomentId: srcCritId } : {}),
+          ...(srcFocusPid ? { focusPlayerId: srcFocusPid } : {}),
         };
       }
     }
@@ -1489,7 +1696,7 @@ export function normalizeCoachProposalAction(
       ...(beforeElements.length ? { beforeElements } : {}),
       ...(sourceContext ? { sourceContext } : {}),
     };
-    if (isPublic && STATIC_CLUB_LEAK_RE.test(JSON.stringify(args))) return null;
+    if (isPublic && STATIC_CLUB_LEAK_RE.test(JSON.stringify({ args, coachingSummary, groundingReport, groundingNotice, stratSteps, compiledBoardDoc: rawCompiledDoc }))) return null;
 
     return {
       id,
@@ -1508,6 +1715,11 @@ export function normalizeCoachProposalAction(
       allowPublicUser: false,
       clubAccessAllowed: wantClub,
       args,
+      ...(rawCompiledDoc ? { compiledBoardDoc: rawCompiledDoc } : {}),
+      ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
+      ...(groundingReport ? { grounding_report: groundingReport } : {}),
+      ...(groundingNotice ? { groundingNotice } : {}),
+      ...(stratSteps.length ? { stratSteps } : {}),
     };
   }
 
@@ -1681,17 +1893,20 @@ export function renderCoachProposalCardsHtml(
       const actionType = act.actionType || resolveCanonicalCoachActionType(act.toolName);
 
       if (act.toolName === 'draw_strat_diagram') {
-        const hasBefore = Array.isArray(act.args.beforeElements) && act.args.beforeElements.length > 0;
+        const hasBefore = (Array.isArray(act.compiledBoardDoc?.layers?.actual) && act.compiledBoardDoc.layers.actual.length > 0) || (Array.isArray(act.args.beforeElements) && act.args.beforeElements.length > 0);
         const reqCompareMode = String(rawUi.compareMode || '').trim().toLowerCase();
         const activeCompareMode = hasBefore
           ? (['overlay', 'before', 'after'].includes(reqCompareMode) ? reqCompareMode : 'overlay')
           : 'after';
-        const boardDoc = convertCoachStratDiagramToBoardDoc(act.args, {
-          idPrefix: act.id.slice(0, 12),
-          docId: `strat_${act.id}`,
-          compareMode: activeCompareMode,
-          isCoachDraft: true,
-        });
+        const compiledDoc = act.compiledBoardDoc && typeof act.compiledBoardDoc === 'object' ? act.compiledBoardDoc : null;
+        const boardDoc = compiledDoc
+          ? { ...compiledDoc, compare_mode: activeCompareMode }
+          : convertCoachStratDiagramToBoardDoc(act.args, {
+              idPrefix: act.id.slice(0, 12),
+              docId: `strat_${act.id}`,
+              compareMode: activeCompareMode,
+              isCoachDraft: true,
+            });
         const clipId = `cs2SbPrev_${String(act.id).replace(/[^a-zA-Z0-9_-]/g, '')}_${idx}`;
         const svgPreview = renderStratBoardSvgMarkup(boardDoc, {
           clipId,
@@ -1700,8 +1915,15 @@ export function renderCoachProposalCardsHtml(
         });
         const mapLabel = formatMapLabel(act.args.mapSlug);
         const sideCls = act.args.side === 'CT' ? 'is-ct' : 'is-t';
-        const itemCount = boardDoc.items.length;
-        const beforeCount = Array.isArray(boardDoc.beforeItems) ? boardDoc.beforeItems.length : 0;
+        const itemCount = compiledDoc
+          ? (Array.isArray(compiledDoc.layers?.suggested) ? compiledDoc.layers.suggested.length : 0)
+            + (Array.isArray(compiledDoc.layers?.utility) ? compiledDoc.layers.utility.length : 0)
+            + (Array.isArray(compiledDoc.layers?.sightlines) ? compiledDoc.layers.sightlines.length : 0)
+            + (Array.isArray(compiledDoc.layers?.timing) ? compiledDoc.layers.timing.length : 0)
+          : boardDoc.items.length;
+        const beforeCount = compiledDoc
+          ? (Array.isArray(compiledDoc.layers?.actual) ? compiledDoc.layers.actual.length : 0)
+          : (Array.isArray(boardDoc.beforeItems) ? boardDoc.beforeItems.length : 0);
         const isClubTarget = !publicUser && lobbyMember && act.storageTarget === 'club_lobby';
 
         const srcParts = [];
@@ -1783,6 +2005,50 @@ export function renderCoachProposalCardsHtml(
             </p>`
           : '';
 
+        const cs = act.coaching_summary && typeof act.coaching_summary === 'object' ? act.coaching_summary : null;
+        const badgeParts = [];
+        if (cs?.grounding_mode === 'demo_snapshot') {
+          badgeParts.push(`<span class="coach-strat-badge is-demo" data-strat-badge="demo_snapshot">${esc(trChat(locale, 'chat.propStratGroundedDemo', null, isFa ? 'بر مبنای صحنهٔ واقعی دمو' : 'Based on actual demo snapshot'))}</span>`);
+        } else if (cs?.grounding_mode === 'callout_anchored') {
+          badgeParts.push(`<span class="coach-strat-badge is-callout" data-strat-badge="callout_anchored">${esc(trChat(locale, 'chat.propStratGroundedCallout', null, isFa ? 'بر مبنای کال‌اوت نقشه' : 'Anchored to map callouts'))}</span>`);
+        } else if (cs?.grounding_mode === 'schematic') {
+          badgeParts.push(`<span class="coach-strat-badge is-schematic" data-strat-badge="schematic">${esc(trChat(locale, 'chat.propStratGroundedSchematic', null, isFa ? 'طرح شماتیک کلی' : 'General schematic plan'))}</span>`);
+        }
+        if (cs?.inventory_check === 'template_requires_buy') {
+          badgeParts.push(`<span class="coach-strat-badge is-inv-warn" data-strat-badge="template_requires_buy">${esc(trChat(locale, 'chat.propStratInvBuyNeeded', null, isFa ? 'نیازمند خرید نارنجک (برای راندهای بعدی)' : 'Requires grenade buy (for future rounds)'))}</span>`);
+        } else if (cs?.inventory_check === 'unverified') {
+          badgeParts.push(`<span class="coach-strat-badge is-inv-note" data-strat-badge="unverified">${esc(trChat(locale, 'chat.propStratInvUnverified', null, isFa ? 'موجودی نارنجک این لحظه در دمو ثبت نشده' : 'Utility inventory at this moment not recorded'))}</span>`);
+        }
+        const groundingBadgesHtml = badgeParts.length
+          ? `<div class="coach-strat-badges" data-coach-strat-badges>${badgeParts.join('')}</div>`
+          : '';
+        const groundingNoticeHtml = act.groundingNotice
+          ? `<p class="coach-strat-grounding-notice">${esc(act.groundingNotice)}</p>`
+          : '';
+        const summaryRows = [];
+        if (cs?.problem_summary) {
+          summaryRows.push(`<p class="coach-strat-summary__row is-problem"><span class="coach-strat-summary__lbl">${esc(trChat(locale, 'chat.propStratProblem', null, isFa ? 'اشتباه دیده‌شده' : 'Mistake spotted'))}:</span><span class="coach-strat-summary__val">${esc(cs.problem_summary)}</span></p>`);
+        }
+        if (cs?.correction_summary) {
+          summaryRows.push(`<p class="coach-strat-summary__row is-correction"><span class="coach-strat-summary__lbl">${esc(trChat(locale, 'chat.propStratCorrection', null, isFa ? 'اصلاح پیشنهادی' : 'Recommended fix'))}:</span><span class="coach-strat-summary__val">${esc(cs.correction_summary)}</span></p>`);
+        }
+        if (cs?.expected_outcome) {
+          summaryRows.push(`<p class="coach-strat-summary__row is-outcome"><span class="coach-strat-summary__lbl">${esc(trChat(locale, 'chat.propStratOutcome', null, isFa ? 'نتیجهٔ موردانتظار' : 'Expected outcome'))}:</span><span class="coach-strat-summary__val">${esc(cs.expected_outcome)}</span></p>`);
+        }
+        const coachingSummaryHtml = summaryRows.length
+          ? `<div class="coach-strat-summary" data-coach-strat-summary>${summaryRows.join('')}</div>`
+          : '';
+        const stepsList = Array.isArray(act.stratSteps) ? act.stratSteps : [];
+        const stepsHtml = stepsList.length
+          ? `<div class="coach-strat-steps" data-coach-strat-steps><p class="coach-strat-steps__title">${esc(trChat(locale, 'chat.propStratStepsTitle', null, isFa ? 'گام‌های اصلاحی' : 'Correction steps'))}</p><ol class="coach-strat-steps__list">${stepsList.map((st) => {
+              const glyph = formatStratStepGlyph(st.stepOrder);
+              const kindLbl = getStratStepKindLabel(st.kind, locale);
+              const timeLbl = formatStratStepOffsetLabel(st.offsetSec);
+              return `<li class="coach-strat-step" data-coach-strat-step="${esc(String(st.stepOrder))}"><span class="coach-strat-step__num" aria-hidden="true">${esc(glyph)}</span><div class="coach-strat-step__body"><div class="coach-strat-step__meta"><span class="coach-strat-step__kind">${esc(kindLbl)}</span>${timeLbl ? `<span class="coach-strat-step__time dir-ltr num">${esc(timeLbl)}</span>` : ''}${st.callout ? `<span class="coach-strat-step__callout dir-ltr">${esc(st.callout)}</span>` : ''}</div>${st.reason ? `<p class="coach-strat-step__reason">${esc(st.reason)}</p>` : ''}</div></li>`;
+            }).join('')}</ol></div>`
+          : '';
+        const notesText = String(act.args.notes || '').trim();
+        const showNotes = Boolean(notesText) && (!cs?.correction_summary || notesText !== cs.correction_summary);
         return `
           <article class="coach-action-card coach-action-card--proposal coach-action-card--strat${hasBefore ? ' has-before-after' : ''}${isSaved ? ' is-saved' : ''}${isDismissed ? ' is-dismissed' : ''}" data-coach-proposal-card="${safeActId}" data-tool-name="draw_strat_diagram" data-coach-action-type="${esc(actionType)}" data-coach-action-valid="1"${msgIdxAttr}>
             <div class="coach-action-card__head">
@@ -1799,13 +2065,17 @@ export function renderCoachProposalCardsHtml(
                 <span>${esc(countLbl)}</span>
                 ${sourceMetaText ? `<span aria-hidden="true">·</span><span class="dir-ltr">${esc(sourceMetaText)}</span>` : ''}
               </p>
+              ${groundingBadgesHtml}
             </div>
+            ${groundingNoticeHtml}
             ${compareControlsHtml}
             <div class="coach-strat-preview" data-coach-strat-preview="${safeActId}" data-coach-strat-mode="${esc(activeCompareMode)}">
               ${svgPreview}
             </div>
             ${compareLegendHtml}
-            ${act.args.notes ? `<p class="coach-proposal-notes">${esc(act.args.notes)}</p>` : ''}
+            ${coachingSummaryHtml}
+            ${stepsHtml}
+            ${showNotes ? `<p class="coach-proposal-notes">${esc(notesText)}</p>` : ''}
             <p class="coach-proposal-target">${esc(saveTargetNote)}</p>
             ${errMsg ? `<p class="coach-proposal-err" role="alert">${esc(errMsg)}</p>` : ''}
             <div class="coach-action-card__foot">
@@ -2023,14 +2293,88 @@ export function openCoachStratDiagramOnBoard(
   }
   const norm = validation.normalized;
   const reqMode = String(compareMode || action?.__uiState?.compareMode || '').trim().toLowerCase();
-  const boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
-    idPrefix: norm.id.slice(0, 12),
-    docId: `strat_${norm.id}`,
-    compareMode: reqMode,
-    isCoachDraft: true,
-  });
   const isClub = !isPub && isClubMem && norm.storageTarget === 'club_lobby';
-  setPendingStratBoardDraft(boardDoc, { target: isClub ? 'club_lobby' : 'personal' });
+  const hasRawCompiled =
+    action &&
+    typeof action === 'object' &&
+    action.compiledBoardDoc !== undefined &&
+    action.compiledBoardDoc !== null;
+  let boardDoc = null;
+  if (hasRawCompiled || norm.compiledBoardDoc) {
+    const candidate = hasRawCompiled ? action.compiledBoardDoc : norm.compiledBoardDoc;
+    let byteLen = 0;
+    let candidateValid = false;
+    try {
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate) && !hasForbiddenStratKey(candidate)) {
+        const serialized = JSON.stringify(candidate);
+        byteLen = typeof TextEncoder === 'function' ? new TextEncoder().encode(serialized).length : serialized.length;
+        const payloadCheck = validateStratImportPayload(candidate, byteLen);
+        const compiledSlug = normalizeMapSlug(candidate.slug || candidate.map || '', { fallback: '' });
+        const mapMatches = !compiledSlug || compiledSlug === norm.args.mapSlug;
+        candidateValid = Boolean(payloadCheck?.ok && mapMatches);
+      }
+    } catch {
+      candidateValid = false;
+    }
+    if (!candidateValid || !norm.compiledBoardDoc) {
+      toast(
+        trChat(
+          locale,
+          'chat.actionInvalidTarget',
+          null,
+          locale === 'fa'
+            ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.'
+            : 'This coach action payload or target route is invalid and was blocked.'
+        ),
+        'warn'
+      );
+      return false;
+    }
+    const baseCompiled = norm.compiledBoardDoc;
+    const hasActualLayer = Array.isArray(baseCompiled.layers?.actual) && baseCompiled.layers.actual.length > 0;
+    const validCompareMode = ['overlay', 'before', 'after'].includes(reqMode)
+      ? reqMode
+      : ['overlay', 'before', 'after'].includes(String(baseCompiled.compare_mode || '').toLowerCase())
+        ? String(baseCompiled.compare_mode).toLowerCase()
+        : 'overlay';
+    const nextSourceContext = baseCompiled.source_context || norm.args.sourceContext || undefined;
+    const nextSummary = baseCompiled.coaching_summary || norm.coaching_summary || undefined;
+    const nextGrounding = baseCompiled.grounding_report || norm.grounding_report || undefined;
+    boardDoc = {
+      ...baseCompiled,
+      id: baseCompiled.id || `strat_${norm.id}`,
+      scope: isClub ? 'club' : 'personal',
+      slug: norm.args.mapSlug,
+      map: `de_${norm.args.mapSlug}`,
+      is_coach_draft: true,
+      ...(hasActualLayer ? { compare_mode: validCompareMode } : {}),
+      ...(nextSourceContext ? { source_context: nextSourceContext } : {}),
+      ...(nextSummary ? { coaching_summary: nextSummary } : {}),
+      ...(nextGrounding ? { grounding_report: nextGrounding } : {}),
+    };
+  } else {
+    boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
+      idPrefix: norm.id.slice(0, 12),
+      docId: `strat_${norm.id}`,
+      compareMode: reqMode,
+      isCoachDraft: true,
+    });
+  }
+  const staged = setPendingStratBoardDraft(boardDoc, { target: isClub ? 'club_lobby' : 'personal' });
+  if (!staged) {
+    toast(
+      trChat(
+        locale,
+        'chat.actionInvalidTarget',
+        null,
+        locale === 'fa'
+          ? 'پارامترها یا مسیر این اکشن مربی نامعتبر است و اجرا نشد.'
+          : 'This coach action payload or target route is invalid and was blocked.'
+      ),
+      'warn'
+    );
+    return false;
+  }
   if (closeChatPanel) setChatState({ open: false });
   const targetUrl = validation.targetUrl;
   const activeRouter = router || (typeof window !== 'undefined' ? window.CS2Router : null);

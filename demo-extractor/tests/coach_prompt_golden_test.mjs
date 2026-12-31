@@ -15,6 +15,7 @@ import {
 } from '../../server/services/ai-context.js';
 import { buildTacticalFactSheet, queryMatchDossierSection } from '../../server/services/demo-insights.js';
 import { buildAiPairFromParsed } from '../node_pipeline.mjs';
+import { wantsVisualCoaching } from '../../server/routes/ai.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -445,6 +446,72 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
     `leaked=${nukeLeak.leakedTerms.join(',')}`
   );
 
+  // Golden 10: v8.0.0 Visual Coaching Protocol parity, solo_pro isolation & zero Persian in EN prompt
+  const chatPromptFaV8 = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'chat' });
+  const chatPromptEnV8 = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'chat' });
+  const requiredV8ProtocolTokens = [
+    'Visual Coaching Protocol v8.0',
+    'sourceAnchor',
+    'callout',
+    'focus_utility_on_hand',
+    'fix_current_moment',
+    'next_round_template',
+    'problemSummary',
+    'correctionSummary',
+    'expectedOutcome',
+    'reason',
+  ];
+  const missingFaV8 = requiredV8ProtocolTokens.filter((tok) => !chatPromptFaV8.includes(tok));
+  const missingEnV8 = requiredV8ProtocolTokens.filter((tok) => !chatPromptEnV8.toLowerCase().includes(tok.toLowerCase()));
+  const faLeakV8 = assertNoSoloClubLeak(chatPromptFaV8, { dynamicClubTerms: ['DynamicLeagueClub'] });
+  const enLeakV8 = assertNoSoloClubLeak(chatPromptEnV8, { dynamicClubTerms: ['DynamicLeagueClub'] });
+  const enHasPersian = /[\u0600-\u06FF]/.test(chatPromptEnV8);
+  check(
+    COACH_MASTER_PROMPT_VERSION === '8.0.0'
+      && missingFaV8.length === 0
+      && missingEnV8.length === 0
+      && faLeakV8.ok
+      && enLeakV8.ok
+      && !enHasPersian,
+    'Golden 10 (v8.0.0 Visual Coaching Protocol): required tokens, solo_pro isolation & zero Persian in EN',
+    `version=${COACH_MASTER_PROMPT_VERSION}, missingFa=${missingFaV8.join(',')}, missingEn=${missingEnV8.join(',')}, leakFa=${faLeakV8.leakedTerms.join(',')}, leakEn=${enLeakV8.leakedTerms.join(',')}, enHasPersian=${enHasPersian}`
+  );
+
+  // Golden 11: wantsVisualCoaching unit checks (FA/EN positive, negative & scene-context trigger)
+  const visualPosFa = [
+    'این اشتباه راند ۴ رو روی تخته تاکتیک نشون بده',
+    'جای‌گیری من در A Site را اصلاح کن و اسموک پیشنهاد بده',
+    'زاویه مناسب روی نقشه رادار برای راند بعدی چیه؟',
+    'این موقعیت رو بکش تا بهتر ببینم',
+  ];
+  const visualPosEn = [
+    'Show me how to fix my positioning on the strat board',
+    'Draw a diagram with a smoke and flash execute for A site',
+    'What angle should I hold on Mirage radar?',
+    'Give me a tactical plan to correct round 6',
+  ];
+  const visualNegFa = [
+    'میانگین K/D و ADR من در ۱۰ بازی آخر چقدر بود؟',
+    'چطور می‌تونم ریکویل AK-47 را تمرین کنم؟',
+    'امتیاز کل این مسابقه چند شد؟',
+  ];
+  const visualNegEn = [
+    'What was my average ADR and HLTV rating this week?',
+    'How many clutches did I win across my recent matches?',
+    'Summarize my overall stats from yesterday.',
+  ];
+  const posFaOk = visualPosFa.every((msg) => wantsVisualCoaching(msg, null) === true);
+  const posEnOk = visualPosEn.every((msg) => wantsVisualCoaching(msg, null) === true);
+  const negFaOk = visualNegFa.every((msg) => wantsVisualCoaching(msg, null) === false);
+  const negEnOk = visualNegEn.every((msg) => wantsVisualCoaching(msg, null) === false);
+  const sceneMistakeOk = wantsVisualCoaching('Why did I die here?', { mistakeCode: 'DRY_PEEK_WITHOUT_FLASH' }) === true;
+  const sceneMomentOk = wantsVisualCoaching('Explain this round', { criticalMomentId: 'cm_r4_1' }) === true;
+  const sceneEmptyOk = wantsVisualCoaching('Summary please', { source_page: 'dashboard' }) === false;
+  check(
+    posFaOk && posEnOk && negFaOk && negEnOk && sceneMistakeOk && sceneMomentOk && sceneEmptyOk,
+    'Golden 11 (wantsVisualCoaching): FA/EN positive, negative & scene-context trigger checks',
+    `posFa=${posFaOk}, posEn=${posEnOk}, negFa=${negFaOk}, negEn=${negEnOk}, sceneMistake=${sceneMistakeOk}, sceneMoment=${sceneMomentOk}, sceneEmpty=${sceneEmptyOk}`
+  );
   const passed = results.filter((r) => r.ok).length;
   const failed = results.length - passed;
   if (!quiet) {

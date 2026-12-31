@@ -49,6 +49,7 @@ import {
   normalizeLayerVisibility,
   normalizeSourceContextV2,
   applyCompareModeToVisibility,
+  sanitizeCoachingSummaryV2,
   sanitizeSightlineConeItem,
   sanitizeTimingMarkerItem,
   sanitizeUtilityVectorItem,
@@ -115,6 +116,56 @@ function trBoard(locale, key, fallback, vars = null) {
 
 export const STRAT_CANVAS_SIZE = STRAT_CANVAS_MAX;
 export const STRAT_PNG_FOOTER_H = 96;
+export const STRAT_PNG_COACH_FOOTER_EXTRA_H = 44;
+
+const PNG_RTL_CHAR_RE = /[\u0600-\u06FF]/;
+
+function hasCoachFooterSummary(doc) {
+  const cs = doc?.coaching_summary;
+  if (!cs || typeof cs !== 'object') return false;
+  return Boolean(String(cs.problem_summary || '').trim() || String(cs.correction_summary || '').trim());
+}
+
+export function computeStratPngFooterHeight(doc) {
+  return hasCoachFooterSummary(doc) ? STRAT_PNG_FOOTER_H + STRAT_PNG_COACH_FOOTER_EXTRA_H : STRAT_PNG_FOOTER_H;
+}
+
+function drawStepBadge2D(ctx, stepOrder, x, y, color = '#c8f36b', size = STRAT_CANVAS_SIZE) {
+  const n = Math.round(Number(stepOrder));
+  const glyph = formatStratStepBadgeGlyph(n);
+  if (!glyph) return;
+  const cx = Math.max(22, Math.min(size - 22, Number(x) || 0));
+  const cy = Math.max(22, Math.min(size - 22, Number(y) || 0));
+  ctx.save();
+  ctx.fillStyle = 'rgba(9, 13, 17, 0.94)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 13.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(glyph, cx, cy + 0.5);
+  ctx.restore();
+}
+
+function truncateCanvasText(ctx, text, maxWidth) {
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  const measureWidth = (s) => (typeof ctx.measureText === 'function' ? (ctx.measureText(s)?.width || s.length * 6.8) : s.length * 6.8);
+  if (measureWidth(raw) <= maxWidth) return raw;
+  let lo = 0;
+  let hi = raw.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measureWidth(raw.slice(0, mid) + '…') <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? raw.slice(0, lo).trimEnd() + '…' : '…';
+}
 export const STRAT_COMPARE_MODES = Object.freeze(['overlay', 'before', 'after']);
 
 const VALID_STRAT_IMPORT_ITEM_KINDS = new Set([
@@ -360,6 +411,30 @@ export function isMultiLevelStratMap(mapSlug) {
   return slug === 'nuke' || slug === 'vertigo' || slug === 'train';
 }
 
+const STRAT_STEP_BADGE_GLYPHS = Object.freeze(['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']);
+
+function formatStratStepBadgeGlyph(stepOrder) {
+  const n = Math.round(Number(stepOrder));
+  if (Number.isInteger(n) && n >= 1 && n <= 10) return STRAT_STEP_BADGE_GLYPHS[n - 1];
+  return '';
+}
+
+function attachV2StepMeta(target, raw) {
+  if (!target || !raw || typeof raw !== 'object') return target;
+  const rawStep = Number(raw.step_order);
+  if (Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10) {
+    target.step_order = rawStep;
+  }
+  if (typeof raw.reason === 'string') {
+    const r = raw.reason.replace(/[<>]/g, '').trim().slice(0, STRAT_LIMITS.maxReasonLen || 160);
+    if (r) target.reason = r;
+  }
+  if (typeof raw.callout_anchor === 'string') {
+    const ca = raw.callout_anchor.replace(/[<>]/g, '').trim().slice(0, STRAT_LIMITS.maxCalloutAnchorLen || 60);
+    if (ca) target.callout_anchor = ca;
+  }
+  return target;
+}
 export function sanitizeStratItem(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const kind = String(raw.kind || raw.type || '').trim().toLowerCase();
@@ -384,7 +459,7 @@ export function sanitizeStratItem(raw) {
     if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
       item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
     }
-    return item;
+    return attachV2StepMeta(item, raw);
   }
 
   if (kind === 'smoke' || kind === 'flash' || kind === 'molotov' || kind === 'he') {
@@ -401,7 +476,7 @@ export function sanitizeStratItem(raw) {
     if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
       item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
     }
-    return item;
+    return attachV2StepMeta(item, raw);
   }
 
   if (kind === 'token') {
@@ -419,14 +494,14 @@ export function sanitizeStratItem(raw) {
       level,
     };
     if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
-    return item;
+    return attachV2StepMeta(item, raw);
   }
 
   if (kind === 'text') {
     const text = String(raw.text || '').trim().slice(0, 48);
     if (!text) return null;
     const color = /^#[0-9a-fA-F]{6}$/.test(String(raw.color || '')) ? String(raw.color) : '#edf2f5';
-    return {
+    return attachV2StepMeta({
       id,
       kind: 'text',
       text,
@@ -434,7 +509,7 @@ export function sanitizeStratItem(raw) {
       x: clampCoord(raw.x),
       y: clampCoord(raw.y),
       level,
-    };
+    }, raw);
   }
 
   return null;
@@ -484,11 +559,19 @@ export function normalizeStratDocument(raw = {}) {
   const compareMode = beforeItems.length
     ? (STRAT_COMPARE_MODES.includes(rawCompareMode) ? rawCompareMode : 'overlay')
     : '';
-  const sourceContext = normalizeStratSourceContext(isV2 ? src.source_context : src.sourceContext);
+  const sourceContext = normalizeStratSourceContext(
+    isV2 ? (src.source_context ?? src.sourceContext) : (src.sourceContext ?? src.source_context)
+  );
   const isCoachDraft = Boolean(isV2 ? src.is_coach_draft : src.isCoachDraft);
 
   const isClubScope = src.scope === 'club' || src.source === 'club';
-  const groundingReport = sanitizeBoardGroundingReport(src.grounding_report);
+  const groundingReport = sanitizeBoardGroundingReport(src.grounding_report ?? src.groundingReport);
+  const coachingSummary = sanitizeCoachingSummaryV2(src.coaching_summary ?? src.coachingSummary);
+  const rawLayerVis = src.layer_visibility ?? src.layerVisibility;
+  const layerVisibility =
+    rawLayerVis && typeof rawLayerVis === 'object' && !Array.isArray(rawLayerVis) && !hasForbiddenStratKey(rawLayerVis)
+      ? normalizeLayerVisibility(rawLayerVis)
+      : null;
 
   return {
     schemaVersion: 1,
@@ -505,8 +588,10 @@ export function normalizeStratDocument(raw = {}) {
     ...(sightlineItems.length ? { sightlineItems } : {}),
     ...(timingItems.length ? { timingItems } : {}),
     ...(compareMode ? { compareMode } : {}),
+    ...(layerVisibility ? { layer_visibility: layerVisibility } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(isCoachDraft ? { isCoachDraft: true } : {}),
+    ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
     ...(groundingReport ? { grounding_report: groundingReport } : {}),
     notes: String(src.notes || '').replace(/[<>]/g, '').trim().slice(0, 600),
     updatedAt: String(src.updatedAt || new Date().toISOString()),
@@ -526,7 +611,7 @@ function keepTextLabelInsideCanvas(val) {
 }
 
 function sanitizeBoardGroundingReport(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || hasForbiddenStratKey(raw)) return null;
   const rejectedRaw = Array.isArray(raw.rejected) ? raw.rejected : [];
   const rejected = [];
   for (let i = 0; i < rejectedRaw.length && rejected.length < 60; i += 1) {
@@ -583,7 +668,7 @@ let pendingBoardDraft = null;
  * strat diagram inside the active Strat Board editor without auto-saving.
  */
 export function setPendingStratBoardDraft(rawDoc, { target = 'personal' } = {}) {
-  if (!rawDoc || typeof rawDoc !== 'object') {
+  if (!rawDoc || typeof rawDoc !== 'object' || Array.isArray(rawDoc) || hasForbiddenStratKey(rawDoc)) {
     pendingBoardDraft = null;
     return null;
   }
@@ -1001,7 +1086,9 @@ export function cloneStratDocSnapshot(doc) {
     ...(Array.isArray(norm.timingItems) && norm.timingItems.length
       ? { timingItems: norm.timingItems.map((tm) => ({ ...tm, position: { ...tm.position } })) }
       : {}),
+    ...(norm.layer_visibility ? { layer_visibility: normalizeLayerVisibility(norm.layer_visibility) } : {}),
     ...(norm.sourceContext ? { sourceContext: { ...norm.sourceContext } } : {}),
+    ...(norm.coaching_summary ? { coaching_summary: sanitizeCoachingSummaryV2(norm.coaching_summary) } : {}),
     ...(norm.grounding_report ? { grounding_report: sanitizeBoardGroundingReport(norm.grounding_report) } : {}),
   };
 }
@@ -1151,6 +1238,15 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     ? opts.draftArrow
     : null;
   const selectedItemId = String(opts.selectedItemId || '');
+  const hlStepRaw = Number(opts.highlightedStepOrder);
+  const hlStepOrder = Number.isInteger(hlStepRaw) && hlStepRaw >= 1 && hlStepRaw <= 10 ? hlStepRaw : null;
+  const hlIdSet = new Set(Array.isArray(opts.highlightedItemIds) ? opts.highlightedItemIds.map(String).filter(Boolean) : []);
+  const isItemHl = (it) => {
+    if (!it || typeof it !== 'object') return false;
+    if (hlStepOrder !== null && Number(it.step_order) === hlStepOrder) return true;
+    if (it.id && hlIdSet.has(String(it.id))) return true;
+    return false;
+  };
   const hasBefore = Array.isArray(norm.beforeItems) && norm.beforeItems.length > 0;
   const rawMode = String(opts.compareMode || norm.compareMode || '').trim().toLowerCase();
   const compareMode = hasBefore
@@ -1173,8 +1269,19 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       <text x="${x.toFixed(1)}" y="${(y + 3.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="800" fill="${esc(col)}">${esc(lbl)}</text>
     </g>`;
   };
+  const renderStepBadgeSvg = (stepOrder, x, y, { color = '#c8f36b' } = {}) => {
+    const n = Math.round(Number(stepOrder));
+    const glyph = formatStratStepBadgeGlyph(n);
+    if (!glyph) return '';
+    const cx = Math.max(22, Math.min(STRAT_CANVAS_SIZE - 22, Number(x) || 0));
+    const cy = Math.max(22, Math.min(STRAT_CANVAS_SIZE - 22, Number(y) || 0));
+    return `<g class="cs2-sb-step-badge" data-sb-step-badge="${esc(String(n))}" style="pointer-events:none">
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13.5" fill="rgba(9, 13, 17, 0.94)" stroke="${esc(color)}" stroke-width="1.8"></circle>
+      <text x="${cx.toFixed(1)}" y="${(cy + 4.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="14" font-weight="900" fill="${esc(color)}">${esc(glyph)}</text>
+    </g>`;
+  };
 
-  const renderArrowMarkup = (arrow, isSelected = false, isDraft = false, isBefore = false) => {
+  const renderArrowMarkup = (arrow, isSelected = false, isDraft = false, isBefore = false, isHl = false) => {
     const d = arrow.points
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
       .join(' ');
@@ -1185,20 +1292,26 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     const col = isBefore ? '#fb7185' : (arrow.color || '#c8f36b');
     const dashAttr = isBefore ? ' stroke-dasharray="10 6"' : '';
     const startPt = arrow.points[0];
-    const phaseSvg = !isBefore && (arrow.phase || arrow.offset_sec !== undefined) && startPt
+    const hasPhase = !isBefore && (arrow.phase || arrow.offset_sec !== undefined) && Boolean(startPt);
+    const phaseSvg = hasPhase
       ? renderPhaseBadgeSvg(arrow.phase, arrow.offset_sec, startPt.x, startPt.y - 18)
       : '';
-    return `<g class="cs2-sb-item cs2-sb-arrow${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(arrow.id || 'draft')}">
+    const stepSvg = !isBefore && !isDraft && arrow.step_order && startPt
+      ? renderStepBadgeSvg(arrow.step_order, hasPhase ? startPt.x - 30 : startPt.x - 16, startPt.y - 18, { color: col })
+      : '';
+    return `<g class="cs2-sb-item cs2-sb-arrow${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(arrow.id || 'draft')}"${!isBefore && arrow.step_order ? ` data-sb-step-order="${esc(String(arrow.step_order))}"` : ''}>
       <path d="${d}" fill="none" stroke="rgba(7, 12, 17, 0.88)" stroke-width="${isSelected ? 10 : isBefore ? 7.5 : 8.5}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
       <path d="${d}" fill="none" stroke="${esc(col)}" stroke-width="${isSelected ? 5.5 : isBefore ? 3.8 : 4.2}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
       ${polyPts ? `<polygon points="${polyPts}" fill="${isBefore ? 'rgba(251, 113, 133, 0.82)' : esc(col)}" stroke="rgba(7, 12, 17, 0.9)" stroke-width="2" stroke-linejoin="round"></polygon>` : ''}
       ${phaseSvg}
+      ${stepSvg}
     </g>`;
   };
 
   const renderSingleItemMarkup = (it, { isBefore = false } = {}) => {
     const isSel = !isBefore && selectedItemId && it.id === selectedItemId;
-    if (it.kind === 'arrow') return renderArrowMarkup(it, isSel, false, isBefore);
+    const isHl = !isBefore && isItemHl(it);
+    if (it.kind === 'arrow') return renderArrowMarkup(it, isSel, false, isBefore, isHl);
 
     if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
       const st = UTILITY_STYLE[it.kind];
@@ -1208,10 +1321,12 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
           <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#fecdd3" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${st.glyph}</text>
         </g>`;
       }
-      return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
+      const stepSvg = it.step_order ? renderStepBadgeSvg(it.step_order, it.x + st.r * 0.78, it.y - st.r * 0.78, { color: st.stroke }) : '';
+      return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${st.r + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
         <circle cx="${it.x}" cy="${it.y}" r="${st.r}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
+        ${stepSvg}
       </g>`;
     }
 
@@ -1233,11 +1348,13 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
             <text x="${it.x}" y="${(it.y + 26.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8.6" font-weight="900" fill="${esc(roleMeta.color)}">${esc(roleMeta.badge)}</text>
           </g>`
         : '';
-      return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}" data-sb-item-id="${esc(it.id)}">
+      const stepSvg = it.step_order ? renderStepBadgeSvg(it.step_order, it.x + 19, it.y - 19, { color: fill }) : '';
+      return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
         <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
         ${roleBadgeSvg}
+        ${stepSvg}
       </g>`;
     }
 
@@ -1248,16 +1365,20 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
         : isSel
           ? '#c8f36b'
           : 'rgba(255,255,255,0.28)';
-      return `<g class="cs2-sb-item cs2-sb-text${isSel ? ' is-selected' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}">
+      const stepSvg = !isBefore && it.step_order ? renderStepBadgeSvg(it.step_order, it.x - estW / 2 - 6, it.y - 16, { color: it.color || '#c8f36b' }) : '';
+      return `<g class="cs2-sb-item cs2-sb-text${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         <rect x="${(it.x - estW / 2).toFixed(1)}" y="${(it.y - 15).toFixed(1)}" width="${estW.toFixed(1)}" height="30" rx="8" fill="rgba(9, 13, 17, 0.88)" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.5}" ${isBefore ? 'stroke-dasharray="4 3"' : ''}></rect>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="700" fill="${esc(isBefore ? '#fecdd3' : (it.color || '#edf2f5'))}">${esc(it.text)}</text>
+        ${stepSvg}
       </g>`;
     }
     if (it.kind === 'bomb') {
       const fill = it.state === 'planted' ? '#ef4444' : '#f59e0b';
-      return `<g class="cs2-sb-item cs2-sb-bomb${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}">
+      const stepSvg = !isBefore && it.step_order ? renderStepBadgeSvg(it.step_order, it.x + 16, it.y - 16, { color: fill }) : '';
+      return `<g class="cs2-sb-item cs2-sb-bomb${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         <rect x="${(it.x - 11).toFixed(1)}" y="${(it.y - 11).toFixed(1)}" width="22" height="22" rx="5" fill="${fill}" stroke="#090d11" stroke-width="2.2"></rect>
         <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="#090d11">C4</text>
+        ${stepSvg}
       </g>`;
     }
     return '';
@@ -1281,17 +1402,21 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     const phaseSvg = u.phase || u.offset_sec !== undefined
       ? renderPhaseBadgeSvg(u.phase, u.offset_sec, u.landing.x, u.landing.y - u.radius - 13)
       : '';
-    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}">
+    const stepSvg = !isDraft && u.step_order ? renderStepBadgeSvg(u.step_order, u.origin.x - 16, u.origin.y - 16, { color: st.stroke }) : '';
+    const isHl = !isDraft && isItemHl(u);
+    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}"${!isDraft && u.step_order ? ` data-sb-step-order="${esc(String(u.step_order))}"` : ''}>
       <line x1="${u.origin.x}" y1="${u.origin.y}" x2="${u.landing.x}" y2="${u.landing.y}" stroke="${esc(strokeCol)}" stroke-width="${isSelected ? 3.2 : 2.4}" stroke-dasharray="6 5" opacity="0.9"></line>
       <circle cx="${u.origin.x}" cy="${u.origin.y}" r="${isSelected || isDraft ? 7 : 5.5}" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2"></circle>
       ${isSelected ? `<circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius + 6}" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 3"></circle>` : ''}
       <circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius}" fill="${st.fill}" stroke="${esc(strokeCol)}" stroke-width="2.4" stroke-dasharray="${u.grenade === 'smoke' ? '7 4' : 'none'}"></circle>
       <text x="${u.landing.x}" y="${(u.landing.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${esc(st.glyph)}</text>
       ${phaseSvg}
+      ${stepSvg}
     </g>`;
   };
 
-  const utilitySvg = layerVis.utility && Array.isArray(norm.utilityItems)
+  const showAfterLayersInPreview = !opts.preview || !hasBefore || compareMode !== 'before';
+  const utilitySvg = layerVis.utility && showAfterLayersInPreview && Array.isArray(norm.utilityItems)
     ? norm.utilityItems
         .filter((u) => !u.level || u.level === levelFilter)
         .map((u) => renderUtilityVectorSvg(u, { isSelected: Boolean(selectedUtilityId && u.id === selectedUtilityId) }))
@@ -1305,14 +1430,17 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     const strokeDash = isDraft ? ' stroke-dasharray="6 4"' : '';
     const strokeWidth = isSelected ? 2.6 : 1.8;
     const strokeCol = isSelected ? '#ffffff' : g.color;
-    return `<g class="cs2-sb-item cs2-sb-cone${isSelected ? ' is-selected' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(s.id || 'draft-cone')}">
+    const stepSvg = !isDraft && s.step_order ? renderStepBadgeSvg(s.step_order, g.cx - 18, g.cy - 18, { color: g.color }) : '';
+    const isHl = !isDraft && isItemHl(s);
+    return `<g class="cs2-sb-item cs2-sb-cone${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(s.id || 'draft-cone')}"${!isDraft && s.step_order ? ` data-sb-step-order="${esc(String(s.step_order))}"` : ''}>
       <path d="${g.d}" fill="${esc(g.color)}" fill-opacity="${g.opacity}" stroke="${esc(strokeCol)}" stroke-opacity="${isSelected ? '0.95' : '0.72'}" stroke-width="${strokeWidth}"${strokeDash}></path>
       ${isSelected || isDraft ? `<line x1="${g.cx.toFixed(1)}" y1="${g.cy.toFixed(1)}" x2="${g.tipX.toFixed(1)}" y2="${g.tipY.toFixed(1)}" stroke="${esc(strokeCol)}" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.9"></line>` : ''}
       ${isSelected || isDraft ? `<circle cx="${g.cx.toFixed(1)}" cy="${g.cy.toFixed(1)}" r="7" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2.2"></circle>` : ''}
+      ${stepSvg}
     </g>`;
   };
 
-  const sightlinesSvg = layerVis.sightlines && Array.isArray(norm.sightlineItems)
+  const sightlinesSvg = layerVis.sightlines && showAfterLayersInPreview && Array.isArray(norm.sightlineItems)
     ? norm.sightlineItems
         .filter((s) => !s.level || s.level === levelFilter)
         .map((s) => renderSightlineSvg(s, { isSelected: Boolean(selectedSightlineId && s.id === selectedSightlineId) }))
@@ -1320,14 +1448,16 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     : '';
   const draftSightlineMarkup = opts.draftSightline ? renderSightlineSvg(opts.draftSightline, { isDraft: true }) : '';
 
-  const timingSvg = layerVis.timing && Array.isArray(norm.timingItems)
+  const timingSvg = layerVis.timing && showAfterLayersInPreview && Array.isArray(norm.timingItems)
     ? norm.timingItems
         .filter((tm) => !tm.level || tm.level === levelFilter)
         .map((tm) => {
           const tagW = Math.max(54, String(tm.label || '').length * 8 + 18);
-          return `<g class="cs2-sb-item cs2-sb-timing" data-sb-item-id="${esc(tm.id)}">
+          const stepSvg = tm.step_order ? renderStepBadgeSvg(tm.step_order, tm.position.x + tagW / 2 + 6, tm.position.y - 12, { color: '#c8f36b' }) : '';
+          return `<g class="cs2-sb-item cs2-sb-timing${isItemHl(tm) ? ' is-highlighted' : ''}" data-sb-item-id="${esc(tm.id)}"${tm.step_order ? ` data-sb-step-order="${esc(String(tm.step_order))}"` : ''}>
             <rect x="${(tm.position.x - tagW / 2).toFixed(1)}" y="${(tm.position.y - 12).toFixed(1)}" width="${tagW.toFixed(1)}" height="24" rx="6" fill="rgba(15, 23, 42, 0.92)" stroke="#c8f36b" stroke-width="1.5"></rect>
             <text x="${tm.position.x}" y="${(tm.position.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11" font-weight="800" fill="#c8f36b">${esc(tm.label)}</text>
+            ${stepSvg}
           </g>`;
         })
         .join('')
@@ -1357,6 +1487,12 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     ${itemsSvg || (layerVis.suggested && compareMode !== 'before') ? `<g class="cs2-sb-items" data-sb-layer="after">${itemsSvg}</g>` : ''}
     ${timingSvg ? `<g class="cs2-sb-timing-layer" data-sb-layer="timing" style="pointer-events:none">${timingSvg}</g>` : ''}
     ${draftMarkup ? `<g class="cs2-sb-draft" style="pointer-events:none">${draftMarkup}</g>` : ''}
+    ${opts.preview && isMultiLevelStratMap(norm.slug)
+      ? `<g class="cs2-sb-deck-badge" data-sb-deck-badge="${esc(levelFilter)}" style="pointer-events:none">
+          <rect x="20" y="20" width="94" height="30" rx="8" fill="rgba(9, 13, 17, 0.88)" stroke="${levelFilter === 'lower' ? '#38bdf8' : 'rgba(255,255,255,0.28)'}" stroke-width="1.8"></rect>
+          <text x="67" y="40" text-anchor="middle" direction="ltr" font-size="14" font-weight="800" fill="${levelFilter === 'lower' ? '#7dd3fc' : '#e2e8f0'}">${esc(levelFilter === 'lower' ? 'Lower' : 'Upper')}</text>
+        </g>`
+      : ''}
   </svg>`;
 }
 
@@ -1364,7 +1500,8 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
   if (!ctx) return;
   const norm = normalizeStratDocument(doc);
   const size = STRAT_CANVAS_SIZE;
-  const totalH = size + STRAT_PNG_FOOTER_H;
+  const footerH = computeStratPngFooterHeight(norm);
+  const totalH = size + footerH;
 
   ctx.clearRect(0, 0, size, totalH);
   ctx.fillStyle = '#090d11';
@@ -1456,6 +1593,10 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
             ctx.fillText(pLbl, bx, by);
           }
         }
+        if (!isBefore && it.step_order && it.points[0]) {
+          const hasPh = Boolean(it.phase || it.offset_sec !== undefined);
+          drawStepBadge2D(ctx, it.step_order, hasPh ? it.points[0].x - 30 : it.points[0].x - 16, it.points[0].y - 18, it.color || '#c8f36b', size);
+        }
         ctx.restore();
       } else if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
         const st = UTILITY_STYLE[it.kind];
@@ -1478,6 +1619,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.strokeText(st.glyph, it.x, it.y);
         ctx.fillStyle = isBefore ? '#fecdd3' : '#f8fafc';
         ctx.fillText(st.glyph, it.x, it.y);
+        if (!isBefore && it.step_order) {
+          drawStepBadge2D(ctx, it.step_order, it.x + st.r * 0.78, it.y - st.r * 0.78, st.stroke, size);
+        }
         ctx.restore();
       } else if (it.kind === 'token') {
         const isCt = it.side === 'CT';
@@ -1518,6 +1662,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.font = 'bold 8.6px sans-serif';
           ctx.fillText(roleMeta.badge, it.x, it.y + 23.2);
         }
+        if (!isBefore && it.step_order) {
+          drawStepBadge2D(ctx, it.step_order, it.x + 19, it.y - 19, it.side === 'CT' ? '#67e8f9' : '#fbbf24', size);
+        }
         ctx.restore();
       } else if (it.kind === 'text') {
         ctx.save();
@@ -1538,6 +1685,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.text, it.x, it.y);
+        if (!isBefore && it.step_order) {
+          drawStepBadge2D(ctx, it.step_order, it.x - w / 2 - 6, it.y - 16, it.color || '#c8f36b', size);
+        }
         ctx.restore();
       } else if (it.kind === 'bomb') {
         ctx.save();
@@ -1555,6 +1705,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('C4', it.x, it.y);
+        if (!isBefore && it.step_order) {
+          drawStepBadge2D(ctx, it.step_order, it.x + 16, it.y - 16, it.state === 'planted' ? '#ef4444' : '#f59e0b', size);
+        }
         ctx.restore();
       }
     }
@@ -1577,6 +1730,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.strokeStyle = g.color;
       ctx.lineWidth = 1.8;
       ctx.stroke();
+      if (s.step_order) {
+        drawStepBadge2D(ctx, s.step_order, g.cx - 18, g.cy - 18, g.color, size);
+      }
       ctx.restore();
     }
   }
@@ -1629,6 +1785,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.fillText(pLbl, bx, by);
         }
       }
+      if (u.step_order) {
+        drawStepBadge2D(ctx, u.step_order, u.origin.x - 16, u.origin.y - 16, st.stroke, size);
+      }
       ctx.restore();
     }
   }
@@ -1652,6 +1811,9 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tm.label || '', tm.position.x, tm.position.y);
+      if (tm.step_order) {
+        drawStepBadge2D(ctx, tm.step_order, tm.position.x + w / 2 + 6, tm.position.y - 12, '#c8f36b', size);
+      }
       ctx.restore();
     }
   }
@@ -1659,7 +1821,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
   // Footer strip (explicit LTR alignment prevents RTL canvas clipping)
   ctx.save();
   ctx.fillStyle = '#111820';
-  ctx.fillRect(0, size, size, STRAT_PNG_FOOTER_H);
+  ctx.fillRect(0, size, size, footerH);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -1767,6 +1929,35 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.textAlign = 'left';
     }
   }
+  if (hasCoachFooterSummary(norm)) {
+    const cs = norm.coaching_summary || {};
+    const probRaw = String(cs.problem_summary || '').trim();
+    const fixRaw = String(cs.correction_summary || '').trim();
+    const drawSummaryLine = (prefixFa, prefixEn, rawText, y, color) => {
+      if (!rawText) return;
+      const isRtl = PNG_RTL_CHAR_RE.test(rawText);
+      const label = isRtl ? prefixFa : prefixEn;
+      ctx.save();
+      ctx.font = '600 12px sans-serif';
+      ctx.fillStyle = color;
+      ctx.textBaseline = 'middle';
+      if ('direction' in ctx) ctx.direction = isRtl ? 'rtl' : 'ltr';
+      ctx.textAlign = isRtl ? 'right' : 'left';
+      const line = truncateCanvasText(ctx, `${label}: ${rawText}`, size - 40);
+      ctx.fillText(line, isRtl ? size - 20 : 20, y);
+      ctx.restore();
+    };
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(20, size + 89);
+    ctx.lineTo(size - 20, size + 89);
+    ctx.stroke();
+    ctx.restore();
+    drawSummaryLine('اشتباه', 'Problem', probRaw, size + 106, '#fda4af');
+    drawSummaryLine('اصلاح', 'Fix', fixRaw, size + 126, '#c8f36b');
+  }
   ctx.restore();
 }
 
@@ -1787,7 +1978,7 @@ export async function exportStratBoardToPngBlob(doc, opts = {}) {
   const canvas = document.createElement('canvas');
   canvas.dir = 'ltr';
   canvas.width = STRAT_CANVAS_SIZE;
-  canvas.height = STRAT_CANVAS_SIZE + STRAT_PNG_FOOTER_H;
+  canvas.height = STRAT_CANVAS_SIZE + computeStratPngFooterHeight(norm);
   const ctx = canvas.getContext('2d');
   drawStratStateToCanvas2D(ctx, norm, bgImg, {
     compareMode: opts.compareMode || norm.compareMode,
@@ -1822,7 +2013,242 @@ export function serializeStratJson(doc) {
 }
 
 export function serializeStratV2Json(doc, opts = {}) {
-  return JSON.stringify(convertStratV1ToV2(doc, opts), null, 2);
+  const input = opts?.layerVisibility && doc && typeof doc === 'object'
+    ? { ...doc, layer_visibility: opts.layerVisibility }
+    : doc;
+  return JSON.stringify(convertStratV1ToV2(input, opts), null, 2);
+}
+
+function formatBoardStepKindLabel(kind, isFa, locale = getLocale()) {
+  const k = String(kind || '').toLowerCase();
+  const map = {
+    arrow: ['stratBoard.stepKindMove', isFa ? 'حرکت' : 'Move'],
+    smoke: ['stratBoard.stepKindSmoke', isFa ? 'اسموک' : 'Smoke'],
+    flash: ['stratBoard.stepKindFlash', isFa ? 'فلش' : 'Flash'],
+    molotov: ['stratBoard.stepKindMolotov', isFa ? 'مولوتف' : 'Molotov'],
+    he: ['stratBoard.stepKindHe', 'HE'],
+    token: ['stratBoard.stepKindPosition', isFa ? 'جای‌گیری' : 'Position'],
+    text: ['stratBoard.stepKindNote', isFa ? 'نکته' : 'Note'],
+    bomb: ['stratBoard.stepKindBomb', isFa ? 'پلنت بمب' : 'Bomb Plant'],
+    utility_vector: ['stratBoard.stepKindUtility', isFa ? 'بردار یوتیلیتی' : 'Utility Throw'],
+    sightline_cone: ['stratBoard.stepKindAngle', isFa ? 'زاویه دید' : 'Hold Angle'],
+    timing_marker: ['stratBoard.stepKindTiming', isFa ? 'زمان‌بندی' : 'Timing'],
+  };
+  const pair = map[k] || ['stratBoard.stepKindOther', isFa ? 'اقدام' : 'Step'];
+  return trBoard(locale, pair[0], pair[1]);
+}
+
+export function extractBoardCoachSteps(doc = {}) {
+  if (!doc || typeof doc !== 'object') return [];
+  const norm = doc.items ? doc : normalizeStratDocument(doc);
+  const pool = [
+    ...(Array.isArray(norm.items) ? norm.items : []),
+    ...(Array.isArray(norm.utilityItems) ? norm.utilityItems : []),
+    ...(Array.isArray(norm.sightlineItems) ? norm.sightlineItems : []),
+    ...(Array.isArray(norm.timingItems) ? norm.timingItems : []),
+  ];
+  const numbered = new Map();
+  const unnumbered = [];
+  for (const it of pool) {
+    if (!it || typeof it !== 'object') continue;
+    const rawStep = Number(it.step_order);
+    const hasStep = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10;
+    const reason = typeof it.reason === 'string' ? it.reason.replace(/[<>]/g, '').trim() : '';
+    if (!hasStep && !reason) continue;
+    const itemId = String(it.id || '').trim();
+    const kind = it.kind === 'utility_vector' && it.grenade ? String(it.grenade) : String(it.kind || '');
+    const callout = typeof it.callout_anchor === 'string' ? it.callout_anchor.replace(/[<>]/g, '').trim() : '';
+    const offsetSec = it.offset_sec !== undefined && Number.isFinite(Number(it.offset_sec))
+      ? Math.max(0, Math.min(120, Math.round(Number(it.offset_sec) * 10) / 10))
+      : null;
+    if (hasStep) {
+      if (!numbered.has(rawStep)) {
+        numbered.set(rawStep, {
+          stepOrder: rawStep,
+          glyph: formatStratStepBadgeGlyph(rawStep),
+          kind,
+          reason,
+          callout,
+          offsetSec,
+          itemIds: itemId ? [itemId] : [],
+        });
+      } else {
+        const entry = numbered.get(rawStep);
+        if (itemId && !entry.itemIds.includes(itemId)) entry.itemIds.push(itemId);
+        if (!entry.reason && reason) entry.reason = reason;
+        if (!entry.callout && callout) entry.callout = callout;
+        if (entry.offsetSec === null && offsetSec !== null) entry.offsetSec = offsetSec;
+      }
+    } else {
+      unnumbered.push({
+        stepOrder: null,
+        glyph: '•',
+        kind,
+        reason,
+        callout,
+        offsetSec,
+        itemIds: itemId ? [itemId] : [],
+      });
+    }
+  }
+  const ordered = [...numbered.values()].sort((a, b) => a.stepOrder - b.stepOrder);
+  return [...ordered, ...unnumbered].slice(0, 12);
+}
+
+function formatGroundingWarningLabel(code, isFa, locale) {
+  const c = String(code || '').trim();
+  const lc = c.toLowerCase();
+  if (lc === 'template_requires_buy') {
+    return trBoard(locale, 'stratBoard.groundingWarnBuy', isFa ? 'نیاز به خرید یوتیلیتی' : 'Requires utility buy');
+  }
+  if (lc === 'unverified') {
+    return trBoard(locale, 'stratBoard.groundingWarnUnverified', isFa ? 'موجودی یوتیلیتی نامشخص' : 'Utility inventory unverified');
+  }
+  if (lc === 'cross_deck_review' || lc === 'cross_deck_utility_review') {
+    return trBoard(locale, 'stratBoard.groundingWarnCrossDeck', isFa ? 'بررسی بین دو طبقه' : 'Cross-deck review');
+  }
+  if (lc === 'long_rotation_duration') {
+    return trBoard(locale, 'stratBoard.groundingWarnLongRotation', isFa ? 'زمان چرخش طولانی' : 'Long rotation duration');
+  }
+  if (lc === 'implausible_throw_distance') {
+    return trBoard(locale, 'stratBoard.groundingWarnThrowDist', isFa ? 'فاصله پرتاب غیرعادی' : 'Long throw distance');
+  }
+  if (lc === 'dead_player_cannot_throw') {
+    return trBoard(locale, 'stratBoard.groundingWarnDeadThrow', isFa ? 'پرتاب بازیکن حذف‌شده اصلاح شد' : 'Dead-player throw filtered');
+  }
+  if (lc === 'demo_verified') {
+    return trBoard(locale, 'stratBoard.groundingWarnDemoVerified', isFa ? 'تأییدشده با دمو' : 'Demo-verified');
+  }
+  return c;
+}
+
+function renderGroundingReportBannerHtml(doc, locale) {
+  const isFa = locale === 'fa';
+  const gr = doc?.grounding_report && typeof doc.grounding_report === 'object' ? doc.grounding_report : null;
+  if (!gr) return '';
+  const snapped = Number.isInteger(gr.snapped_count) && gr.snapped_count > 0 ? gr.snapped_count : 0;
+  const astar = Number.isInteger(gr.astar_routed_count) && gr.astar_routed_count > 0 ? gr.astar_routed_count : 0;
+  const rejected = Number.isInteger(gr.rejected_count) && gr.rejected_count > 0 ? gr.rejected_count : 0;
+  const warnings = Array.isArray(gr.warnings) ? gr.warnings.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 6) : [];
+  if (!snapped && !astar && !rejected && !warnings.length) return '';
+
+  const chips = [];
+  if (snapped) {
+    chips.push(
+      `<span class="sb-grounding-chip is-snap">${esc(
+        trBoard(
+          locale,
+          'stratBoard.groundingSnapped',
+          isFa ? `${snapped} نقطه به نزدیک‌ترین مسیر قابل‌حرکت اسنپ شد` : `${snapped} point(s) snapped to walkable path`,
+          { count: snapped }
+        )
+      )}</span>`
+    );
+  }
+  if (astar) {
+    chips.push(
+      `<span class="sb-grounding-chip is-astar">${esc(
+        trBoard(
+          locale,
+          'stratBoard.groundingAstar',
+          isFa ? `${astar} مسیر روی شبکه ناوبری هموار شد` : `${astar} path(s) routed on Nav-Grid`,
+          { count: astar }
+        )
+      )}</span>`
+    );
+  }
+  if (rejected) {
+    chips.push(
+      `<span class="sb-grounding-chip is-warn">${esc(
+        trBoard(
+          locale,
+          'stratBoard.groundingRejected',
+          isFa ? `${rejected} المان نامعتبر حذف شد` : `${rejected} invalid item(s) dropped`,
+          { count: rejected }
+        )
+      )}</span>`
+    );
+  }
+  for (const w of warnings) {
+    const label = formatGroundingWarningLabel(w, isFa, locale);
+    const lc = w.toLowerCase();
+    const tone = lc === 'demo_verified' ? 'is-ok' : 'is-warn';
+    chips.push(`<span class="sb-grounding-chip ${tone}">${esc(label)}</span>`);
+  }
+  return `<div class="sb-grounding-strip" data-sb-grounding-banner role="status" aria-label="${esc(
+    trBoard(locale, 'stratBoard.groundingBannerAria', isFa ? 'گزارش کالیبراسیون نقشه' : 'Map grounding report')
+  )}">${chips.join('')}</div>`;
+}
+
+function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, activeItemIds = [] } = {}) {
+  const isFa = locale === 'fa';
+  const cs = doc?.coaching_summary && typeof doc.coaching_summary === 'object' ? doc.coaching_summary : null;
+  const prob = cs?.problem_summary ? String(cs.problem_summary).trim() : '';
+  const fix = cs?.correction_summary ? String(cs.correction_summary).trim() : '';
+  const out = cs?.expected_outcome ? String(cs.expected_outcome).trim() : '';
+  const steps = extractBoardCoachSteps(doc);
+  if (!prob && !fix && !out && !steps.length) return '';
+
+  const badges = [];
+  if (cs?.grounding_mode === 'demo_snapshot') {
+    badges.push(`<span class="sb-coach-badge is-demo">${esc(trBoard(locale, 'stratBoard.coachGroundedDemo', isFa ? 'مبتنی بر دمو' : 'Demo-grounded'))}</span>`);
+  } else if (cs?.grounding_mode === 'callout_anchored') {
+    badges.push(`<span class="sb-coach-badge is-callout">${esc(trBoard(locale, 'stratBoard.coachGroundedCallout', isFa ? 'مبتنی بر کال‌اوت' : 'Callout-anchored'))}</span>`);
+  } else if (cs?.grounding_mode === 'schematic') {
+    badges.push(`<span class="sb-coach-badge is-schematic">${esc(trBoard(locale, 'stratBoard.coachGroundedSchematic', isFa ? 'طرح شماتیک' : 'Schematic'))}</span>`);
+  }
+  if (cs?.inventory_check === 'template_requires_buy') {
+    badges.push(`<span class="sb-coach-badge is-warn">${esc(trBoard(locale, 'stratBoard.coachInvBuyNeeded', isFa ? 'نیاز به خرید' : 'Buy Required'))}</span>`);
+  } else if (cs?.inventory_check === 'unverified') {
+    badges.push(`<span class="sb-coach-badge is-muted">${esc(trBoard(locale, 'stratBoard.coachInvUnverified', isFa ? 'موجودی نامشخص' : 'Unverified Gear'))}</span>`);
+  }
+
+  const rowsHtml = [
+    prob ? `<div class="sb-coach-summary__row is-problem"><span class="sb-coach-summary__lbl">${esc(trBoard(locale, 'stratBoard.coachSummaryProblem', isFa ? 'اشتباه واقعی' : 'Observed Mistake'))}</span><p class="sb-coach-summary__txt" dir="auto">${esc(prob)}</p></div>` : '',
+    fix ? `<div class="sb-coach-summary__row is-fix"><span class="sb-coach-summary__lbl">${esc(trBoard(locale, 'stratBoard.coachSummaryCorrection', isFa ? 'پیشنهاد اصلاحی' : 'Suggested Fix'))}</span><p class="sb-coach-summary__txt" dir="auto">${esc(fix)}</p></div>` : '',
+    out ? `<div class="sb-coach-summary__row is-outcome"><span class="sb-coach-summary__lbl">${esc(trBoard(locale, 'stratBoard.coachSummaryOutcome', isFa ? 'نتیجهٔ موردانتظار' : 'Expected Outcome'))}</span><p class="sb-coach-summary__txt" dir="auto">${esc(out)}</p></div>` : '',
+  ].filter(Boolean).join('');
+
+  const stepsHtml = steps.length
+    ? `<div class="sb-coach-steps">
+        <span class="sb-coach-steps__heading">${esc(trBoard(locale, 'stratBoard.coachStepsHeading', isFa ? 'گام‌های روی نقشه' : 'Map Steps'))}</span>
+        <ol class="sb-coach-steps-list" data-sb-coach-steps>
+          ${steps.map((st) => {
+            const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
+            if (st.callout) metaParts.push(st.callout);
+            if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);
+            const isStepActive =
+              (st.stepOrder !== null && activeStepOrder === st.stepOrder) ||
+              (st.stepOrder === null && Array.isArray(activeItemIds) && st.itemIds.some((id) => activeItemIds.includes(id)));
+            return `<li class="sb-coach-step-item">
+              <button
+                type="button"
+                class="sb-coach-step-btn${isStepActive ? ' is-active' : ''}"
+                aria-pressed="${isStepActive ? 'true' : 'false'}"
+                data-sb-coach-step="${esc(st.stepOrder !== null ? String(st.stepOrder) : '')}"
+                data-sb-coach-step-ids="${esc(st.itemIds.join(','))}"
+              >
+                <span class="sb-coach-step-glyph" aria-hidden="true">${esc(st.glyph)}</span>
+                <span class="sb-coach-step-body">
+                  <span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span>
+                  ${st.reason ? `<span class="sb-coach-step-reason" dir="auto">${esc(st.reason)}</span>` : ''}
+                </span>
+              </button>
+            </li>`;
+          }).join('')}
+        </ol>
+      </div>`
+    : '';
+
+  const titleText = trBoard(locale, 'stratBoard.coachSummaryTitle', isFa ? 'شرح طرح اصلاحی مربی' : 'Coach Tactical Correction');
+  return `<section class="sb-coach-summary-card" data-sb-coach-summary-card aria-label="${esc(titleText)}">
+    <div class="sb-coach-summary-card__head">
+      <h3 class="lineups-spec__label">${esc(titleText)}</h3>
+      ${badges.length ? `<div class="sb-coach-badges">${badges.join('')}</div>` : ''}
+    </div>
+    ${rowsHtml ? `<div class="sb-coach-summary__grid">${rowsHtml}</div>` : ''}
+    ${stepsHtml}
+  </section>`;
 }
 
 export function renderStratBoardHtml(uiState, locale = getLocale()) {
@@ -1851,6 +2277,25 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const activeRole = uiState.activeRole ?? 'entry';
   const clubSummary = isClubMode ? buildClubUtilityTimingSummary(doc) : null;
   const layerVis = normalizeLayerVisibility(uiState.layerVisibility);
+  const selSuggestedForHl = uiState.selectedItemId
+    ? (doc.items || []).find((it) => it.id === uiState.selectedItemId)
+    : null;
+  const selUtilForHl = uiState.selectedUtilityId
+    ? (doc.utilityItems || []).find((u) => u.id === uiState.selectedUtilityId)
+    : null;
+  const selConeForHl = uiState.selectedSightlineId
+    ? (doc.sightlineItems || []).find((s) => s.id === uiState.selectedSightlineId)
+    : null;
+  const activeSelEntity = selSuggestedForHl || selUtilForHl || selConeForHl || null;
+  const stateHlStep = Number(uiState.highlightedStepOrder);
+  const activeStepOrder = Number.isInteger(stateHlStep) && stateHlStep >= 1 && stateHlStep <= 10
+    ? stateHlStep
+    : (Number.isInteger(Number(activeSelEntity?.step_order)) && Number(activeSelEntity.step_order) >= 1 && Number(activeSelEntity.step_order) <= 10
+        ? Number(activeSelEntity.step_order)
+        : null);
+  const activeItemIds = Array.isArray(uiState.highlightedItemIds) && uiState.highlightedItemIds.length
+    ? uiState.highlightedItemIds.map(String)
+    : (activeSelEntity?.id ? [String(activeSelEntity.id)] : []);
   const svgHtml = renderStratBoardSvgMarkup(doc, {
     draftArrow: uiState.draftArrow,
     draftSightline: uiState.draftSightline,
@@ -1858,6 +2303,8 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     selectedItemId: uiState.selectedItemId,
     selectedSightlineId: uiState.selectedSightlineId,
     selectedUtilityId: uiState.selectedUtilityId,
+    highlightedStepOrder: activeStepOrder,
+    highlightedItemIds: activeItemIds,
     layerVisibility: layerVis,
     clubMode: isClubMode,
   });
@@ -1994,15 +2441,22 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
       </div>`
     : '';
 
-  const selSuggestedItem = uiState.selectedItemId
-    ? (doc.items || []).find((it) => it.id === uiState.selectedItemId)
-    : null;
-  const selItemSummary = selSuggestedItem
-    ? selSuggestedItem.kind === 'token'
-      ? selSuggestedItem.label || 'Token'
-      : selSuggestedItem.kind === 'text'
-        ? selSuggestedItem.text || 'Label'
-        : selSuggestedItem.kind
+  const selSuggestedItem = selSuggestedForHl;
+  const selAnyItem = activeSelEntity;
+  const selDeleteAction = selSuggestedItem ? 'delete-item' : selUtilForHl ? 'delete-uvec' : selConeForHl ? 'delete-cone' : '';
+  const selItemSummary = selAnyItem
+    ? selAnyItem.kind === 'token'
+      ? selAnyItem.label || 'Token'
+      : selAnyItem.kind === 'text'
+        ? selAnyItem.text || 'Label'
+        : selAnyItem.kind === 'utility_vector'
+          ? (selAnyItem.grenade || 'utility')
+          : selAnyItem.kind
+    : '';
+  const selStepGlyph = selAnyItem?.step_order ? formatStratStepBadgeGlyph(selAnyItem.step_order) : '';
+  const selReasonText = typeof selAnyItem?.reason === 'string' ? selAnyItem.reason.replace(/[<>]/g, '').trim() : '';
+  const selectedReasonHtml = selReasonText
+    ? `<span class="sb-selected-item-bar__reason" data-sb-selected-reason dir="auto">${selStepGlyph ? `<span class="sb-selected-item-bar__step" aria-hidden="true">${esc(selStepGlyph)}</span> ` : ''}${esc(selReasonText)}</span>`
     : '';
   const selectedTokenRoleHtml = isClubMode && selSuggestedItem?.kind === 'token'
     ? `<div class="sb-selected-item-roles" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubTokenRoleLabel', isFa ? 'نقش مهره:' : 'Token role:'))}">
@@ -2015,21 +2469,26 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         <button type="button" class="sb-role-chip${!selSuggestedItem.role ? ' is-active' : ''}" data-sb-assign-role="" aria-pressed="${!selSuggestedItem.role ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
       </div>`
     : '';
-  const selectedItemBarHtml = selSuggestedItem
+  const selectedItemBarHtml = selAnyItem
     ? `
-      <div class="sb-selected-item-bar" data-sb-selected-item-bar>
+      <div class="sb-selected-item-bar" data-sb-selected-item-bar${selAnyItem.step_order ? ` data-sb-selected-step="${esc(String(selAnyItem.step_order))}"` : ''}>
         <span class="sb-selected-item-bar__label">${esc(trBoard(locale, 'stratBoard.selectedItemLabel', isFa ? 'المان انتخاب‌شده:' : 'Selected element:'))} <strong>${esc(selItemSummary)}</strong></span>
+        ${selectedReasonHtml}
         ${selectedTokenRoleHtml}
-        <button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-item">${esc(trBoard(locale, 'stratBoard.selectedItemDeleteBtn', isFa ? 'حذف المان' : 'Delete Element'))}</button>
+        ${selDeleteAction ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="${esc(selDeleteAction)}">${esc(trBoard(locale, 'stratBoard.selectedItemDeleteBtn', isFa ? 'حذف المان' : 'Delete Element'))}</button>` : ''}
       </div>`
     : '';
 
-  const draftCompareBarHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext)
+  const groundingBannerHtml = renderGroundingReportBannerHtml(doc, locale);
+  const resolvedBannerTitle = (hasBefore || doc.isCoachDraft || doc.sourceContext)
+    ? bannerTitle
+    : trBoard(locale, 'stratBoard.groundingStandaloneTitle', isFa ? 'گزارش اعتبارسنجی فضایی نقشه' : 'Spatial Grounding Report');
+  const draftCompareBarHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext || groundingBannerHtml)
     ? `
       <div class="sb-draft-banner${isPendingCoachDraft ? ' is-hitl-pending' : ''}" data-sb-draft-banner>
         <div class="sb-draft-banner__info">
           <div class="sb-draft-banner__head">
-            <strong class="sb-draft-banner__title">${esc(bannerTitle)}</strong>
+            <strong class="sb-draft-banner__title">${esc(resolvedBannerTitle)}</strong>
             ${
               isPendingCoachDraft
                 ? `<span class="sb-hitl-badge" data-sb-hitl-badge>${esc(trBoard(locale, 'stratBoard.hitlBadgePending', isFa ? 'در انتظار تأیید' : 'Awaiting Review'))}</span>`
@@ -2056,6 +2515,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
             ? `<div class="sb-draft-banner__actions">${mistakesBackBtnHtml}${replayBackBtnHtml}${compareSegHtml}</div>`
             : ''
         }
+        ${groundingBannerHtml}
         ${hitlBarHtml}
       </div>${selectedItemBarHtml}`
     : selectedItemBarHtml;
@@ -2189,6 +2649,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         </div>
 
         <aside class="sb-side-col">
+          ${renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder, activeItemIds })}
           <div class="sb-notes-card">
             <label class="lineups-spec__label" for="sb-notes-textarea">${esc(trBoard(locale, 'stratBoard.notesLabel', isFa ? 'یادداشت متنی راند / زمان‌بندی' : 'Round Notes & Timing Cues'))}</label>
             <textarea
@@ -2391,6 +2852,8 @@ export function mountStratBoard(hostEl, opts = {}) {
     selectedItemId: '',
     selectedSightlineId: '',
     selectedUtilityId: '',
+    highlightedStepOrder: null,
+    highlightedItemIds: [],
     draftArrow: null,
     draftSightline: null,
     draftUtilityVector: null,
@@ -2612,6 +3075,8 @@ export function mountStratBoard(hostEl, opts = {}) {
         uiState.selectedUtilityId = '';
         draggingSightlineId = '';
         draggingUtilityId = '';
+        uiState.highlightedStepOrder = Number.isInteger(Number(hit.step_order)) ? Number(hit.step_order) : null;
+        uiState.highlightedItemIds = [hit.id];
         if (hit.kind !== 'arrow') {
           draggingItemId = hit.id;
           dragStartPt = pt;
@@ -2632,6 +3097,8 @@ export function mountStratBoard(hostEl, opts = {}) {
         uiState.selectedItemId = '';
         uiState.selectedSightlineId = '';
         uiState.selectedUtilityId = uvecHit.id;
+        uiState.highlightedStepOrder = Number.isInteger(Number(uvecHit.step_order)) ? Number(uvecHit.step_order) : null;
+        uiState.highlightedItemIds = [uvecHit.id];
         draggingItemId = '';
         draggingSightlineId = '';
         draggingUtilityId = uvecHit.id;
@@ -2649,12 +3116,16 @@ export function mountStratBoard(hostEl, opts = {}) {
       draggingUtilityId = '';
       if (coneHit) {
         uiState.selectedSightlineId = coneHit.id;
+        uiState.highlightedStepOrder = Number.isInteger(Number(coneHit.step_order)) ? Number(coneHit.step_order) : null;
+        uiState.highlightedItemIds = [coneHit.id];
         draggingSightlineId = coneHit.id;
         dragStartPt = pt;
         dragOrigPos = { x: coneHit.position.x, y: coneHit.position.y };
         didDragMove = false;
       } else {
         uiState.selectedSightlineId = '';
+        uiState.highlightedStepOrder = null;
+        uiState.highlightedItemIds = [];
         draggingSightlineId = '';
         dragStartPt = null;
         dragOrigPos = null;
@@ -2979,9 +3450,95 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
   };
 
+  const applyDomStepHighlight = (stepOrder, itemIds = []) => {
+    const wantStep = Number.isInteger(stepOrder) && stepOrder >= 1 && stepOrder <= 10 ? String(stepOrder) : '';
+    const idSet = new Set((Array.isArray(itemIds) ? itemIds : []).map(String).filter(Boolean));
+    const svgItems = hostEl.querySelectorAll?.('.cs2-sb-item') || [];
+    for (const el of svgItems) {
+      if (el.classList?.contains('is-before')) {
+        el.classList.remove('is-highlighted');
+        continue;
+      }
+      const elStep = el.getAttribute?.('data-sb-step-order') || '';
+      const elId = el.getAttribute?.('data-sb-item-id') || '';
+      const match = (wantStep && elStep === wantStep) || (elId && idSet.has(elId));
+      el.classList?.toggle?.('is-highlighted', Boolean(match));
+    }
+    const stepBtns = hostEl.querySelectorAll?.('[data-sb-coach-step]') || [];
+    for (const btn of stepBtns) {
+      const bStep = btn.getAttribute?.('data-sb-coach-step') || '';
+      const bIds = String(btn.getAttribute?.('data-sb-coach-step-ids') || '').split(',').filter(Boolean);
+      const match = (wantStep && bStep === wantStep) || (!wantStep && idSet.size > 0 && bIds.some((id) => idSet.has(id)));
+      btn.classList?.toggle?.('is-active', Boolean(match));
+    }
+  };
+
+  const resolvePinnedHighlight = () => {
+    const s = Number(uiState.highlightedStepOrder);
+    if (Number.isInteger(s) && s >= 1 && s <= 10) return { stepOrder: s, itemIds: uiState.highlightedItemIds || [] };
+    if (Array.isArray(uiState.highlightedItemIds) && uiState.highlightedItemIds.length) {
+      return { stepOrder: null, itemIds: uiState.highlightedItemIds };
+    }
+    const sel =
+      (uiState.selectedItemId && (uiState.doc.items || []).find((i) => i.id === uiState.selectedItemId)) ||
+      (uiState.selectedUtilityId && (uiState.doc.utilityItems || []).find((i) => i.id === uiState.selectedUtilityId)) ||
+      (uiState.selectedSightlineId && (uiState.doc.sightlineItems || []).find((i) => i.id === uiState.selectedSightlineId)) ||
+      null;
+    if (sel) {
+      const ss = Number(sel.step_order);
+      return { stepOrder: Number.isInteger(ss) && ss >= 1 && ss <= 10 ? ss : null, itemIds: [sel.id] };
+    }
+    return { stepOrder: null, itemIds: [] };
+  };
+
+  const onStepPreviewEnter = (ev) => {
+    const btn = ev.target?.closest?.('[data-sb-coach-step]');
+    if (!btn) return;
+    const rawStep = Number(btn.getAttribute('data-sb-coach-step'));
+    const stepOrder = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10 ? rawStep : null;
+    const ids = String(btn.getAttribute('data-sb-coach-step-ids') || '').split(',').filter(Boolean);
+    applyDomStepHighlight(stepOrder, ids);
+  };
+
+  const onStepPreviewLeave = (ev) => {
+    const btn = ev.target?.closest?.('[data-sb-coach-step]');
+    if (!btn) return;
+    const rel = ev.relatedTarget;
+    if (rel && btn.contains?.(rel)) return;
+    const pinned = resolvePinnedHighlight();
+    applyDomStepHighlight(pinned.stepOrder, pinned.itemIds);
+  };
+
   const onClick = async (ev) => {
     const target = ev.target;
     if (!target || !target.closest) return;
+
+    const stepBtn = target.closest('[data-sb-coach-step]');
+    if (stepBtn) {
+      const rawStep = Number(stepBtn.getAttribute('data-sb-coach-step'));
+      const stepOrder = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10 ? rawStep : null;
+      const ids = String(stepBtn.getAttribute('data-sb-coach-step-ids') || '').split(',').filter(Boolean);
+      const isSameStep = stepOrder !== null && uiState.highlightedStepOrder === stepOrder;
+      const isSameIds = stepOrder === null && ids.length > 0 && Array.isArray(uiState.highlightedItemIds) && uiState.highlightedItemIds.length === ids.length && ids.every((id) => uiState.highlightedItemIds.includes(id));
+      if (isSameStep || isSameIds) {
+        uiState.highlightedStepOrder = null;
+        uiState.highlightedItemIds = [];
+        uiState.selectedItemId = '';
+        uiState.selectedUtilityId = '';
+        uiState.selectedSightlineId = '';
+      } else {
+        uiState.highlightedStepOrder = stepOrder;
+        uiState.highlightedItemIds = ids;
+        const matchItem = (uiState.doc.items || []).find((it) => ids.includes(it.id));
+        const matchUtil = !matchItem ? (uiState.doc.utilityItems || []).find((u) => ids.includes(u.id)) : null;
+        const matchCone = !matchItem && !matchUtil ? (uiState.doc.sightlineItems || []).find((c) => ids.includes(c.id)) : null;
+        uiState.selectedItemId = matchItem ? matchItem.id : '';
+        uiState.selectedUtilityId = matchUtil ? matchUtil.id : '';
+        uiState.selectedSightlineId = matchCone ? matchCone.id : '';
+      }
+      render();
+      return;
+    }
 
     const toolBtn = target.closest('[data-sb-tool]');
     if (toolBtn) {
@@ -3289,7 +3846,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       }
     } else if (act === 'export-json') {
       const snap = history.get();
-      const json = serializeStratJson(snap);
+      const json = serializeStratV2Json(snap, { layerVisibility: uiState.layerVisibility });
       const blob = new Blob([json], { type: 'application/json' });
       const fname = `matchmind-strat-${snap.slug}-${snap.side.toLowerCase()}.json`;
       triggerFileDownload(blob, fname);
@@ -3644,6 +4201,10 @@ export function mountStratBoard(hostEl, opts = {}) {
   hostEl.addEventListener('pointerup', finishPointer);
   hostEl.addEventListener('pointercancel', finishPointer);
   hostEl.addEventListener('click', onClick);
+  hostEl.addEventListener('pointerover', onStepPreviewEnter);
+  hostEl.addEventListener('pointerout', onStepPreviewLeave);
+  hostEl.addEventListener('focusin', onStepPreviewEnter);
+  hostEl.addEventListener('focusout', onStepPreviewLeave);
   hostEl.addEventListener('change', onChange);
   hostEl.addEventListener('input', onInput);
   hostEl.addEventListener('submit', onSubmit);
@@ -3779,6 +4340,10 @@ export function mountStratBoard(hostEl, opts = {}) {
       hostEl.removeEventListener('pointerup', finishPointer);
       hostEl.removeEventListener('pointercancel', finishPointer);
       hostEl.removeEventListener('click', onClick);
+      hostEl.removeEventListener('pointerover', onStepPreviewEnter);
+      hostEl.removeEventListener('pointerout', onStepPreviewLeave);
+      hostEl.removeEventListener('focusin', onStepPreviewEnter);
+      hostEl.removeEventListener('focusout', onStepPreviewLeave);
       hostEl.removeEventListener('change', onChange);
       hostEl.removeEventListener('input', onInput);
       hostEl.removeEventListener('submit', onSubmit);

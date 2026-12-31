@@ -380,7 +380,8 @@ export function resolveSemanticActionsToRawElements({
         fromY: fromRes.y,
         toX: toRes.x,
         toY: toRes.y,
-        level: isMultiLevel ? (normalizeLevel(act.level) || fromRes.level || baseLevel) : 'upper',
+        level: isMultiLevel ? (fromRes.level || normalizeLevel(act.level) || baseLevel) : 'upper',
+        toLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
         targetLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
         ...(actPhase ? { phase: actPhase } : {}),
         ...(toRes.callout_anchor || fromRes.callout_anchor
@@ -454,7 +455,8 @@ export function resolveSemanticActionsToRawElements({
         fromY: fromRes.y,
         toX: toRes.x,
         toY: toRes.y,
-        level: isMultiLevel ? (normalizeLevel(act.level) || fromRes.level || baseLevel) : 'upper',
+        level: isMultiLevel ? (fromRes.level || normalizeLevel(act.level) || baseLevel) : 'upper',
+        toLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
         landingLevel: isMultiLevel ? (toRes.level || fromRes.level || baseLevel) : 'upper',
         ...(actPhase ? { phase: actPhase } : {}),
         ...(toRes.callout_anchor || fromRes.callout_anchor

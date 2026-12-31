@@ -11,7 +11,7 @@
 1. **تحلیل فردی (`solo_pro` / `public_user` / `fb_*`):** ورود با Google Sign-In ← نشست `HttpOnly` ← تنظیمات، اهداف، تمرین‌ها، صف معلق `pending_imports` و صندوق‌های رمزنگاری‌شده در **Cloud Firestore** (`/users/{uid}`، `goals`، `matches`، `todos`، `pending_imports`، `vault/gemini`، `vault/sync`) + آرشیو JSON دموها، `replay.bin.gz`، `lineups.json` و `strats.json` (`strat.schema.v2`) در پوشهٔ شخصی **`CS2 Data`** روی **Google Drive** خود کاربر (`drive.file`، **توکن صرفاً در RAM**) همراه تخته تاکتیک هوشمند، بافت مشترک مربی (`CoachSceneContext`) و بازپخش ۲بعدی با مکث خودکار روی `critical_moments`.
 2. **کلاب دوستانهٔ ۵v۵ (`community_member` / ادمین):** تیم‌ساز بهاره/فرتنگ، درفت وزنی، وتوی BO3/BO5، تختهٔ تاکتیک کلاب (`v2` با ۵ نقش تاکتیکی و الگوهای تاریخچهٔ کلاب)، تاریخچه مسابقات و مدال‌ها (با نرمال‌سازی `Empirical Bayes` و کارت اشتراک‌گذاری JPEG) با ذخیره در **Google Sheets / Drive** ادمین (`sheets-store` و لینک دعوت `CS2L-`).
 
-- **وضعیت فعلی پروژه:** نقشه‌های راه **`v4.0`** (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`)، **`v5.0`** (`docs/archive/STATUS_V5.md` — `۵۹ / ۵۹ ✅`)، **`v6.0`** (`docs/archive/STATUS_V6.md` — `۷۲ / ۷۲ ✅`)، **`v7.0`** (`docs/archive/STATUS_V7.md` — `۴۲ / ۴۲ ✅`) و زیرسند **`v7.1`** (`docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md` — `۱۱ / ۱۱ ✅`) تکمیل و بایگانی شده‌اند؛ فایل `/STATUS.md` برای مرحلهٔ بعدی فعال نگه داشته شده و سرویس‌ورکر فعال **`cs2-lobby-pwa-v209`** است (`cycles: 0`، `missing_imports: 0`، `254/254` تست قراردادی، `43/43` ممیزی نفوذ `Red-Team`، `21/21` `tactical_nav_test`، `11/11` `nav_all_maps_test` روی ۹ مپ `55,618 B`، `11/11` کالیبراسیون زندهٔ `Anubis`/`Nuke` و `14/14` تست Firestore Rules با `257 expect()`).
+- **وضعیت فعلی پروژه:** نقشه‌های راه **`v4.0`** (`docs/archive/STATUS_V4.md` — `۵۶ / ۵۶ ✅`)، **`v5.0`** (`docs/archive/STATUS_V5.md` — `۵۹ / ۵۹ ✅`)، **`v6.0`** (`docs/archive/STATUS_V6.md` — `۷۲ / ۷۲ ✅`)، **`v7.0`** (`docs/archive/STATUS_V7.md` — `۴۲ / ۴۲ ✅`)، زیرسند **`v7.1`** (`docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md` — `۱۱ / ۱۱ ✅`) و **`v8.0`** (`docs/archive/STATUS_V8.md` — `۴۷ / ۴۷ ✅`) تکمیل و بایگانی شده‌اند؛ فایل `/STATUS.md` برای مرحلهٔ بعدی فعال نگه داشته شده و سرویس‌ورکر فعال **`cs2-lobby-pwa-v210`** است (`cycles: 0`، `missing_imports: 0`، `254/254` تست قراردادی، `43/43` ممیزی نفوذ `Red-Team`، `23/23` `tactical_nav_test`، `11/11` `nav_all_maps_test` روی ۹ مپ `55,618 B`، `11/11` کالیبراسیون زندهٔ `Anubis`/`Nuke`، `9/9` `v8_visual_coach_audit_test` و `14/14` تست Firestore Rules با `257 expect()`).
 
 ---
 
@@ -22,9 +22,9 @@
 1. **`/docs/PROJECT_MAP.md`** ← برای فهمیدن جریان داده‌ها، درخت واقعی پوشه‌ها و پیدا کردن فوری فایل هر قابلیت (جدول بخش ۴).
 2. **`/docs/CODING_CONVENTIONS.md`** ← پیش از نوشتن هر خط کد، برای رعایت ساختار ماژول، الگوی Barrel، قواعد CSS/RTL، رنگ‌بندی کلاب، `i18n` و ۳ دستورالعمل گام‌به‌گام (صفحهٔ جدید، API جدید، قابلیت کلاب).
 3. **`/docs/DOCS_INDEX.md`** ← اگر نیاز به سند تخصصی‌تر داشتید (شامل اسناد بایگانی‌شدهٔ `archive/V6_PHASE*.md` و `archive/V7_PHASE*.md`، مرجع Golden Set در `AUDIT_NUKE_ANUBIS.md`، راهنماهای `OAUTH_PRODUCTION_GUIDE.md`، `I18N_CONTRIBUTING.md` یا مستندات `demo-extractor/`).
-4. **`/STATUS.md`** ← ردیاب رسمی توسعه (بستهٔ تکمیل‌شدهٔ `v7.0` در `docs/archive/STATUS_V7.md` و `v6.0` در `docs/archive/STATUS_V6.md` محفوظ است و `/STATUS.md` برای ادامهٔ کار فعال است).
+4. **`/STATUS.md`** ← ردیاب رسمی توسعه (بسته‌های تکمیل‌شدهٔ `v8.0` در `docs/archive/STATUS_V8.md`، `v7.0` در `docs/archive/STATUS_V7.md` و `v6.0` در `docs/archive/STATUS_V6.md` محفوظ است و `/STATUS.md` برای ادامهٔ کار فعال است).
 
-> ⚠️ **هشدار:** فایل‌های داخل **`/docs/archive/`** صرفاً سابقهٔ تاریخی نسخه‌های بایگانی‌شده (`v2.0`، `v4.0`، `v5.0`، `v6.0`، `v7.0`) هستند. **هرگز** مسیر فایل‌ها یا معماری فعلی را صرفاً از روی آن‌ها پیاده‌سازی نکنید؛ همیشه کد واقعی روی دیسک و `docs/PROJECT_MAP.md` را معیار قرار دهید.
+> ⚠️ **هشدار:** فایل‌های داخل **`/docs/archive/`** صرفاً سابقهٔ تاریخی نسخه‌های بایگانی‌شده (`v2.0`، `v4.0`، `v5.0`، `v6.0`، `v7.0`، `v8.0`) هستند. **هرگز** مسیر فایل‌ها یا معماری فعلی را صرفاً از روی آن‌ها پیاده‌سازی نکنید؛ همیشه کد واقعی روی دیسک و `docs/PROJECT_MAP.md` را معیار قرار دهید.
 
 ---
 
@@ -43,7 +43,7 @@
    - متریک‌های فاقد نمونهٔ کافی یا دموهای قدیمی صریحاً `null` می‌مانند (هرگز با `0` پر نشوند)؛ `TTD` بدون `spotted_by` همراه `ttd_confidence` ارائه می‌شود، یوتیلیتی بدون شواهد کافی در **مدل ترکیبی `Model C v2`** (`demo-extractor/utility_effectiveness.mjs` — `model_c_2.0.0`) به شکل `neutral_insufficient` با `score: null` برمی‌گردد، موتور احکام مشترک `demo-extractor/verdict_engine.mjs` (`7.0.0`) برای دموهای قدیمی `v5/v6` فقط بازمحاسبهٔ حداقلی همراه `recommend_reupload` انجام می‌دهد (`INSIGHTS_ANALYZER_VERSION = '7.0.0'`) و احتمال برد `win_prob_table.mjs` (`v6.0`) باید قیدهای `0..100` و `CT+T=100` را حفظ کند.
    - فایل‌های `/public/radar-map.js` (IIFE کلاسیک با پخش تطبیقی `64Hz`، کدک `MMR1`، `Ghost Path`، نشانگرهای `good_play`، سوئیچ خودکار طبقهٔ `upper/lower` و مکث خودکار اختیاری روی `critical_moments`/احکام)، `/public/i18n/i18n.js` و `/demo-extractor/node_pipeline.mjs` را **بدون درخواست صریح تفکیک نکنید**.
 4. **امنیت دمو، مربی عاملی، تخته تاکتیک `v2`، ضد-SSRF و Firestore:**
-   - فایل‌های دمو (دستی یا Auto-Sync استیم/FACEIT/ESEA) باید از whitelist دامنه، Magic Header، ضدبمب BZ2/GZ (`server/services/demo-security.js`) و صف `Memory/Redis` (`server/services/queue-adapter.js`) عبور کنند؛ ابزارهای مربی هوشمند عاملی از `server/services/ai-tools/registry.js` و `ownership-guard.js` (حداکثر ۳ فراخوانی و تأیید کاربر پیش از نوشتن، به همراه مرزبندی مختصات `[0..1024]` در تخته تاکتیک `v2`) کنترل می‌شوند.
+   - فایل‌های دمو (دستی یا Auto-Sync استیم/FACEIT/ESEA) باید از whitelist دامنه، Magic Header، ضدبمب BZ2/GZ (`server/services/demo-security.js`) و صف `Memory/Redis` (`server/services/queue-adapter.js`) عبور کنند؛ ابزارهای مربی هوشمند عاملی از `server/services/ai-tools/registry.js`، `ownership-guard.js`، `scene-grounding.js`، `callout-catalog.js`، `spatial-validator.js` و `strat-compiler.js` (حداکثر ۴ گام در حالت مربی تصویری با حلقهٔ خوداصلاحی یک‌باره، تأیید کاربر پیش از نوشتن، و مرزبندی مختصات `[0..1024]` در تخته تاکتیک `v2.1`) کنترل می‌شوند.
    - الگوی Master Deny در `/firestore.rules`، ادمین‌محور بودن `/system/membership` و `/system/quota`، قفل `/vault/sync` و سقف TTL `۷` روزهٔ `/pending_imports` بدون ذخیرهٔ Refresh Token گوگل درایو باید حفظ شوند.
    - در HTML رشته‌ای همیشه مقادیر کاربر/API را با `esc()` امن کنید و از `window.alert` / `window.confirm` / `window.open` استفاده نکنید.
 5. **دوزبانه‌سازی، سئو و تم بصری:**
@@ -77,12 +77,16 @@
 پیش از اعلام اتمام هر تسک کدی، تمام این دستورات باید بدون خطا عبور کنند:
 
 ```bash
-npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (3490 / 214؛ 534 HTML refs)
-npm run build                                               # بررسی سینتکس تمام فایل‌های JS (144 فایل)
+npm run i18n:check                                          # تطابق دوزبانه fa/en، HTML و سرور (3555 / 217؛ 541 HTML refs)
+npm run build                                               # بررسی سینتکس تمام فایل‌های JS (148 فایل)
 npm run lint                                                # سینتکس + eslint firestore.rules
 node demo-extractor/tests/smoke_contract_test.mjs --strict  # تست قراردادی کامل (254 بررسی، شامل رگرسیون [183]، [184] و [185])
 node demo-extractor/tests/security_redteam_test.mjs --strict # ممیزی نفوذ خودکار Red-Team (43/43، RT-1..RT-10)
-node demo-extractor/tests/tactical_nav_test.mjs             # تست گراف پیاده‌روی Nav-Grid + A* هر ۹ مپ CS2 (21 تست)
+node demo-extractor/tests/v8_scene_grounding_test.mjs       # تست پایه‌گذاری صحنه و مختصات [0..1024] v8.0 (8 تست)
+node demo-extractor/tests/v8_spatial_validator_test.mjs     # تست اعتبارسنج فضایی Nav-Grid + A* + موجودی v8.0 (11 تست)
+node demo-extractor/tests/v8_strat_compiler_test.mjs        # تست کامپایلر معنایی تخته تاکتیک v8.0 (9 تست)
+node demo-extractor/tests/v8_visual_coach_audit_test.mjs    # ممیزی میدانی زنده v8.0 روی Anubis/Nuke/Mirage/Inferno/Dust2 (9 تست)
+node demo-extractor/tests/tactical_nav_test.mjs             # تست گراف پیاده‌روی Nav-Grid + A* هر ۹ مپ CS2 (23 تست)
 node demo-extractor/tests/nav_all_maps_test.mjs             # تست یکپارچهٔ ۹ فایل nav_grids/*.json و ۴۵ ادعای مسیر (11 تست)
 node demo-extractor/tests/v7_verdict_calibration_test.mjs   # کالیبراسیون زندهٔ Anubis و Nuke v7.0 (11 تست)
 node demo-extractor/tests/v5_schema_contract_test.mjs       # قرارداد اسکیمای v4/v5/v6/v7 (13 تست)
@@ -90,8 +94,9 @@ node demo-extractor/tests/calibration_audit_test.mjs        # ممیزی کال�
 node demo-extractor/tests/win_prob_calibration_test.mjs     # کالیبراسیون احتمال برد v6.0 (8 تست)
 node demo-extractor/tests/metrics_reconciliation_test.mjs   # تطبیق متقابل آمارهای داشبورد/جزئیات/رادار (7 تست)
 node demo-extractor/tests/utility_model_c_test.mjs          # تست مدل ترکیبی یوتیلیتی Model C v2 (22 تست)
-node demo-extractor/tests/coach_prompt_golden_test.mjs      # آزمون طلایی مستر پرامپت مربی v7.0.0 (9 تست)
-node demo-extractor/tests/strat_phase5_security_contract_test.mjs # قرارداد و امنیت تخته تاکتیک v2 (6 تست)
+node demo-extractor/tests/coach_prompt_golden_test.mjs      # آزمون طلایی مستر پرامپت مربی v8.0.0 (11 تست)
+node demo-extractor/tests/strat_phase5_security_contract_test.mjs # قرارداد و امنیت تخته تاکتیک v2.1 (7 تست)
+node demo-extractor/tests/strat_schema_v2_test.mjs          # قرارداد اسکیما و سه‌بخشی/پاورقی v2.1 (7 تست)
 node demo-extractor/tests/critical_moments_test.mjs         # قرارداد سهمیه‌بندی و تنوع critical_moments (12 تست)
 bun test firestore.rules.test.ts                            # تست قوانین امنیت Firestore (14 تست، 257 expect())
 ```

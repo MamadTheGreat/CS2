@@ -1,9 +1,9 @@
 # نقشهٔ جامع معماری پروژهٔ `MatchMind CS2` (`PROJECT_MAP.md`)
 
-> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅`**) + **`v7.1`** (**`۱۱ / ۱۱ ✅`**، بایگانی‌شده در [`archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./archive/V7_1_SPATIAL_NAV_GRID_SPEC.md))  
+> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v8.0`** (**`۴۷ / ۴۷ ✅`**) + **`v7.1`** (**`۱۱ / ۱۱ ✅`**) + **`v7.0`** (**`۴۲ / ۴۲ ✅`**)  
 > **زبان محصول:** دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست)  
-> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v209` (`/public/sw.js`)  
-> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./archive/V7_1_SPATIAL_NAV_GRID_SPEC.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
+> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v210` (`/public/sw.js`)  
+> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/archive/STATUS_V8.md`](./archive/STATUS_V8.md) · [`/docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./archive/V7_1_SPATIAL_NAV_GRID_SPEC.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
 
 ---
 
@@ -32,9 +32,9 @@
 │  landing.html · sample.html · app.html (SPA) · admin.html · feature/legal  │
 │  - Firebase Web SDK (Google Sign-In / email_verified)                      │
 │  - Google Identity Services (GIS) -> drive.file token [RAM ONLY]           │
-│  - i18n (fa RTL / en LTR — 3490/57ns) + SW (cs2-lobby-pwa-v201)            │
+│  - i18n (fa RTL / en LTR — 3555/57ns) + SW (cs2-lobby-pwa-v210)            │
 │  - Radar & 64Hz MMR1 Replay + good_play + Auto-Pause (/radar-map.js)       │
-│  - CoachSceneContext, Verdicts UI (high/med/low), Audit & Strat Board v2   │
+│  - CoachSceneContext, Verdicts UI, Audit & Strat Board v2.1 (①..⑩ + PNG)  │
 └───────────────┬───────────────────────────────────┬────────────────────────┘
                 │ ID Token / HttpOnly Session       │ Direct Drive API
                 │ JSON / SSE / Multipart Upload     │ (Bearer RAM Token)
@@ -71,21 +71,21 @@
 2. **پروفایل، اهداف، تمرین‌ها و صندوق‌های رمزنگاری‌شده (`Firestore`):** اسناد `/users/{uid}`، `goals`، `todos`، `matches`، `pending_imports` (با سقف TTL ۷ روز)، `vault/gemini` و `vault/sync` تحت قوانین `firestore.rules` (الگوی Master Deny — `14/14` تست و `257 expect()`) نگهداری می‌شوند؛ `/system/membership` و `/system/quota` صرفاً توسط سرور/ادمین قابل نوشتن هستند.
 3. **آرشیو دموها، `replay.bin.gz` و تخته تاکتیک `v2` (`Google Drive`):** فایل‌های `overview.json`، `deep.json`، `replay.bin.gz` (دیکد بومی `MMR1 @ 64Hz` + `critical_moments[]` پیش‌محاسبه‌شده با `good_play` و سوئیچ خودکار طبقهٔ `upper/lower` در `radar-map.js`)، `lineups.json` و `strats.json` (`strat.schema.v2`) مستقیماً توسط `public/js/core/drive/` (با توکن RAM-only و کنترل نسخهٔ کش `INSIGHTS_ANALYZER_VERSION = '7.0.0'`) در پوشهٔ `CS2 Data` گوگل درایو کاربر مدیریت می‌شوند.
 4. **استخراج `v7.0`، درک تاکتیکی، `Model C v2` و موتور احکام (`Demo Pipeline & Play Verdict Engine`):** دموهای دستی یا Auto-Sync از `providers/registry.js` (`Steam`, `FACEIT/ESEA`, `Renown`, `Gamers Club`, `Esportal`) از فیلتر SSRF، `demo-security.js`، `decompress.js`، `queue-adapter.js` و `match-dedupe.js` عبور کرده و در `node_pipeline.mjs` علاوه بر کالیبراسیون `TTD`، ریتینگ ۵ستونی، `win_prob_table v6.0`، اسنپ‌شات سبک مرگ/پرتاب (`victim_active_weapon` و `throw_snapshot`) و حذف کامل `expire_as_detonate` (`10.5s`/`12s`)، با کمک `map_tactics/` (`9` مپ، `94` دیوار انسداد با `height_band`)، `map_callouts.mjs` (`171` زون با `nearest_callout <= 180u`)، `tactical_geometry.mjs`، `tactical_behavior.mjs`، **`Model C v2.0.0`** (`utility_effectiveness.mjs`)، `verdict_engine.mjs` (`7.0.0` با ۲۲ کد اشتباه/کار درست فردی و تیمی) و `critical_moments.mjs` (سهمیه‌بندی‌شده) تحلیل می‌شوند.
-5. **بافت مشترک، مستر پرامپت واحد مربی `v7.0.0` و ابزارهای Agentic (`Unified AI Coach`):** هر سؤال از داشبورد، بازی، رادار، مکث بازپخش یا تخته تاکتیک یک `CoachSceneContext` یکسان (`coach-scene-context.js`) به همراه `Tactical Fact Sheet` (`tactical_fact_sheet.mjs` شامل `verified_verdicts`) را به مستر پرامپت واحد `server/services/ai-context/coach-master-prompt.js` (`7.0.0` با مرزبندی `<<UNTRUSTED_DATA>>` و ایزوله‌سازی `solo_pro`) می‌فرستد. مربی تا ۳ ابزار مجاز (`ai-tools/registry.js` + `ownership-guard.js`) را برای بازپخش، پیش‌نویس تخته تاکتیک (`Before/After`)، تمرین یا هدف با تأیید `HITL` کاربر پیشنهاد می‌دهد.
+5. **بافت مشترک، مستر پرامپت واحد مربی `v8.0.0` و پایپ‌لاین مربی تصویری (`Unified Visual AI Coach`):** هر سؤال از داشبورد، بازی، رادار، مکث بازپخش یا تخته تاکتیک یک `CoachSceneContext` یکسان (`coach-scene-context.js` همراه `sceneSnapshot` و `inventory` واقعی) به همراه `Tactical Fact Sheet` (`tactical_fact_sheet.mjs` + `callout_catalog`) را به مستر پرامپت واحد `server/services/ai-context/coach-master-prompt.js` (`8.0.0` با مرزبندی `<<UNTRUSTED_DATA>>` و ایزوله‌سازی `solo_pro`) می‌فرستد. مربی در حالت عادی تا ۳ ابزار و در مربی تصویری (`wantsVisualCoaching`) تا ۴ گام با حلقهٔ خوداصلاحی یک‌باره (`Self-Correction`)، پیش‌نویس معنایی `actions[]` را از طریق `scene-grounding.js`، `callout-catalog.js`، `spatial-validator.js` (`Nav-Grid + A*`، دیوارهای `occlusion`، پورتال طبقه و گارد دارایی) و `strat-compiler.js` به `compiledBoardDoc` (`strat.schema.v2` `v2.1` با خلاصهٔ سه‌بخشی و گام‌های `①..⑩`) کامپایل کرده و بدون افت (`Before/After`) روی کارت چت، تخته تاکتیک و PNG تحویل می‌دهد.
 6. **کلاب دوستانهٔ ۵v۵ (`Google Sheets`):** تمام داده‌های تیم‌های بهاره/فرتنگ، درفت، وتو، تخته تاکتیک ۵نقشه و الگوهای پرتکرار کلاب (`buildClubStratInsights`)، مدال‌ها، کارت JPEG و لینک‌های دعوت `CS2L-` از طریق `server/services/sheets-store/` مدیریت می‌شوند و با قفل `allowPublicUser: false` از فضای شخصی ایزوله هستند.
 
 ---
 
-## ۳. درخت واقعی پوشه‌ها و فایل‌های پروژه (`v7.0` — `۴۲ / ۴۲ ✅`)
+## ۳. درخت واقعی پوشه‌ها و فایل‌های پروژه (`v8.0` — `۴۷ / ۴۷ ✅`)
 
 *(خارج از پوشه‌های سیستمی/تولیدی `node_modules/`، `.git/`، `dist/`، `.aistudio/`، `.venv/`، `demo-extractor/vendor/` و `demo-extractor/tests/fixtures/raw/`.)*
 
 ```text
 /
-├── AGENTS.md                              # نقطهٔ ورود هوش مصنوعی، خطوط قرمز v7.0 و گیت تأیید
+├── AGENTS.md                              # نقطهٔ ورود هوش مصنوعی، خطوط قرمز و گیت تأیید
 ├── README.md                              # معرفی دوزبانه، معماری و دستورات اجرا/تست
-├── STATUS.md                              # ردیاب تمیز پس از بستن v7.0 (آرشیو در docs/archive/STATUS_V7.md)
-├── package.json · bun.lock                # وابستگی‌ها و اسکریپت‌های dev / build / lint / i18n:check / demos:fetch
+├── STATUS.md                              # ردیاب تمیز پس از بستن v8.0 (آرشیو در docs/archive/STATUS_V8.md)
+├── package.json                           # وابستگی‌ها و اسکریپت‌های dev / build / lint / i18n:check / demos:fetch
 ├── eslint.config.mjs                      # تنظیمات ESLint (از جمله firestore.rules)
 ├── .env.example                           # الگوی متغیرهای محیطی (بدون راز)
 ├── metadata.json · favicon.ico            # متادیتای برنامه و آیکون ریشه
@@ -102,27 +102,26 @@
 │
 ├── scripts/
 │   ├── build-nav-grid.mjs                 # کامپایلر گرید پیاده‌روی 256×256 RLE از SVG/PNG رادارها (v7.1)
-│   ├── check-syntax.mjs                   # بررسی سینتکس تمام فایل‌های JS پروژه (۱۴۴ فایل)
+│   ├── check-syntax.mjs                   # بررسی سینتکس تمام فایل‌های JS پروژه (۱۴۸ فایل)
 │   ├── fetch-test-demos.mjs               # دریافت دموهای خام تست از GitHub Release به fixtures/raw
 │   └── validate-i18n.mjs                  # ممیزی تطابق دوزبانه fa/en (کلاینت، HTML، سرور، صفر فارسی در EN)
 │
 ├── docs/
 │   ├── DOCS_INDEX.md                      # فهرست جامع مستندات و قوانین نگهداری
 │   ├── PROJECT_MAP.md                     # همین سند
-│   ├── archive/V7_1_SPATIAL_NAV_GRID_SPEC.md # 📦 آرشیو زیرسند تکمیل‌شدهٔ v7.1 (۱۱/۱۱ — Nav-Grid + A* برای هر ۹ مپ)
 │   ├── CODING_CONVENTIONS.md              # استانداردهای کدنویسی، route-policy و ۳ دستورالعمل گام‌به‌گام
 │   ├── AUDIT_NUKE_ANUBIS.md               # ممیزی میدانی Nuke و Anubis (Golden Set کالیبراسیون v7.0)
 │   ├── guides/                            # راهنماهای عملیاتی فعال
 │   │   ├── I18N_CONTRIBUTING.md
 │   │   ├── OAUTH_PRODUCTION_GUIDE.md
 │   │   └── SELF_HOSTING_GUIDE.md
-│   └── archive/                           # مستندات تاریخی بایگانی‌شده (v1/v2/v4/v5/v6/v7 — STATUS_V7.md و V7_PHASE1..5)
+│   └── archive/                           # مستندات تاریخی بایگانی‌شده (v1..v8 — STATUS_V8.md، V8_PHASE1..5 و V7_1)
 │
-├── server/                                # ۸۴ فایل JS بک‌اند
+├── server/                                # ۸۸ فایل JS بک‌اند
 │   ├── config/
 │   │   ├── env.js · firebase-config.js · maps.js · rank-benchmarks.js
 │   ├── locales/
-│   │   └── registry.js                    # کلیدهای ترجمه سمت سرور (۲۱۴ کلید fa/en — ۶۸۲ خط)
+│   │   └── registry.js                    # کلیدهای ترجمه سمت سرور (۲۱۷ کلید fa/en — ۶۸۸ خط)
 │   ├── middleware/
 │   │   ├── auth.js                        # گاردهای احراز هویت و تفکیک نقش
 │   │   ├── input-guard.js                 # اعتبارسنجی قطعی ورودی و ضد Prototype Pollution
@@ -144,10 +143,14 @@
 │       ├── ai-context.js                  # ♻️ Barrel نازک
 │       ├── ai-context/
 │       │   ├── calibration-policy.js · trends-comparison.js · chat-context.js
-│       │   └── coach-master-prompt.js     # مستر پرامپت واحد زمان اجرا v7.0.0 + <<UNTRUSTED_DATA>>
+│       │   └── coach-master-prompt.js     # مستر پرامپت واحد زمان اجرا v8.0.0 + <<UNTRUSTED_DATA>>
 │       ├── ai-tools/
-│       │   ├── registry.js                # ۶ ابزار Allowlisted + اعتبارسنج [0..1024] تخته تاکتیک
-│       │   └── ownership-guard.js         # گارد مالکیت matchId/roundNumber و ضدنشت کلاب
+│       │   ├── callout-catalog.js         # کاتالوگ ۱۷۱ زون در ۹ مپ + فهرست فشرده برای پرامپت و زاویه‌یابی
+│       │   ├── ownership-guard.js         # گارد مالکیت matchId/roundNumber و ضدنشت کلاب (۵v۵)
+│       │   ├── registry.js                # ۶ ابزار Allowlisted + اسکیم معنایی draw_strat_diagram (actions[])
+│       │   ├── scene-grounding.js         # ساخت صحنهٔ پایهٔ Before + موجودی یوتیلیتی + طبقهٔ واقعی
+│       │   ├── spatial-validator.js       # اعتبارسنجی فضایی با Nav-Grid، A*، occlusion_walls و گارد دارایی
+│       │   └── strat-compiler.js          # کامپایلر قطعی دومرحله‌ای actions[] -> اسکیمای v2.1
 │       ├── demo-insights.js               # ♻️ Barrel نازک
 │       ├── demo-insights/
 │       │   └── coaching.js · mistakes.js (متصل به verdict_engine 7.0.0 و round_outcome_reason) · normalizers.js · queries.js · recaps.js
@@ -164,12 +167,12 @@
 │
 ├── public/                                # کلاینت، PWA و دارایی‌های استاتیک
 │   ├── landing.html · app.html · admin.html · sample.html · feature-page.html · about.html · privacy.html
-│   ├── manifest.webmanifest · robots.txt · sw.js (v201 — CORE_ASSETS کامل، 95 دارایی) · favicon.ico
+│   ├── manifest.webmanifest · robots.txt · sw.js (v210 — CORE_ASSETS کامل، 95 دارایی) · favicon.ico
 │   ├── apple-touch-icon.png · pwa-192x192.png · pwa-512x512.png · pwa-maskable-512x512.png
 │   ├── firebase-client.js · personal-map-advice.js
-│   ├── radar-map.js                       # موتور رادار ۲بعدی، MMR1 (64Hz)، good_play، سوئیچ طبقه و مکث احکام (۹٬۵۵۳ خط — IIFE)
+│   ├── radar-map.js                       # موتور رادار ۲بعدی، MMR1 (64Hz)، good_play، سوئیچ طبقه و مکث احکام (IIFE)
 │   ├── sample/mirage-sample.json · data/lineups/ (index.json + ۹ مپ)
-│   ├── i18n/ (i18n.js — ۷٬۷۳۲ خط، ۳٬۴۹۰ کلید در ۵۷ namespace · locales/template.js)
+│   ├── i18n/ (i18n.js — ۷٬۸۶۲ خط، ۳٬۵۵۵ کلید در ۵۷ namespace · locales/template.js)
 │   ├── css/ (tokens · base · shell · landing · tour · pages/*.css)
 │   ├── assets/ (aistudio · maps · radars · seo)
 │   └── js/                                # ۵۴ فایل JS (پوشش ۱۰۰٪ در sw.js)
@@ -211,11 +214,12 @@
     │   └── strat_board/strat.schema.v2.json
     ├── Schema for AI/
     │   ├── AI_MASTER_PROMPT.md · cs2-ai-overview.schema.json · cs2-ai-deep.schema.json
-    └── tests/                             # ۵۷ فایل آزمون .mjs + fixtures/
+    └── tests/                             # ۶۲ فایل آزمون .mjs + fixtures/
         ├── smoke_contract_test.mjs (۲۵۴ بررسی، شامل [185]) · security_redteam_test.mjs (۴۳ بررسی RT-1..RT-10)
-        ├── tactical_nav_test.mjs (۲۱/۲۱ تست گراف پیاده‌روی هر ۹ مپ CS2) · nav_all_maps_test.mjs (🆕 ۱۱/۱۱ تست، ۴۵ ادعای مسیر و ۵۵٬۶۱۸ B) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
+        ├── v8_scene_grounding_test.mjs (۸) · v8_spatial_validator_test.mjs (۱۱) · v8_strat_compiler_test.mjs (۹) · v8_visual_coach_audit_test.mjs (۹)
+        ├── tactical_nav_test.mjs (۲۳/۲۳ تست گراف پیاده‌روی هر ۹ مپ CS2) · nav_all_maps_test.mjs (۱۱/۱۱ تست، ۴۵ ادعای مسیر و ۵۵٬۶۱۸ B) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
         ├── win_prob_calibration_test.mjs · metrics_reconciliation_test.mjs · utility_model_c_test.mjs (۲۲)
-        ├── coach_prompt_golden_test.mjs (۹) · strat_phase5_security_contract_test.mjs (۶) · v5_schema_contract_test.mjs (۱۳)
+        ├── coach_prompt_golden_test.mjs (۱۱) · strat_phase5_security_contract_test.mjs (۷) · strat_schema_v2_test.mjs (۷) · v5_schema_contract_test.mjs (۱۳)
         └── critical_moments_test.mjs (۱۲) · verdict_* · death_snapshot_test.mjs · calibration_audit_test.mjs
 ```
 
@@ -237,8 +241,8 @@
 | **هوش تاکتیکی ۹ مپ، رفتار `5–8s` و `Model C v2` یوتیلیتی** | `public/radar-map.js` · `public/js/pages/matches/matches-views.js` | `public/css/pages/matches.css` | `server/services/demo-insights/mistakes.js` (`round_outcome_reason`) · `coaching.js` | `map_callouts.mjs` (`171`) · `tactical_geometry.mjs` · `tactical_behavior.mjs` · `utility_effectiveness.mjs` (`2.0.0`) · `utility_model_c_test.mjs` |
 | **موتور احکام بازی (`Play Verdict Engine v7.0`) و بازرسی رویدادها** | `matches-views.js` (فیلتر `high/med/low` و بنر `v5/v6`) · `matches-audit.js` · `matches-data.js` | `public/css/pages/matches.css` | `server/routes/audit.routes.js` · `mistakes.js` · `coaching.js` · `recaps.js` · `normalizers.js` | `demo-extractor/verdict_engine.mjs` (`7.0.0`) · `v7_verdict_calibration_test.mjs` (`Anubis` + `Nuke`) · `verdict_*_test.mjs` |
 | **ریپلی `64Hz`، `critical_moments` و مکث خودکار** | `public/radar-map.js` · `public/js/pages/matches/matches-views.js` · `sample.js` | `public/css/pages/matches.css` · `public/css/pages/sample.css` | `server/services/demo-pipeline/drive-archiver.js` · `personal-drive-stream.js` | `critical_moments.mjs` · `replay_codec.mjs` · `critical_moments_test.mjs` · `replay_critical_*_test.mjs` |
-| **مستر پرامپت واحد مربی (`CoachSceneContext` + `6` ابزار)** | `coach-scene-context.js` · `coach-actions.js` · `chat-widget.js` · `coach.js` | `public/css/pages/coach.css` · `public/css/shell.css` | `ai.routes.js` · `coach-master-prompt.js` (`7.0.0`) · `tactical_fact_sheet.mjs` (`verified_verdicts`) · `ai-tools/*` | `coach_prompt_golden_test.mjs` (`9/9`) · `coach_*_test.mjs` · `security_redteam_test.mjs` (`RT-2`) |
-| **تخته تاکتیک `v2` (`Before/After`، `Auto-Seeding` و کلاب ۵v۵)** | `strat-board.js` · `strat-board-state.js` · `lineups.js` · `public/js/lobby/strats.js` | `public/css/pages/lineups.css` · `public/css/pages/lobby.css` | `sheets-store/strats.js` · `club-scouting.js` (`buildClubStratInsights`) · `lobby.routes.js` | `strat_schema_v2.mjs` · `strat.schema.v2.json` · `strat_phase5_security_contract_test.mjs` |
+| **مستر پرامپت واحد مربی (`v8.0.0`) و مربی تصویری (`Self-Correction`)** | `coach-scene-context.js` · `coach-actions.js` · `chat-widget.js` · `coach.js` | `public/css/pages/coach.css` · `public/css/shell.css` | `ai.routes.js` · `coach-master-prompt.js` (`8.0.0`) · `tactical_fact_sheet.mjs` (`verified_verdicts`) · `ai-tools/` (`scene-grounding`, `spatial-validator`, `strat-compiler`, `callout-catalog`, `registry`, `ownership-guard`) | `coach_prompt_golden_test.mjs` (`11/11`) · `v8_scene_grounding_test.mjs` (`8/8`) · `v8_spatial_validator_test.mjs` (`11/11`) · `v8_strat_compiler_test.mjs` (`9/9`) · `v8_visual_coach_audit_test.mjs` (`9/9`) · `security_redteam_test.mjs` (`RT-2`) |
+| **تخته تاکتیک `v2.1` (`Before/After`، `①..⑩`، `PNG Footer` و کلاب ۵v۵)** | `strat-board.js` · `strat-board-state.js` · `coach-actions.js` · `lineups.js` · `public/js/lobby/strats.js` | `public/css/pages/lineups.css` · `public/css/pages/lobby.css` | `sheets-store/strats.js` · `club-scouting.js` (`buildClubStratInsights`) · `lobby.routes.js` | `strat_schema_v2.mjs` · `strat.schema.v2.json` · `strat_schema_v2_test.mjs` (`7/7`) · `strat_phase5_security_contract_test.mjs` (`7/7`) |
 | **همگام‌سازی بی‌کلیک، `pending_imports` و `ProviderAdapter` (`ESEA`)** | `public/js/components/auto-sync-bar.js` · `public/js/pages/settings/settings-tabs.js` · `public/js/pages/dashboard.js` | `public/css/pages/settings.css` · `public/css/shell.css` | `server/routes/sync.routes.js` · `auto-sync.js` · `sync-scheduler.js` · `sync-vault.js` · `providers/*` | `/vault/sync` و `/pending_imports/*` در `firestore.rules` · `firestore.rules.test.ts` |
 | **اسکاوتینگ حریفان و ردیاب بن (`Lobby Health` / `Opponent Scouting`)** | `public/js/components/opponent-scouting.js` · `lobby-health-card.js` · `public/js/pages/matches/*` | `public/css/shell.css` · `public/css/pages/matches.css` | `server/services/club-scouting.js` · `server/services/steam.js` (`getPlayerBansBatch`) · `server/routes/lobby.routes.js` | `allowPublicUser: false` · کش ۱۲ ساعته بن · `smoke_contract_test.mjs` |
 | **کارت اشتراک‌گذاری JPEG (شخصی و کلاب)** | `public/js/components/share-card-export.js` · `public/js/pages/matches/matches-views.js` · `public/js/lobby/matches.js` | `public/css/shell.css` · `public/css/pages/lobby.css` | — *(تولید سمت کلاینت روی Canvas بدون نشت کلاب در فضای شخصی)* | `smoke_contract_test.mjs` |
@@ -248,15 +252,15 @@
 | **پنل ادمین، لینک دعوت `CS2L-` و Observability پایپ‌لاین** | `public/admin.html` · `public/js/admin/admin-app.js` | `public/css/pages/admin.css` | `server/routes/lobby.routes.js` (`/api/admin/lobby-links/*`, telemetry) · `server/services/pipeline-telemetry.js` | `/admins/{uid}` در `firestore.rules` · `GET /api/health` |
 | **سئو، صفحات عمومی، لندینگ، `/sample` و ۶×۲ صفحهٔ تخصصی** | `public/landing.html` · `public/feature-page.html` · `public/sample.html` · `public/about.html` · `public/privacy.html` · `landing.js`, `sample.js`, `legal.js` | `public/css/landing.css` · `public/css/pages/sample.css` · `public/css/pages/legal.css` | `server/routes/pages.routes.js` · `server/seo/*` | `public/assets/seo/v5-*.webp` · `public/robots.txt` · `sitemap.xml` (`hreflang`) · بودجه CWV `<= 140 KB` |
 | **استقرار خودمیزبان (`Docker`, `Redis`, `Caddy`)** | — | — | `server/services/queue-adapter.js` · `server/services/demo-pipeline/decompress.js` · `server/config/env.js` | `deploy/Dockerfile`, `docker-compose.yml`, `Caddyfile` · `.env.example` · `docs/guides/SELF_HOSTING_GUIDE.md` |
-| **دوزبانه‌سازی (`i18n` فارسی/انگلیسی)** | `public/i18n/i18n.js` (`۳٬۴۹۰` کلید / `۵۷` فضای نام) · `public/i18n/locales/template.js` | `public/css/base.css` (منطق دوجهته `RTL`/`LTR`) | `server/locales/registry.js` (`۲۱۴` کلید `fa`/`en`) | `scripts/validate-i18n.mjs` (`npm run i18n:check`) · `docs/guides/I18N_CONTRIBUTING.md` |
-| **PWA، گارد سیاست‌محور و هدرهای امنیتی / تست نفوذ** | `public/sw.js` (`v201` — `95` دارایی، ۱۰۰٪ `/public/js/` و CSS کاربری) · `public/manifest.webmanifest` | — | `route-policy.js` · `input-guard.js` · `security-headers.js` · `rate-limit.js` · `server.js` | `security_redteam_test.mjs --strict` (`43/43`, `RT-1..RT-10`) · `npm run build` / `npm run lint` |
+| **دوزبانه‌سازی (`i18n` فارسی/انگلیسی)** | `public/i18n/i18n.js` (`۳٬۵۵۵` کلید / `۵۷` فضای نام) · `public/i18n/locales/template.js` | `public/css/base.css` (منطق دوجهته `RTL`/`LTR`) | `server/locales/registry.js` (`۲۱۷` کلید `fa`/`en`) | `scripts/validate-i18n.mjs` (`npm run i18n:check`) · `docs/guides/I18N_CONTRIBUTING.md` |
+| **PWA، گارد سیاست‌محور و هدرهای امنیتی / تست نفوذ** | `public/sw.js` (`v210` — `95` دارایی، ۱۰۰٪ `/public/js/` و CSS کاربری) · `public/manifest.webmanifest` | — | `route-policy.js` · `input-guard.js` · `security-headers.js` · `rate-limit.js` · `server.js` | `security_redteam_test.mjs --strict` (`43/43`, `RT-1..RT-10`) · `npm run build` / `npm run lint` |
 
 ### مرجع سریع تست و اعتبارسنجی
-- **قرارداد کامل بک‌اند، فرانت‌اند، رادار، `v4`–`v7.1` و PWA:** `node demo-extractor/tests/smoke_contract_test.mjs --strict` *(۲۵۴ بررسی، شامل رگرسیون `[183]`، `[184]` و `[185]`)*
+- **قرارداد کامل بک‌اند، فرانت‌اند، رادار، `v4`–`v8.0` و PWA:** `node demo-extractor/tests/smoke_contract_test.mjs --strict` *(۲۵۴ بررسی، شامل رگرسیون `[183]`، `[184]` و `[185]`)*
 - **تست نفوذ خودکار Red-Team (`RT-1..RT-10`):** `node demo-extractor/tests/security_redteam_test.mjs --strict` *(۴۳ بررسی — صفر یافته)*
+- **مربی تصویری و تخته تاکتیک `v8.0`:** `v8_scene_grounding_test.mjs` (`8/8`) · `v8_spatial_validator_test.mjs` (`11/11`) · `v8_strat_compiler_test.mjs` (`9/9`) · `v8_visual_coach_audit_test.mjs` (`9/9`) · `coach_prompt_golden_test.mjs` (`11/11`) · `strat_phase5_security_contract_test.mjs` (`7/7`) · `strat_schema_v2_test.mjs` (`7/7`)
 - **کالیبراسیون زندهٔ `v7.0` (`Anubis` + `Nuke`):** `node demo-extractor/tests/v7_verdict_calibration_test.mjs` *(۱۱/۱۱ — رگرسیون `[184]`)*
-- **کالیبراسیون، دقت آماری و مدل ترکیبی:** `win_prob_calibration_test.mjs` (`8/8`) · `metrics_reconciliation_test.mjs` (`7/7`) · `utility_model_c_test.mjs` (`22/22`) · `calibration_audit_test.mjs` (`BASELINE_RECORDED`) · `v5_schema_contract_test.mjs` (`13/13`) · `critical_moments_test.mjs` (`12/12`)
-- **مربی و تخته تاکتیک `v2`:** `coach_prompt_golden_test.mjs` (`9/9`) · `strat_phase5_security_contract_test.mjs` (`6/6`) *(در مجموع ۵۶ فایل `.mjs` در `demo-extractor/tests/`)*
+- **کالیبراسیون، دقت آماری و مدل ترکیبی:** `win_prob_calibration_test.mjs` (`8/8`) · `metrics_reconciliation_test.mjs` (`7/7`) · `utility_model_c_test.mjs` (`22/22`) · `calibration_audit_test.mjs` (`BASELINE_RECORDED`) · `v5_schema_contract_test.mjs` (`13/13`) · `critical_moments_test.mjs` (`12/12`) *(در مجموع ۶۲ فایل `.mjs` در `demo-extractor/tests/`)*
 - **قوانین امنیتی Firestore (شامل `/vault/*`، حذف داده و TTL `pending_imports`):** `bun test firestore.rules.test.ts` *(۱۴ تست / ۲۵۷ expect)*
-- **هم‌سانی کلیدهای ترجمه (`fa`/`en`، HTML و سرور):** `npm run i18n:check` *(کلاینت `3490` در `57` namespace / `HTML=534` / سرور `214`)*
-- **بررسی سینتکس کل فایل‌های JS، ESLint و گراف وابستگی:** `npm run build` و `npm run lint` *(`144` فایل JS + `eslint firestore.rules`؛ `cycles: 0`)*
+- **هم‌سانی کلیدهای ترجمه (`fa`/`en`، HTML و سرور):** `npm run i18n:check` *(کلاینت `3555` در `57` namespace / `HTML=541` / سرور `217`)*
+- **بررسی سینتکس کل فایل‌های JS، ESLint و گراف وابستگی:** `npm run build` و `npm run lint` *(`148` فایل JS + `eslint firestore.rules`؛ `cycles: 0`)*

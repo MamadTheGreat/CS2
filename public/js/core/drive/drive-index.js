@@ -1059,6 +1059,8 @@ export function normalizePersonalStratRecord(raw = {}) {
     ...(v2.source_context ? { source_context: v2.source_context, sourceContext: v2.source_context } : {}),
     ...(v2.compare_mode ? { compare_mode: v2.compare_mode, compareMode: v2.compare_mode } : {}),
     ...(v2.is_coach_draft ? { is_coach_draft: true, isCoachDraft: true } : {}),
+    ...(v2.coaching_summary ? { coaching_summary: v2.coaching_summary } : {}),
+    ...(v2.grounding_report ? { grounding_report: v2.grounding_report } : {}),
     ...(v2.linked_todo_id ? { linked_todo_id: v2.linked_todo_id } : {}),
     ...(Array.isArray(v2.tags) && v2.tags.length ? { tags: [...v2.tags] } : {}),
     layers: { actual, suggested, utility, sightlines, timing },

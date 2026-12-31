@@ -2692,6 +2692,181 @@ body.is-modal-open {
   border-block-start-color: #fb7185;
 }
 
+/* v8.0 Action 5.1.1: Structured Strat Card Badges, 3-Part Summary & Step List */
+.coach-strat-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+.coach-strat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  text-align: start;
+}
+.coach-strat-badge.is-demo {
+  border-color: rgba(74, 222, 128, 0.38);
+  background-color: rgba(74, 222, 128, 0.1);
+  color: #86efac;
+}
+.coach-strat-badge.is-callout {
+  border-color: rgba(56, 189, 248, 0.38);
+  background-color: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+}
+.coach-strat-badge.is-schematic {
+  border-color: var(--border-strong);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--ink-secondary);
+}
+.coach-strat-badge.is-inv-warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background-color: rgba(251, 191, 36, 0.11);
+  color: #fcd34d;
+}
+.coach-strat-badge.is-inv-note {
+  border-color: rgba(148, 163, 184, 0.34);
+  background-color: rgba(148, 163, 184, 0.1);
+  color: var(--ink-secondary);
+}
+.coach-strat-grounding-notice {
+  margin: 0;
+  padding-block: 5px;
+  padding-inline: 8px;
+  border-radius: var(--r-sm, 6px);
+  border-inline-start: 2px solid #fbbf24;
+  background-color: rgba(251, 191, 36, 0.08);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: start;
+}
+.coach-strat-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  text-align: start;
+}
+.coach-strat-summary__row {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  border-inline-start: 2px solid var(--border-strong);
+  padding-inline-start: 8px;
+}
+.coach-strat-summary__row.is-problem {
+  border-inline-start-color: #fb7185;
+}
+.coach-strat-summary__row.is-correction {
+  border-inline-start-color: var(--accent-primary, #c8f36b);
+}
+.coach-strat-summary__row.is-outcome {
+  border-inline-start-color: #38bdf8;
+}
+.coach-strat-summary__lbl {
+  display: inline;
+  font-weight: var(--fw-semibold);
+  color: var(--ink-primary);
+  margin-inline-end: 6px;
+}
+.coach-strat-summary__val {
+  color: var(--ink-secondary);
+}
+.coach-strat-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: start;
+}
+.coach-strat-steps__title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  color: var(--ink-muted);
+}
+.coach-strat-steps__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.coach-strat-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 8px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.coach-strat-step__num {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: var(--fw-bold);
+  color: var(--accent-primary, #c8f36b);
+  line-height: 1.25;
+}
+.coach-strat-step__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.coach-strat-step__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.coach-strat-step__kind {
+  font-weight: var(--fw-semibold);
+  color: var(--ink-primary);
+}
+.coach-strat-step__time {
+  padding-block: 0;
+  padding-inline: 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background-color: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+}
+.coach-strat-step__callout {
+  color: var(--ink-secondary);
+}
+.coach-strat-step__reason {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
 .coach-proposal-notes {
   margin: 0;
   font-size: 12px;
