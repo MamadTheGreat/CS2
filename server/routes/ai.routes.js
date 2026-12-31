@@ -1058,6 +1058,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
     const localeMeta = getServerLocaleMeta(locale);
     let qKeyChat = '';
     let chatQuotaRes = null;
+    let chatQuotaKind = 'aiChats';
     let userByokChat = { active: false, apiKey: '', maskedKey: '' };
 
     try {
@@ -1079,13 +1080,15 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       }
 
       const useSiteQuotaOnceChat = Boolean(req.body?.useSiteQuotaOnce);
+      const responseStyle = normalizeResponseStyle(req.body?.responseStyle);
+      chatQuotaKind = responseStyle === 'deep' ? 'aiAnalyses' : 'aiChats';
       qKeyChat = resolveUserQuotaKey(auth);
       userByokChat = useSiteQuotaOnceChat
         ? { active: false, apiKey: '', maskedKey: '' }
         : resolveUserByokForKey(qKeyChat);
       chatQuotaRes = checkAndConsumeUserQuota({
         uid: qKeyChat,
-        kind: 'aiChats',
+        kind: chatQuotaKind,
         byokActive: userByokChat.active,
         ignoreSavedByok: useSiteQuotaOnceChat,
         locale,
@@ -1106,7 +1109,6 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       if (auth.role === 'public_user' || !auth.isLobbyMember) {
         dataSource = 'personal';
       }
-      const responseStyle = normalizeResponseStyle(req.body?.responseStyle);
       const personalMatches = dataSource !== 'group' ? sanitizePersonalMatchesInput(req.body?.personalMatches) : [];
       const personalDriveToken = dataSource !== 'group' && typeof req.body?.personalDriveToken === 'string'
         ? req.body.personalDriveToken.trim().slice(0, 2048)
@@ -2363,14 +2365,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       }
     } catch (err) {
       if (err?.code !== 'DAILY_QUOTA_EXCEEDED' && chatQuotaRes?.dateUtc && !chatQuotaRes.byokBypassed) {
-        try { refundUserQuota({ uid: qKeyChat, kind: 'aiChats', dateUtc: chatQuotaRes.dateUtc }); } catch {}
+        try { refundUserQuota({ uid: qKeyChat, kind: chatQuotaKind, dateUtc: chatQuotaRes.dateUtc }); } catch {}
       }
       const isClientValidationErr = !err?.isMappedGeminiError && Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 && !/API_KEY|PERMISSION_DENIED|RESOURCE_EXHAUSTED|quota|location/i.test(String(err?.message || ''));
       const safeCaughtErr = (userByokChat.active && err && err.code !== 'DAILY_QUOTA_EXCEEDED' && !isClientValidationErr)
         ? (() => {
             const mapped = err.byokError ? err : mapByokUpstreamError(err, locale, userByokChat.apiKey);
             recordUserByokError(qKeyChat, mapped.code || 'BYOK_TEST_FAILED');
-            return attachByokRecoveryMeta(mapped, { uid: qKeyChat, kind: 'aiChats', maskedKey: userByokChat.maskedKey });
+            return attachByokRecoveryMeta(mapped, { uid: qKeyChat, kind: chatQuotaKind, maskedKey: userByokChat.maskedKey });
           })()
         : err;
       if (wantsStream) {

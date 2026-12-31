@@ -130,7 +130,7 @@ function formatUtilTypeLabel(rawType, isFa) {
 function formatCriticalKindLabel(kind, isFa) {
   const k = String(kind || '').toLowerCase();
   if (k === 'tactical_denial') return isFa ? 'مهار تاکتیکی' : 'Tactical Denial';
-  if (k === 'good_play') return isFa ? 'اجرای درست کلیدی' : 'Key Strong Play';
+  if (k === 'good_play') return isFa ? 'پلی تأثیرگذار کلیدی' : 'Key Impact Play';
   if (k === 'utility_fail') return isFa ? 'یوتیلیتی ناموفق' : 'Low-Impact Utility';
   if (k === 'untraded_death') return isFa ? 'مرگ بدون ترید' : 'Untraded Death';
   if (k === 'clutch') return isFa ? 'کلاچ' : 'Clutch';
@@ -369,7 +369,7 @@ export function buildMatchAuditItems({
       items.push({
         id: `G${gIdx}`,
         section: 'good_play',
-        sectionLabel: isFa ? 'اجرای درست کلیدی' : 'Key Strong Play',
+        sectionLabel: isFa ? 'پلی تأثیرگذار کلیدی' : 'Key Impact Play',
         round: rNum,
         clock: rNum > 0 ? formatClockSec(sec) : (isFa ? 'کل بازی' : 'Match'),
         code: String(v?.code || 'GOOD_PLAY'),
@@ -605,7 +605,7 @@ export function renderAuditTabHtml(localState, match, metrics, locale = getLocal
             <option value="all"${sectionFilter === 'all' ? ' selected' : ''}>${esc(isFa ? 'همه بخش‌ها' : 'All Sections')}</option>
             <option value="critical"${sectionFilter === 'critical' ? ' selected' : ''}>${esc(isFa ? 'لحظات حساس' : 'Critical Moments')}</option>
             <option value="mistake"${sectionFilter === 'mistake' ? ' selected' : ''}>${esc(isFa ? 'اشتباهات فردی و تیمی' : 'Mistakes (Solo & Team)')}</option>
-            <option value="good_play"${sectionFilter === 'good_play' ? ' selected' : ''}>${esc(isFa ? 'اجراهای درست کلیدی' : 'Key Strong Plays')}</option>
+            <option value="good_play"${sectionFilter === 'good_play' ? ' selected' : ''}>${esc(isFa ? 'پلی‌های تأثیرگذار کلیدی' : 'Key Impact Plays')}</option>
             <option value="utility"${sectionFilter === 'utility' ? ' selected' : ''}>${esc(isFa ? 'یوتیلیتی' : 'Utility')}</option>
           </select>
           <select class="input input--sm" data-audit-filter="status" aria-label="${esc(isFa ? 'فیلتر وضعیت' : 'Filter status')}">

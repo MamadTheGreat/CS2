@@ -3600,8 +3600,8 @@
       bucket: 'good_play',
       cssClass: 'is-cm-good-play',
       color: '#10b981',
-      fa: 'اجرای درست',
-      en: 'Strong Play',
+      fa: 'پلی تأثیرگذار',
+      en: 'Impact Play',
       i18nKey: 'criticalMoments.kindGoodPlay',
     }),
   });
@@ -4438,7 +4438,7 @@
     if (meta.kind === 'mistake') {
       cause = tr('radarReplay.pauseCardCauseMistake', { detail: detailStr }, isFa ? 'خطای تاکتیکی ثبت‌شده در زمینهٔ راند ({detail}).' : 'Tactical mistake flagged in round context ({detail}).');
     } else if (meta.kind === 'good_play') {
-      cause = tr('radarReplay.pauseCardCauseGoodPlay', { detail: detailStr }, isFa ? 'اجرای درست ثبت‌شده در زمینهٔ راند ({detail}).' : 'Verified positive play in round context ({detail}).');
+      cause = tr('radarReplay.pauseCardCauseGoodPlay', { detail: detailStr }, isFa ? 'پلی تأثیرگذار ثبت‌شده در زمینهٔ راند ({detail}).' : 'Verified impact play in round context ({detail}).');
     } else if (meta.kind === 'utility_fail') {
       cause = tr('radarReplay.pauseCardCauseUtilityFail', { detail: detailStr }, isFa ? 'یوتیلیتی بدون اثر مطلوب طبق Model C ({detail}).' : 'Low-impact utility classified by Model C ({detail}).');
     } else if (meta.kind === 'tactical_denial') {
@@ -5680,7 +5680,7 @@
           {
             active: criticalMoments.some((m) => m.kind === 'good_play'),
             cls: 'is-cm-good-play',
-            label: isFa ? 'اجرای درست' : 'Strong Play',
+            label: isFa ? 'پلی تأثیرگذار' : 'Impact Play',
           },
         ].filter((b) => b.active);
         const legendTitle = tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments');
@@ -8822,7 +8822,9 @@
     const isFa = Boolean(options.isFa);
 
     const deadMarkup = [];
+    const focusedDeadMarkup = [];
     const aliveMarkup = [];
+    const focusedAliveMarkup = [];
 
     for (let i = 0; i < list.length; i += 1) {
       const p = list[i];
@@ -8864,14 +8866,18 @@
         const deadFocusNameSvg = isFocused && showNames
           ? `<text class="cs2-replay-player-name is-focused" x="${rx.toFixed(1)}" y="${(ry + 25).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="800" fill="#c8f36b" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
           : '';
-        deadMarkup.push(`<g class="cs2-replay-player is-dead is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="0"${focusAttr} data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+        const deadCircleFill = isFocused ? 'rgba(180, 247, 30, 0.24)' : 'rgba(7, 12, 17, 0.56)';
+        const deadStroke = isFocused ? '#b4f71e' : colors.dead;
+        const deadSvg = `<g class="cs2-replay-player is-dead is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="0"${focusAttr} data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
           <title>${escHtml(deadTitle)}</title>
           ${deadFocusRingSvg}
-          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="10.5" fill="rgba(7, 12, 17, 0.56)" stroke="${colors.dead}" stroke-width="1.6" stroke-dasharray="3 2"></circle>
-          <line x1="${(rx - deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx + deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
-          <line x1="${(rx + deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx - deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${colors.dead}" stroke-width="3" stroke-linecap="round"></line>
+          <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="10.5" fill="${deadCircleFill}" stroke="${deadStroke}" stroke-width="${isFocused ? '2' : '1.6'}" stroke-dasharray="3 2"></circle>
+          <line x1="${(rx - deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx + deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${deadStroke}" stroke-width="3" stroke-linecap="round"></line>
+          <line x1="${(rx + deadArm).toFixed(1)}" y1="${(ry - deadArm).toFixed(1)}" x2="${(rx - deadArm).toFixed(1)}" y2="${(ry + deadArm).toFixed(1)}" stroke="${deadStroke}" stroke-width="3" stroke-linecap="round"></line>
           ${deadFocusNameSvg}
-        </g>`);
+        </g>`;
+        if (isFocused) focusedDeadMarkup.push(deadSvg);
+        else deadMarkup.push(deadSvg);
         continue;
       }
 
@@ -8940,21 +8946,32 @@
         ? `<text class="cs2-replay-player-name${isFocused ? ' is-focused' : ''}" x="${rx.toFixed(1)}" y="${(ry + REPLAY_PLAYER_RADIUS_PX + (showHp && hpRaw !== null ? 17.5 : 13)).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="9.5" font-weight="${isFocused ? '800' : '700'}" fill="${isFocused ? '#c8f36b' : '#f8fafc'}" stroke="rgba(7, 12, 17, 0.94)" stroke-width="3" stroke-linejoin="round" paint-order="stroke fill" style="pointer-events:none">${escHtml(shortName)}</text>`
         : '';
 
-      aliveMarkup.push(`<g class="cs2-replay-player is-alive is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="1"${focusAttr} data-replay-has-bomb="${hasBomb ? '1' : '0'}" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
+      const playerRadius = isFocused ? REPLAY_PLAYER_RADIUS_PX + 1.0 : REPLAY_PLAYER_RADIUS_PX;
+      const bodyFill = isFocused ? '#b4f71e' : colors.fill;
+      const bodyStroke = isFocused ? '#ffffff' : colors.stroke;
+      const bodyStrokeWidth = isFocused ? '2.6' : '2';
+      const focusGlowSvg = isFocused
+        ? `<circle class="cs2-replay-focus-glow" cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(playerRadius + 7.5).toFixed(1)}" fill="rgba(180, 247, 30, 0.24)" style="pointer-events:none"></circle>`
+        : '';
+
+      const aliveSvg = `<g class="cs2-replay-player is-alive is-${sideKey.toLowerCase()}${isFocused ? ' is-focused' : ''}" data-replay-player-id="${escHtml(pid)}" data-replay-side="${sideKey}" data-replay-alive="1"${focusAttr} data-replay-has-bomb="${hasBomb ? '1' : '0'}" data-replay-opacity="${opacity.toFixed(2)}"${deckAttr}${opAttr} style="pointer-events:auto">
         <title>${escHtml(titleParts.join(' · '))}</title>
         ${fovSvg}
+        ${focusGlowSvg}
         ${focusRingSvg}
-        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(REPLAY_PLAYER_RADIUS_PX + 2).toFixed(1)}" fill="${colors.halo}"></circle>
-        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${REPLAY_PLAYER_RADIUS_PX.toFixed(1)}" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="2"></circle>
+        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${(playerRadius + 2.2).toFixed(1)}" fill="${colors.halo}"></circle>
+        <circle cx="${rx.toFixed(1)}" cy="${ry.toFixed(1)}" r="${playerRadius.toFixed(1)}" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="${bodyStrokeWidth}"></circle>
         <text x="${rx.toFixed(1)}" y="${(ry + 4).toFixed(1)}" text-anchor="middle" direction="ltr" unicode-bidi="isolate" font-size="11.5" font-weight="900" fill="#071019" style="pointer-events:none">${escHtml(badgeChar)}</text>
         ${bombBadgeSvg}
         ${hpBarSvg}
         ${weaponSvg}
         ${nameSvg}
-      </g>`);
+      </g>`;
+      if (isFocused) focusedAliveMarkup.push(aliveSvg);
+      else aliveMarkup.push(aliveSvg);
     }
 
-    return `${deadMarkup.join('')}${aliveMarkup.join('')}`;
+    return `${deadMarkup.join('')}${focusedDeadMarkup.join('')}${aliveMarkup.join('')}${focusedAliveMarkup.join('')}`;
   }
 
   // =========================================================================

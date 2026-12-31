@@ -472,8 +472,8 @@ export function renderMistakesSectionHtml(
     'mistakes.subtitle',
     null,
     isFa
-      ? 'تشخیص قطعی اشتباهات فردی/تیمی و اجراهای درست کلیدی از رویدادهای واقعی دمو'
-      : 'Deterministic detection of individual/team mistakes and key strong plays from real demo events'
+      ? 'تشخیص قطعی اشتباهات فردی/تیمی و پلی‌های تأثیرگذار کلیدی از رویدادهای واقعی دمو'
+      : 'Deterministic detection of individual/team mistakes and key impact plays from real demo events'
   );
 
   if ((demoLoading || mistakesLoading) && (!mistakesState || mistakesState.status === 'unavailable')) {
@@ -635,7 +635,7 @@ export function renderMistakesSectionHtml(
   const polarityLabels = {
     all: trMistake(locale, 'mistakes.polarityAll', null, isFa ? 'همه' : 'All'),
     mistake: trMistake(locale, 'mistakes.polarityMistake', null, isFa ? 'اشتباهات' : 'Mistakes'),
-    good_play: trMistake(locale, 'mistakes.polarityGoodPlay', null, isFa ? 'اجراهای درست' : 'Strong Plays'),
+    good_play: trMistake(locale, 'mistakes.polarityGoodPlay', null, isFa ? 'پلی‌های تأثیرگذار' : 'Impact Plays'),
   };
   const scopeFilterLabels = {
     all: trMistake(locale, 'mistakes.scopeAll', null, isFa ? 'همه' : 'All'),
@@ -815,7 +815,7 @@ export function renderMistakesSectionHtml(
             ? trMistake(locale, 'mistakes.badgeTeam', null, isFa ? 'تیمی' : 'Team')
             : trMistake(locale, 'mistakes.badgeIndividual', null, isFa ? 'فردی' : 'Individual');
           const primaryBadgeLabel = isGood
-            ? trMistake(locale, 'mistakes.badgeGoodPlay', null, isFa ? 'اجرای درست کلیدی' : 'Key Strong Play')
+            ? trMistake(locale, 'mistakes.badgeGoodPlay', null, isFa ? 'پلی تأثیرگذار کلیدی' : 'Key Impact Play')
             : sevBadgeLabels[sev];
           const isAdded = addedSet.has(mid);
           const isSaving = savingId === mid;
@@ -825,7 +825,7 @@ export function renderMistakesSectionHtml(
               ? trMistake(locale, 'mistakes.btnAddedTodo', null, isFa ? 'به To-Do اضافه شد' : 'Added to To-Do')
               : trMistake(locale, 'mistakes.btnAddTodo', null, isFa ? 'افزودن به To-Do تمرین' : 'Add to Practice To-Do');
           const askLabel = isGood
-            ? trMistake(locale, 'mistakes.btnAskCoachGood', null, isFa ? 'تحلیل این اجرای درست با مربی' : 'Analyze this strong play with Coach')
+            ? trMistake(locale, 'mistakes.btnAskCoachGood', null, isFa ? 'تحلیل این پلی تأثیرگذار با مربی' : 'Analyze this impact play with Coach')
             : trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
           const radarLabel = trMistake(locale, 'mistakes.btnOpenRadar', null, isFa ? 'مشاهده در رادار ۲بعدی' : 'View on 2D Radar');
           const hlCode = String(highlightedMistake?.code || '').trim().toUpperCase();
@@ -957,7 +957,7 @@ export function renderMistakesSectionHtml(
           <b>${esc(fmtCount(teamMistakeCount))}</b>
         </div>
         <div class="match-mistakes-stat match-mistakes-stat--good">
-          <span>${esc(trMistake(locale, 'mistakes.summaryGoodPlays', null, isFa ? 'اجراهای درست کلیدی' : 'Key Strong Plays'))}</span>
+          <span>${esc(trMistake(locale, 'mistakes.summaryGoodPlays', null, isFa ? 'پلی‌های تأثیرگذار کلیدی' : 'Key Impact Plays'))}</span>
           <b>${esc(fmtCount(goodPlaysCount))}</b>
         </div>
         <div class="match-mistakes-stat match-mistakes-stat--conf">

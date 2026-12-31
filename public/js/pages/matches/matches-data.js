@@ -1890,7 +1890,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   if (isGood) {
     if (isFa) {
       return [
-        `این اجرای درست کلیدی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
+        `این پلی تأثیرگذار کلیدی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
         `- نوع صحنه: ${title} (${mistake.code}) · محدوده: ${scopeLabel}`,
         perspectiveLine,
         `- زمان/مکان: ${roundPart} · ${callout}`,
@@ -1903,7 +1903,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
         .join('\n');
     }
     return [
-      `Analyze this key strong play on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
+      `Analyze this key impact play on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
       `- Play: ${title} (${mistake.code}) · scope: ${scopeLabel}`,
       perspectiveLine,
       `- Context: ${roundPart} · ${callout}`,

@@ -294,7 +294,8 @@ export function renderChatWidgetHtml(
   let quotaBarHtml = '';
   if (authed) {
     const qSnap = normalizeQuotaSnapshot(quota, byok);
-    const aiBucket = qSnap.buckets.aiChats;
+    const isDeepStyle = responseStyle === 'deep';
+    const aiBucket = isDeepStyle ? qSnap.buckets.aiAnalyses : qSnap.buckets.aiChats;
     let compactQuotaHtml = '';
     if (qSnap.available || qSnap.byokActive) {
       if (aiBucket.unlimited) {
@@ -302,12 +303,18 @@ export function renderChatWidgetHtml(
       } else {
         const pillMod = aiBucket.exhausted ? 'chat-quota-pill--limit' : 'chat-quota-pill--warn';
         const pillText = `${fmtDigits(aiBucket.remaining)}/${fmtDigits(aiBucket.limit)}`;
-        const pillTitle = t(
-          'quota.chatBarLabel',
-          { rem: fmtNum(aiBucket.remaining), limit: fmtNum(aiBucket.limit) },
-          `AI chats today: ${aiBucket.remaining}/${aiBucket.limit}`
-        );
-        compactQuotaHtml = `<span class="chat-quota-pill ${pillMod} num dir-ltr" data-chat-quota-pill title="${esc(pillTitle)}">${esc(pillText)}</span>`;
+        const pillTitle = isDeepStyle
+          ? t(
+              'quota.analysesBarLabel',
+              { rem: fmtNum(aiBucket.remaining), limit: fmtNum(aiBucket.limit) },
+              `Deep AI quota today: ${aiBucket.remaining}/${aiBucket.limit}`
+            )
+          : t(
+              'quota.chatBarLabel',
+              { rem: fmtNum(aiBucket.remaining), limit: fmtNum(aiBucket.limit) },
+              `AI chats today: ${aiBucket.remaining}/${aiBucket.limit}`
+            );
+        compactQuotaHtml = `<span class="chat-quota-pill ${pillMod} num dir-ltr" data-chat-quota-pill data-quota-kind="${isDeepStyle ? 'aiAnalyses' : 'aiChats'}" title="${esc(pillTitle)}">${esc(pillText)}</span>`;
       }
     }
     const depthOptions = [
