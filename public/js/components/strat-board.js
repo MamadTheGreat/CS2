@@ -2251,6 +2251,40 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
   </section>`;
 }
 
+function getStratToolIconSvg(toolId, size = 18) {
+  const s = Number(size) || 18;
+  const wrap = (inner) =>
+    `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  switch (String(toolId || '')) {
+    case 'pan':
+      return wrap('<path d="M12 2v20"/><path d="M2 12h20"/><path d="m9 5 3-3 3 3"/><path d="m9 19 3 3 3-3"/><path d="m5 9-3 3 3 3"/><path d="m19 9 3 3-3 3"/>');
+    case 'arrow':
+      return wrap('<path d="M4 18C8 14 11 9 19 5"/><path d="M13 5h6v6"/>');
+    case 'smoke':
+      return wrap('<path d="M7 18h10a4 4 0 0 0 .7-7.9A5 5 0 0 0 8 8.6 3.5 3.5 0 0 0 7 18Z"/>');
+    case 'flash':
+      return wrap('<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="m4.9 4.9 2.2 2.2"/><path d="m16.9 16.9 2.2 2.2"/><path d="m19.1 4.9-2.2 2.2"/><path d="m7.1 16.9-2.2 2.2"/>');
+    case 'molotov':
+      return wrap('<path d="M12 2.5c2.2 3 4.5 5.4 4.5 8.8a4.5 4.5 0 1 1-9 0c0-2 .9-3.6 2-5 .3 1.4 1.2 2.2 2.1 2.2.8 0 1.4-.9 1.4-2.1 0-1.3-.4-2.6-1-3.9Z"/>');
+    case 'he':
+      return wrap('<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M10 8V5h4v3"/><path d="M12 5V3h3"/><path d="M8 13.5h8"/>');
+    case 'utility_vector':
+      return wrap('<circle cx="5" cy="18" r="2"/><path d="M6.5 16.5Q11 7 16 7.5" stroke-dasharray="2.5 2.5"/><circle cx="18.5" cy="7.5" r="3"/>');
+    case 'token':
+      return wrap('<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>');
+    case 'sightline':
+      return wrap('<path d="M5 18 19 6"/><path d="M5 18 20 15"/><path d="M15.8 9.2a11 11 0 0 1 1.7 6.3"/><circle cx="5" cy="18" r="2" fill="currentColor"/>');
+    case 'text':
+      return wrap('<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>');
+    case 'select':
+      return wrap('<path d="m5 3 14 8-6.2 1.6L11 19Z"/>');
+    case 'eraser':
+      return wrap('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M4 21h17"/><path d="m10 10 6 6"/>');
+    default:
+      return wrap('<circle cx="12" cy="12" r="4"/>');
+  }
+}
+
 export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const isFa = locale === 'fa';
   const doc = uiState.doc || normalizeStratDocument();
@@ -2259,7 +2293,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const activeToken = uiState.activeToken || 'T1';
   const multiLevel = isMultiLevelStratMap(doc.slug);
 
-  const toolDefs = [
+  const baseToolDefs = [
     { id: 'arrow', label: trBoard(locale, 'stratBoard.toolArrow', isFa ? 'مسیر / فلش' : 'Path Arrow') },
     { id: 'smoke', label: trBoard(locale, 'stratBoard.toolSmoke', isFa ? 'اسموک' : 'Smoke') },
     { id: 'flash', label: trBoard(locale, 'stratBoard.toolFlash', isFa ? 'فلش' : 'Flash') },
@@ -2272,6 +2306,11 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     { id: 'select', label: trBoard(locale, 'stratBoard.toolSelect', isFa ? 'جابه‌جایی' : 'Move / Select') },
     { id: 'eraser', label: trBoard(locale, 'stratBoard.toolEraser', isFa ? 'پاک‌کن' : 'Eraser') },
   ];
+  const panToolDef = {
+    id: 'pan',
+    label: trBoard(locale, 'stratBoard.toolPan', isFa ? 'جابه‌جایی نقشه (Pan)' : 'Pan Map'),
+  };
+  const fsToolDefs = [panToolDef, ...baseToolDefs];
 
   const isClubMode = Boolean(uiState.clubMode);
   const activeRole = uiState.activeRole ?? 'entry';
@@ -2591,29 +2630,38 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
       <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.utilityItems?.length || doc.sightlineItems?.length || doc.timingItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
     </div>`;
 
-  const toolsButtonsHtml = toolDefs
+  const toolsButtonsHtml = baseToolDefs
     .map(
       (tl) =>
-        `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}">${esc(tl.label)}</button>`
+        `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}"><span class="sb-tool-btn__icon" aria-hidden="true">${getStratToolIconSvg(tl.id, 15)}</span><span class="sb-tool-btn__lbl">${esc(tl.label)}</span></button>`
     )
     .join('');
 
-  const subtoolsInnerHtml = `
+  const fsToolsButtonsHtml = fsToolDefs
+    .map(
+      (tl) =>
+        `<button type="button" class="sb-tool-btn sb-tool-btn--icon${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}" title="${esc(tl.label)}" aria-label="${esc(tl.label)}">${getStratToolIconSvg(tl.id, 18)}</button>`
+    )
+    .join('');
+
+  const colorsPickerHtml = `
     <div class="sb-colors" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.colorsAria', isFa ? 'رنگ مسیر و برچسب' : 'Path color'))}">
       ${STRAT_PALETTE.map((c) => {
         const colorLbl = trBoard(locale, c.i18nKey, isFa ? c.labelFa : c.labelEn);
         return `<button type="button" class="sb-color-dot${activeColor === c.hex ? ' is-active' : ''}" data-sb-color="${c.hex}" title="${esc(colorLbl)}" aria-label="${esc(colorLbl)}" aria-pressed="${activeColor === c.hex ? 'true' : 'false'}"><span style="background:${c.hex}"></span></button>`;
       }).join('')}
-    </div>
+    </div>`;
 
+  const tokensPickerHtml = `
     <div class="sb-tokens-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.tokensAria', isFa ? 'انتخاب مهره بازیکن' : 'Select player token'))}">
       ${STRAT_TOKEN_ROSTER.map((tk) => {
         const isCt = tk.startsWith('CT');
         const isSel = activeToken === tk && activeTool === 'token';
         return `<button type="button" class="sb-token-chip is-${isCt ? 'ct' : 't'}${isSel ? ' is-active' : ''}" data-sb-token="${tk}" aria-pressed="${isSel ? 'true' : 'false'}">${tk}</button>`;
       }).join('')}
-    </div>
+    </div>`;
 
+  const phasesPickerHtml = `
     <div class="sb-phases-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}">
       ${[
         { id: '', label: trBoard(locale, 'stratBoard.phaseNone', isFa ? 'بدون فاز' : 'No phase') },
@@ -2626,21 +2674,54 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           return `<button type="button" class="sb-phase-chip${isSel ? ' is-active' : ''}" data-sb-phase="${ph.id}" aria-pressed="${isSel ? 'true' : 'false'}">${esc(ph.label)}</button>`;
         })
         .join('')}
-    </div>
+    </div>`;
 
-    ${
-      isClubMode
-        ? `<div class="sb-roles-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
-            ${STRAT_CLUB_ROLES.map((rk) => {
-              const rm = STRAT_CLUB_ROLE_META[rk];
-              const isSel = activeRole === rk;
-              return `<button type="button" class="sb-role-chip${isSel ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-role="${esc(rk)}" aria-pressed="${isSel ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
-            }).join('')}
-            <button type="button" class="sb-role-chip${!activeRole ? ' is-active' : ''}" data-sb-role="" aria-pressed="${!activeRole ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
-            <button type="button" class="btn btn--ghost btn--sm sb-role-preset-btn" data-sb-action="club-5role-preset" title="${esc(trBoard(locale, 'stratBoard.clubPresetTooltip', isFa ? 'افزودن چیدمان پایهٔ ۵نفره (Entry/Support/AWP/IGL/Lurk) همراه یوتیلیتی همگام' : 'Load a base 5-role formation (Entry/Support/AWP/IGL/Lurk) with phased utility'))}">${esc(trBoard(locale, 'stratBoard.clubPresetBtn', isFa ? 'چیدمان ۵نقش' : '5-Role Preset'))}</button>
-          </div>`
-        : ''
-    }`;
+  const rolesPickerHtml = isClubMode
+    ? `<div class="sb-roles-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
+        ${STRAT_CLUB_ROLES.map((rk) => {
+          const rm = STRAT_CLUB_ROLE_META[rk];
+          const isSel = activeRole === rk;
+          return `<button type="button" class="sb-role-chip${isSel ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-role="${esc(rk)}" aria-pressed="${isSel ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
+        }).join('')}
+        <button type="button" class="sb-role-chip${!activeRole ? ' is-active' : ''}" data-sb-role="" aria-pressed="${!activeRole ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
+        <button type="button" class="btn btn--ghost btn--sm sb-role-preset-btn" data-sb-action="club-5role-preset" title="${esc(trBoard(locale, 'stratBoard.clubPresetTooltip', isFa ? 'افزودن چیدمان پایهٔ ۵نفره (Entry/Support/AWP/IGL/Lurk) همراه یوتیلیتی همگام' : 'Load a base 5-role formation (Entry/Support/AWP/IGL/Lurk) with phased utility'))}">${esc(trBoard(locale, 'stratBoard.clubPresetBtn', isFa ? 'چیدمان ۵نقش' : '5-Role Preset'))}</button>
+      </div>`
+    : '';
+
+  const subtoolsInnerHtml = `
+    ${colorsPickerHtml}
+    ${tokensPickerHtml}
+    ${phasesPickerHtml}
+    ${rolesPickerHtml}`;
+
+  const fsPopover = isFullscreen ? String(uiState.fsPopover || '') : '';
+  const activePhaseChip = uiState.activePhase === 'phase_1' ? '0s' : uiState.activePhase === 'phase_2' ? '+3s' : uiState.activePhase === 'phase_3' ? '+6s' : '⏱';
+  const activeRoleMeta = isClubMode && activeRole ? STRAT_CLUB_ROLE_META[activeRole] : null;
+  const fsDockHtml = `
+    <div class="sb-fs-dock">
+      <button type="button" class="sb-tool-btn sb-tool-btn--icon sb-fs-dock-btn${fsPopover === 'colors' ? ' is-active' : ''}" data-sb-fs-popover="colors" aria-expanded="${fsPopover === 'colors' ? 'true' : 'false'}" aria-label="${esc(trBoard(locale, 'stratBoard.colorsAria', isFa ? 'رنگ مسیر و برچسب' : 'Path color'))}" title="${esc(trBoard(locale, 'stratBoard.colorsAria', isFa ? 'رنگ مسیر و برچسب' : 'Path color'))}">
+        <span class="sb-fs-dock-swatch" style="background:${esc(activeColor)}"></span>
+      </button>
+      <button type="button" class="sb-tool-btn sb-tool-btn--icon sb-fs-dock-btn${fsPopover === 'tokens' ? ' is-active' : ''}" data-sb-fs-popover="tokens" aria-expanded="${fsPopover === 'tokens' ? 'true' : 'false'}" aria-label="${esc(trBoard(locale, 'stratBoard.tokensAria', isFa ? 'انتخاب مهره بازیکن' : 'Select player token'))}" title="${esc(trBoard(locale, 'stratBoard.tokensAria', isFa ? 'انتخاب مهره بازیکن' : 'Select player token'))}">
+        <span class="sb-fs-dock-pill dir-ltr">${esc(activeToken)}</span>
+      </button>
+      <button type="button" class="sb-tool-btn sb-tool-btn--icon sb-fs-dock-btn${fsPopover === 'phases' ? ' is-active' : ''}" data-sb-fs-popover="phases" aria-expanded="${fsPopover === 'phases' ? 'true' : 'false'}" aria-label="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}" title="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}">
+        <span class="sb-fs-dock-pill dir-ltr">${esc(activePhaseChip)}</span>
+      </button>
+      ${
+        isClubMode
+          ? `<button type="button" class="sb-tool-btn sb-tool-btn--icon sb-fs-dock-btn${fsPopover === 'roles' ? ' is-active' : ''}" data-sb-fs-popover="roles" aria-expanded="${fsPopover === 'roles' ? 'true' : 'false'}" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}" title="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
+              <span class="sb-fs-dock-pill dir-ltr" style="${activeRoleMeta ? `color:${esc(activeRoleMeta.color)}` : ''}">${esc(activeRoleMeta ? activeRoleMeta.badge : 'RL')}</span>
+            </button>`
+          : ''
+      }
+    </div>`;
+
+  const fsPopoverHtml = fsPopover
+    ? `<div class="sb-fs-rail-popover" dir="${isFa ? 'rtl' : 'ltr'}" data-sb-fs-popover-panel>
+        ${fsPopover === 'colors' ? colorsPickerHtml : fsPopover === 'tokens' ? tokensPickerHtml : fsPopover === 'phases' ? phasesPickerHtml : fsPopover === 'roles' ? rolesPickerHtml : ''}
+      </div>`
+    : '';
 
   const compareBadgeHtml = hasBefore
     ? `<div class="sb-stage-compare-badge is-${esc(compareMode)}" aria-hidden="true">
@@ -2655,25 +2736,23 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
       </div>`
     : '';
 
-  const stageToggleBtnHtml = `
+  const stageToggleBtnHtml = isFullscreen
+    ? ''
+    : `
     <button
       type="button"
-      class="sb-stage-expand-btn${isFullscreen ? ' is-close' : ''}"
+      class="sb-stage-expand-btn"
       data-sb-action="toggle-fullscreen"
-      aria-label="${esc(isFullscreen ? exitAria : expandAria)}"
-      title="${esc(isFullscreen ? exitAria : expandHintText)}"
+      aria-label="${esc(expandAria)}"
+      title="${esc(expandHintText)}"
     >
-      ${
-        isFullscreen
-          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`
-          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>`
-      }
-      <span>${esc(isFullscreen ? exitLabel : expandLabel)}</span>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>
+      <span>${esc(expandLabel)}</span>
     </button>`;
 
   const stageWrapHtml = `
     <div class="sb-stage-wrap${isFullscreen ? ' is-fullscreen' : ' is-expandable'}" data-sb-stage-wrap${hasBefore ? ` data-sb-canvas-compare="${esc(compareMode)}"` : ''}>
-      ${compareBadgeHtml}
+      ${isFullscreen ? '' : compareBadgeHtml}
       ${stageToggleBtnHtml}
       <div class="sb-stage" data-sb-stage title="${isFullscreen ? '' : esc(expandHintText)}">${svgHtml}</div>
     </div>`;
@@ -2854,12 +2933,39 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     </div>`;
 
   if (isFullscreen) {
+    const zoomPct = Math.round(Number(uiState.fsZoomPct) || 100);
+    const hasCoachNotice = Boolean(coachSummaryCardHtml || isPendingCoachDraft || hasBefore);
+    const fsSidebarOpen = Boolean(uiState.fsSidebarOpen);
+    const panZoomHintText = trBoard(
+      locale,
+      'stratBoard.panZoomHint',
+      isFa
+        ? 'چپ/راست و بالا/پایین: ابزار دست یا ۲ انگشت · زوم: اسکرول یا پینچ · رسم با لمس یا موس'
+        : 'Pan: Hand tool or 2-finger drag · Zoom: Wheel or pinch · Draw with touch or mouse'
+    );
+    const toggleCoachLabel = trBoard(locale, 'stratBoard.toggleCoachPanel', isFa ? 'توضیحات مربی' : 'Coach Panel');
+    const closeCoachLabel = trBoard(locale, 'stratBoard.closeCoachPanel', isFa ? 'بستن پنل توضیحات' : 'Close Panel');
     return `
       <div class="sb-root is-fullscreen" data-sb-fullscreen-root role="dialog" aria-modal="true" aria-label="${esc(fullscreenBoardAria)}">
         <div class="sb-fs-topbar">
           <div class="sb-meta-fields">${metaFieldsHtml}</div>
           ${compareSegHtml}
           <div class="sb-fs-topbar__end">
+            <div class="sb-fs-zoom" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.zoomResetAria', isFa ? 'کنترل زوم و موقعیت نقشه' : 'Map zoom and pan controls'))}">
+              <button type="button" class="sb-fs-zoom__btn" data-sb-action="zoom-out" aria-label="${esc(trBoard(locale, 'stratBoard.zoomOut', isFa ? 'کوچک‌نمایی' : 'Zoom out'))}">−</button>
+              <span class="sb-fs-zoom__pct tnum" data-sb-zoom-pct>${zoomPct}%</span>
+              <button type="button" class="sb-fs-zoom__btn" data-sb-action="zoom-in" aria-label="${esc(trBoard(locale, 'stratBoard.zoomIn', isFa ? 'بزرگ‌نمایی' : 'Zoom in'))}">+</button>
+              <button type="button" class="sb-fs-zoom__reset" data-sb-action="zoom-reset" aria-label="${esc(trBoard(locale, 'stratBoard.zoomResetAria', isFa ? 'بازنشانی زوم و موقعیت نقشه' : 'Reset map zoom and pan'))}">${esc(trBoard(locale, 'stratBoard.zoomReset', isFa ? '۱۰۰٪' : 'Reset'))}</button>
+            </div>
+            <button
+              type="button"
+              class="btn btn--ghost btn--sm sb-fs-coach-toggle${fsSidebarOpen ? ' is-active' : ''}${hasCoachNotice ? ' has-coach' : ''}"
+              data-sb-action="toggle-fs-sidebar"
+              aria-expanded="${fsSidebarOpen ? 'true' : 'false'}"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/></svg>
+              <span>${esc(toggleCoachLabel)}</span>
+            </button>
             ${historyActionsHtml}
             <button type="button" class="btn btn--ghost btn--sm sb-fs-close-btn" data-sb-action="toggle-fullscreen" aria-label="${esc(exitAria)}">
               <span aria-hidden="true">✕</span>
@@ -2869,24 +2975,45 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           </div>
         </div>
 
-        <div class="sb-fs-body" dir="ltr">
+        <div class="sb-fs-body${fsSidebarOpen ? ' is-fs-sidebar-open' : ''}" dir="ltr">
           <aside class="sb-fs-tools" dir="${isFa ? 'rtl' : 'ltr'}" aria-label="${esc(toolsAriaLabel)}">
-            <div class="sb-tools-list sb-tools-list--vertical" role="group" aria-label="${esc(toolsAriaLabel)}">
-              ${toolsButtonsHtml}
+            <div class="sb-fs-tools__scroll">
+              <div class="sb-tools-list sb-tools-list--vertical sb-tools-list--icons" role="group" aria-label="${esc(toolsAriaLabel)}">
+                ${fsToolsButtonsHtml}
+              </div>
+              <div class="sb-subtools sb-subtools--vertical sb-subtools--icons">
+                ${fsDockHtml}
+              </div>
             </div>
-            <div class="sb-subtools sb-subtools--vertical">
-              ${subtoolsInnerHtml}
-            </div>
+            ${fsPopoverHtml}
           </aside>
 
           <div class="sb-fs-stage" dir="${isFa ? 'rtl' : 'ltr'}">
             ${textPromptHtml}
             ${selectedItemBarHtml}
-            ${stageWrapHtml}
-            <p class="sb-hint">${esc(stageHintText)}</p>
+            <div class="sb-fs-panzoom-stage${activeTool === 'pan' ? ' is-pan-tool' : ''}" data-sb-fs-stage>
+              ${compareBadgeHtml}
+              <div class="sb-fs-viewport" data-sb-fs-viewport>
+                ${stageWrapHtml}
+              </div>
+              ${
+                !fsSidebarOpen
+                  ? `<button type="button" class="sb-fs-sidebar-edge-tab${hasCoachNotice ? ' has-coach' : ''}" data-sb-action="toggle-fs-sidebar" aria-label="${esc(toggleCoachLabel)}" title="${esc(toggleCoachLabel)}">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                    </button>`
+                  : ''
+              }
+            </div>
+            <p class="sb-hint sb-hint--fs">${esc(panZoomHintText)}</p>
           </div>
 
+          ${fsSidebarOpen ? '<div class="sb-fs-sidebar-scrim" data-sb-action="close-fs-sidebar" aria-hidden="true"></div>' : ''}
+
           <aside class="sb-fs-sidebar" dir="${isFa ? 'rtl' : 'ltr'}" aria-label="${esc(coachSummaryTitle)}">
+            <div class="sb-fs-sidebar__mobile-head">
+              <strong>${esc(coachSummaryTitle)}</strong>
+              <button type="button" class="btn btn--ghost btn--sm" data-sb-action="close-fs-sidebar" aria-label="${esc(closeCoachLabel)}">✕</button>
+            </div>
             ${coachSummaryCardHtml}
             ${draftBannerOnlyHtml}
             ${notesCardHtml}
@@ -2975,6 +3102,9 @@ export function mountStratBoard(hostEl, opts = {}) {
     textPrompt: null,
     textPromptValue: '',
     isFullscreen: false,
+    fsPopover: '',
+    fsSidebarOpen: false,
+    fsZoomPct: 100,
     originalCoachDraftItems: initialIsCoachDraft ? cloneStratItemsSnapshot(initialDocSnap.items) : null,
     coachDraftStatus: initialIsCoachDraft ? 'pending' : '',
     layerVisibility: initialHasBefore && initialDocSnap.compareMode
@@ -2997,6 +3127,124 @@ export function mountStratBoard(hostEl, opts = {}) {
   let uvecOrigin = null;
   let sliderUndoBaseDoc = null;
   let pendingStageTap = null;
+
+  let fsScale = 1;
+  let fsTx = 0;
+  let fsTy = 0;
+  const fsActivePointers = new Map();
+  let fsPanState = null;
+  let fsPinchState = null;
+  let fsIgnoreUntilClear = false;
+  let fsSpaceHeld = false;
+
+  const clampFsScale = (s) => Math.max(0.75, Math.min(5, Number(s) || 1));
+
+  const applyFsTransform = () => {
+    if (!uiState.isFullscreen) return;
+    const pct = Math.round(fsScale * 100);
+    uiState.fsZoomPct = pct;
+    const vp = hostEl.querySelector?.('[data-sb-fs-viewport]');
+    const pz = hostEl.querySelector?.('[data-sb-fs-stage]');
+    if (vp && vp.style) {
+      if (pz && pz.clientWidth > 60 && pz.clientHeight > 60) {
+        const basePx = Math.max(220, Math.floor(Math.min(pz.clientWidth - 16, pz.clientHeight - 16)));
+        vp.style.width = `${basePx}px`;
+        vp.style.height = `${basePx}px`;
+      }
+      vp.style.transform = `translate3d(${Math.round(fsTx)}px, ${Math.round(fsTy)}px, 0) scale(${fsScale})`;
+    }
+    const pctEl = hostEl.querySelector?.('[data-sb-zoom-pct]');
+    if (pctEl) pctEl.textContent = `${pct}%`;
+  };
+
+  const resetFsTransform = () => {
+    fsScale = 1;
+    fsTx = 0;
+    fsTy = 0;
+    uiState.fsZoomPct = 100;
+    applyFsTransform();
+  };
+
+  const zoomFsAt = (factor, clientX, clientY) => {
+    const nextScale = clampFsScale(fsScale * factor);
+    if (nextScale === fsScale) return;
+    const pz = hostEl.querySelector?.('[data-sb-fs-stage]');
+    if (pz && Number.isFinite(clientX) && Number.isFinite(clientY) && typeof pz.getBoundingClientRect === 'function') {
+      const rect = pz.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const cx = clientX - (rect.left + rect.width / 2);
+        const cy = clientY - (rect.top + rect.height / 2);
+        const ratio = nextScale / fsScale;
+        fsTx = cx - (cx - fsTx) * ratio;
+        fsTy = cy - (cy - fsTy) * ratio;
+      }
+    }
+    fsScale = nextScale;
+    applyFsTransform();
+  };
+
+  const exitFullscreenCleanup = () => {
+    uiState.fsPopover = '';
+    uiState.fsSidebarOpen = false;
+    if (uiState.activeTool === 'pan') uiState.activeTool = 'arrow';
+    fsScale = 1;
+    fsTx = 0;
+    fsTy = 0;
+    uiState.fsZoomPct = 100;
+    fsActivePointers.clear();
+    fsPanState = null;
+    fsPinchState = null;
+    fsIgnoreUntilClear = false;
+    fsSpaceHeld = false;
+  };
+
+  const cancelActiveDrawWithoutCommit = () => {
+    let needsRefresh = Boolean(uiState.draftArrow || uiState.draftSightline || uiState.draftUtilityVector);
+    if (draggingItemId && dragOrigPos) {
+      uiState.doc = {
+        ...uiState.doc,
+        items: uiState.doc.items.map((it) =>
+          it.id === draggingItemId ? { ...it, x: dragOrigPos.x, y: dragOrigPos.y } : it
+        ),
+      };
+      needsRefresh = true;
+    }
+    if (draggingUtilityId && dragOrigVec) {
+      uiState.doc = {
+        ...uiState.doc,
+        utilityItems: (uiState.doc.utilityItems || []).map((u) =>
+          u.id === draggingUtilityId
+            ? { ...u, origin: { ...dragOrigVec.origin }, landing: { ...dragOrigVec.landing } }
+            : u
+        ),
+      };
+      needsRefresh = true;
+    }
+    if (draggingSightlineId && dragOrigPos) {
+      uiState.doc = {
+        ...uiState.doc,
+        sightlineItems: (uiState.doc.sightlineItems || []).map((s) =>
+          s.id === draggingSightlineId ? { ...s, position: { ...dragOrigPos } } : s
+        ),
+      };
+      needsRefresh = true;
+    }
+    activePointerId = null;
+    draggingItemId = '';
+    draggingSightlineId = '';
+    draggingUtilityId = '';
+    dragStartPt = null;
+    dragOrigPos = null;
+    dragOrigVec = null;
+    didDragMove = false;
+    arrowPoints = [];
+    sightlineOrigin = null;
+    uvecOrigin = null;
+    uiState.draftArrow = null;
+    uiState.draftSightline = null;
+    uiState.draftUtilityVector = null;
+    if (needsRefresh) updateStageFast();
+  };
 
   const syncBodyFullscreenClass = (open) => {
     if (typeof document === 'undefined' || !document.body?.classList?.toggle) return;
@@ -3054,6 +3302,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     syncFromHistory();
     syncBodyFullscreenClass(Boolean(uiState.isFullscreen));
     hostEl.innerHTML = renderStratBoardHtml(uiState, getLocaleVal());
+    applyFsTransform();
 
     if (keepFocusSel) {
       const next = hostEl.querySelector(keepFocusSel);
@@ -3077,6 +3326,58 @@ export function mountStratBoard(hostEl, opts = {}) {
   };
 
   const onPointerDown = (ev) => {
+    if (uiState.isFullscreen) {
+      const pzStage = ev.target?.closest?.('[data-sb-fs-stage]');
+      const isControl = Boolean(ev.target?.closest?.('button, a, input, select, textarea, label'));
+      if (pzStage && !isControl) {
+        if (uiState.fsPopover) {
+          uiState.fsPopover = '';
+          render();
+          return;
+        }
+        const ptrKey = ev.pointerId ?? 'mouse';
+        fsActivePointers.set(ptrKey, {
+          x: Number(ev.clientX ?? 0),
+          y: Number(ev.clientY ?? 0),
+          pointerType: ev.pointerType || 'mouse',
+        });
+        if (fsActivePointers.size === 2) {
+          cancelActiveDrawWithoutCommit();
+          fsPanState = null;
+          fsIgnoreUntilClear = true;
+          const pts = Array.from(fsActivePointers.values());
+          fsPinchState = {
+            startDist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+            startScale: fsScale,
+            lastCenterX: (pts[0].x + pts[1].x) / 2,
+            lastCenterY: (pts[0].y + pts[1].y) / 2,
+          };
+          ev.preventDefault?.();
+          return;
+        }
+        if (fsIgnoreUntilClear) return;
+        const stageHit = ev.target?.closest?.('[data-sb-stage]');
+        const shouldPan = uiState.activeTool === 'pan' || ev.button === 1 || fsSpaceHeld || !stageHit;
+        if (shouldPan) {
+          fsPanState = {
+            pointerId: ptrKey,
+            startX: Number(ev.clientX ?? 0),
+            startY: Number(ev.clientY ?? 0),
+            startTx: fsTx,
+            startTy: fsTy,
+          };
+          pzStage.classList?.add?.('is-panning');
+          if (typeof pzStage.setPointerCapture === 'function' && ev.pointerId != null) {
+            try {
+              pzStage.setPointerCapture(ev.pointerId);
+            } catch {}
+          }
+          ev.preventDefault?.();
+          return;
+        }
+      }
+    }
+
     const stage = ev.target?.closest?.('[data-sb-stage]');
     if (!stage) {
       pendingStageTap = null;
@@ -3086,7 +3387,7 @@ export function mountStratBoard(hostEl, opts = {}) {
 
     const pt = getStageCoords(ev);
     if (!pt) return;
-    ev.preventDefault();
+    ev.preventDefault?.();
     pendingStageTap = !uiState.isFullscreen
       ? { ts: Date.now(), startX: Number(ev.clientX ?? 0), startY: Number(ev.clientY ?? 0), mutated: false }
       : null;
@@ -3356,14 +3657,48 @@ export function mountStratBoard(hostEl, opts = {}) {
   };
 
   const onPointerMove = (ev) => {
+    if (uiState.isFullscreen) {
+      const ptrKey = ev.pointerId ?? 'mouse';
+      if (fsActivePointers.has(ptrKey)) {
+        const rec = fsActivePointers.get(ptrKey);
+        rec.x = Number(ev.clientX ?? rec.x);
+        rec.y = Number(ev.clientY ?? rec.y);
+      }
+      if (fsPinchState && fsActivePointers.size >= 2) {
+        const pts = Array.from(fsActivePointers.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        fsTx += midX - fsPinchState.lastCenterX;
+        fsTy += midY - fsPinchState.lastCenterY;
+        fsPinchState.lastCenterX = midX;
+        fsPinchState.lastCenterY = midY;
+        if (fsPinchState.startDist > 10 && dist > 6) {
+          const nextScale = clampFsScale(fsPinchState.startScale * (dist / fsPinchState.startDist));
+          zoomFsAt(nextScale / fsScale, midX, midY);
+        } else {
+          applyFsTransform();
+        }
+        return;
+      }
+      if (fsPanState && ptrKey === fsPanState.pointerId) {
+        fsTx = fsPanState.startTx + (Number(ev.clientX ?? fsPanState.startX) - fsPanState.startX);
+        fsTy = fsPanState.startTy + (Number(ev.clientY ?? fsPanState.startY) - fsPanState.startY);
+        applyFsTransform();
+        return;
+      }
+      if (fsIgnoreUntilClear) return;
+    }
+
     if (activePointerId === null) return;
     if (ev.pointerId != null && ev.pointerId !== activePointerId) return;
     if (pendingStageTap && !pendingStageTap.mutated) {
+      const tapThreshold = ev.pointerType === 'touch' ? 12 : 8;
       const movedPx = Math.hypot(
         Number(ev.clientX ?? pendingStageTap.startX) - pendingStageTap.startX,
         Number(ev.clientY ?? pendingStageTap.startY) - pendingStageTap.startY
       );
-      if (movedPx > 8) pendingStageTap.mutated = true;
+      if (movedPx > tapThreshold) pendingStageTap.mutated = true;
     }
     const pt = getStageCoords(ev);
     if (!pt) return;
@@ -3454,15 +3789,45 @@ export function mountStratBoard(hostEl, opts = {}) {
   };
 
   const finishPointer = (ev) => {
+    if (uiState.isFullscreen && ev) {
+      const ptrKey = ev.pointerId ?? 'mouse';
+      fsActivePointers.delete(ptrKey);
+      if (fsActivePointers.size < 2) fsPinchState = null;
+      if (fsActivePointers.size === 0) fsIgnoreUntilClear = false;
+      if (fsPanState && ptrKey === fsPanState.pointerId) {
+        const pzStage = hostEl.querySelector?.('[data-sb-fs-stage]');
+        pzStage?.classList?.remove?.('is-panning');
+        if (pzStage && typeof pzStage.releasePointerCapture === 'function' && ev.pointerId != null) {
+          try {
+            pzStage.releasePointerCapture(ev.pointerId);
+          } catch {}
+        }
+        fsPanState = null;
+        return;
+      }
+    }
+
     if (activePointerId === null) return;
     activePointerId = null;
     if (pendingStageTap && ev && !pendingStageTap.mutated) {
+      const tapThreshold = ev.pointerType === 'touch' ? 12 : 8;
       const upDist = Math.hypot(
         Number(ev.clientX ?? pendingStageTap.startX) - pendingStageTap.startX,
         Number(ev.clientY ?? pendingStageTap.startY) - pendingStageTap.startY
       );
-      if (upDist > 8) pendingStageTap.mutated = true;
+      if (upDist > tapThreshold) pendingStageTap.mutated = true;
     }
+
+    const expandIfCollapsedTap = () => {
+      if (!uiState.isFullscreen && pendingStageTap && !pendingStageTap.mutated) {
+        pendingStageTap = null;
+        uiState.isFullscreen = true;
+        uiState.fsPopover = '';
+        render();
+        return true;
+      }
+      return false;
+    };
 
     if (uiState.activeTool === 'arrow') {
       const raw = simplifyStrokePoints(arrowPoints, 10);
@@ -3491,6 +3856,7 @@ export function mountStratBoard(hostEl, opts = {}) {
           }));
         }
       }
+      if (expandIfCollapsedTap()) return;
       render();
       return;
     }
@@ -3519,6 +3885,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         uiState.selectedSightlineId = '';
         uiState.selectedItemId = '';
       }
+      if (expandIfCollapsedTap()) return;
       render();
       return;
     }
@@ -3548,6 +3915,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         uiState.selectedUtilityId = '';
         uiState.selectedItemId = '';
       }
+      if (expandIfCollapsedTap()) return;
       render();
       return;
     }
@@ -3566,6 +3934,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         }));
       }
       didDragMove = false;
+      if (expandIfCollapsedTap()) return;
       render();
       return;
     }
@@ -3584,6 +3953,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         }));
       }
       didDragMove = false;
+      if (expandIfCollapsedTap()) return;
       render();
       return;
     }
@@ -3602,8 +3972,12 @@ export function mountStratBoard(hostEl, opts = {}) {
         }));
       }
       didDragMove = false;
+      if (expandIfCollapsedTap()) return;
       render();
+      return;
     }
+
+    expandIfCollapsedTap();
   };
 
   const applyDomStepHighlight = (stepOrder, itemIds = []) => {
@@ -3699,9 +4073,18 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
 
+    const fsPopBtn = target.closest('[data-sb-fs-popover]');
+    if (fsPopBtn && uiState.isFullscreen) {
+      const popKey = String(fsPopBtn.getAttribute('data-sb-fs-popover') || '');
+      uiState.fsPopover = uiState.fsPopover === popKey ? '' : popKey;
+      render();
+      return;
+    }
+
     const toolBtn = target.closest('[data-sb-tool]');
     if (toolBtn) {
       uiState.activeTool = toolBtn.getAttribute('data-sb-tool') || 'arrow';
+      uiState.fsPopover = '';
       if (uiState.activeTool !== 'select') uiState.selectedItemId = '';
       render();
       return;
@@ -3710,6 +4093,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     const colBtn = target.closest('[data-sb-color]');
     if (colBtn) {
       uiState.activeColor = colBtn.getAttribute('data-sb-color') || '#c8f36b';
+      uiState.fsPopover = '';
       render();
       return;
     }
@@ -3719,6 +4103,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       uiState.activeToken = tokBtn.getAttribute('data-sb-token') || 'T1';
       if (uiState.clubMode) uiState.activeRole = getDefaultRoleForToken(uiState.activeToken);
       uiState.activeTool = 'token';
+      uiState.fsPopover = '';
       render();
       return;
     }
@@ -3727,6 +4112,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     if (roleBtn && uiState.clubMode) {
       const nextRole = String(roleBtn.getAttribute('data-sb-role') || '').trim().toLowerCase();
       uiState.activeRole = STRAT_CLUB_ROLES.includes(nextRole) ? nextRole : '';
+      uiState.fsPopover = '';
       render();
       return;
     }
@@ -3740,6 +4126,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         const roleIdx = STRAT_CLUB_ROLE_META[nextRole]?.defaultIndex ?? 0;
         uiState.activeToken = `${sidePrefix}${roleIdx + 1}`;
         uiState.activeTool = 'token';
+        uiState.fsPopover = '';
         render();
       }
       return;
@@ -3765,6 +4152,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     if (phaseBtn) {
       const ph = String(phaseBtn.getAttribute('data-sb-phase') || '').trim();
       uiState.activePhase = STRAT_TIMING_PHASES.includes(ph) ? ph : '';
+      uiState.fsPopover = '';
       if (uiState.selectedUtilityId) {
         history.commit((d) => ({
           ...d,
@@ -3849,12 +4237,18 @@ export function mountStratBoard(hostEl, opts = {}) {
 
     const actBtn = target.closest('[data-sb-action]');
     if (!actBtn) {
+      if (uiState.isFullscreen && uiState.fsPopover && !target.closest('[data-sb-fs-popover-panel], [data-sb-fs-popover]')) {
+        uiState.fsPopover = '';
+        render();
+        return;
+      }
       if (!uiState.isFullscreen) {
         const clickedOnStageWrap = Boolean(target.closest('[data-sb-stage-wrap], [data-sb-stage]'));
         const detachedHostClick = ev.target === hostEl && tap && (Date.now() - tap.ts) < 1200;
         const isInteractiveChild = Boolean(target.closest('button, a, input, select, textarea, label'));
         if (!isInteractiveChild && (!tap || !tap.mutated) && (clickedOnStageWrap || detachedHostClick)) {
           uiState.isFullscreen = true;
+          uiState.fsPopover = '';
           render();
         }
       }
@@ -3866,6 +4260,30 @@ export function mountStratBoard(hostEl, opts = {}) {
 
     if (act === 'toggle-fullscreen') {
       uiState.isFullscreen = !uiState.isFullscreen;
+      if (!uiState.isFullscreen) exitFullscreenCleanup();
+      render();
+      return;
+    }
+    if (act === 'zoom-in') {
+      zoomFsAt(1.25);
+      return;
+    }
+    if (act === 'zoom-out') {
+      zoomFsAt(0.8);
+      return;
+    }
+    if (act === 'zoom-reset') {
+      resetFsTransform();
+      return;
+    }
+    if (act === 'toggle-fs-sidebar') {
+      uiState.fsSidebarOpen = !uiState.fsSidebarOpen;
+      uiState.fsPopover = '';
+      render();
+      return;
+    }
+    if (act === 'close-fs-sidebar') {
+      uiState.fsSidebarOpen = false;
       render();
       return;
     }
@@ -4369,11 +4787,62 @@ export function mountStratBoard(hostEl, opts = {}) {
       uiState.textPrompt = null;
       uiState.textPromptValue = '';
       render();
+    } else if (ev.key === 'Escape' && uiState.fsPopover) {
+      ev.preventDefault?.();
+      uiState.fsPopover = '';
+      render();
+    } else if (ev.key === 'Escape' && uiState.fsSidebarOpen) {
+      ev.preventDefault?.();
+      uiState.fsSidebarOpen = false;
+      render();
     } else if (ev.key === 'Escape' && uiState.isFullscreen) {
       ev.preventDefault?.();
       uiState.isFullscreen = false;
+      exitFullscreenCleanup();
       render();
+    } else if (uiState.isFullscreen) {
+      const inInput = ev.target?.matches?.('input, textarea, select');
+      if (inInput) return;
+      if (ev.code === 'Space' || ev.key === ' ') {
+        fsSpaceHeld = true;
+      } else if (ev.key === '+' || ev.key === '=') {
+        ev.preventDefault?.();
+        zoomFsAt(1.25);
+      } else if (ev.key === '-') {
+        ev.preventDefault?.();
+        zoomFsAt(0.8);
+      } else if (ev.key === '0') {
+        ev.preventDefault?.();
+        resetFsTransform();
+      }
     }
+  };
+
+  const onKeyUp = (ev) => {
+    if (ev.code === 'Space' || ev.key === ' ') {
+      fsSpaceHeld = false;
+    }
+  };
+
+  const onWheel = (ev) => {
+    if (!uiState.isFullscreen) return;
+    const pz = ev.target?.closest?.('[data-sb-fs-stage]');
+    if (!pz) return;
+    ev.preventDefault?.();
+    const factor = Number(ev.deltaY) < 0 ? 1.18 : 1 / 1.18;
+    zoomFsAt(factor, ev.clientX, ev.clientY);
+  };
+
+  const onDblClick = (ev) => {
+    if (!uiState.isFullscreen || uiState.activeTool !== 'pan') return;
+    if (!ev.target?.closest?.('[data-sb-fs-stage]')) return;
+    if (ev.target?.closest?.('button, a, input, select, textarea, label')) return;
+    if (fsScale > 1.2) resetFsTransform();
+    else zoomFsAt(2, ev.clientX, ev.clientY);
+  };
+
+  const onFsResize = () => {
+    if (uiState.isFullscreen) applyFsTransform();
   };
 
   hostEl.addEventListener('pointerdown', onPointerDown);
@@ -4381,6 +4850,8 @@ export function mountStratBoard(hostEl, opts = {}) {
   hostEl.addEventListener('pointerup', finishPointer);
   hostEl.addEventListener('pointercancel', finishPointer);
   hostEl.addEventListener('click', onClick);
+  hostEl.addEventListener('dblclick', onDblClick);
+  hostEl.addEventListener('wheel', onWheel, { passive: false });
   hostEl.addEventListener('pointerover', onStepPreviewEnter);
   hostEl.addEventListener('pointerout', onStepPreviewLeave);
   hostEl.addEventListener('focusin', onStepPreviewEnter);
@@ -4388,7 +4859,13 @@ export function mountStratBoard(hostEl, opts = {}) {
   hostEl.addEventListener('change', onChange);
   hostEl.addEventListener('input', onInput);
   hostEl.addEventListener('submit', onSubmit);
-  if (typeof document !== 'undefined') document.addEventListener('keydown', onKeyDown);
+  if (typeof document !== 'undefined') {
+    document.addEventListener?.('keydown', onKeyDown);
+    document.addEventListener?.('keyup', onKeyUp);
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', onFsResize);
+  }
 
   render();
 
@@ -4517,10 +4994,12 @@ export function mountStratBoard(hostEl, opts = {}) {
       const targetOpen = Boolean(nextOpen);
       if (Boolean(uiState.isFullscreen) !== targetOpen) {
         uiState.isFullscreen = targetOpen;
+        if (!targetOpen) exitFullscreenCleanup();
         render();
       }
       return Boolean(uiState.isFullscreen);
     },
+    getViewState: () => ({ scale: fsScale, tx: fsTx, ty: fsTy, zoomPct: uiState.fsZoomPct }),
     refreshLocale: () => render(),
     unmount: () => {
       disposed = true;
@@ -4530,6 +5009,8 @@ export function mountStratBoard(hostEl, opts = {}) {
       hostEl.removeEventListener('pointerup', finishPointer);
       hostEl.removeEventListener('pointercancel', finishPointer);
       hostEl.removeEventListener('click', onClick);
+      hostEl.removeEventListener('dblclick', onDblClick);
+      hostEl.removeEventListener('wheel', onWheel);
       hostEl.removeEventListener('pointerover', onStepPreviewEnter);
       hostEl.removeEventListener('pointerout', onStepPreviewLeave);
       hostEl.removeEventListener('focusin', onStepPreviewEnter);
@@ -4537,7 +5018,13 @@ export function mountStratBoard(hostEl, opts = {}) {
       hostEl.removeEventListener('change', onChange);
       hostEl.removeEventListener('input', onInput);
       hostEl.removeEventListener('submit', onSubmit);
-      if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeyDown);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener?.('keydown', onKeyDown);
+        document.removeEventListener?.('keyup', onKeyUp);
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', onFsResize);
+      }
     },
   };
 }
