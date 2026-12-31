@@ -2006,6 +2006,7 @@ export async function mount(ctx) {
             sec: found.sec ?? null,
             eventId: found.event_id || found.id || null,
             mistakeCode: found.code || null,
+            focusPlayerId: found.player_id || null,
             callout: found.area_callout || found.zone || null,
             level: found.level || found.evidence?.level || null,
             utilityImpactTier: found.utility_impact_tier || null,

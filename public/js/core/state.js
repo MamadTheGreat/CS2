@@ -95,6 +95,7 @@ function createInitialChat() {
     context: null,
     radarFocus: null,
     coachSceneContext: null,
+    responseStyle: 'balanced',
     busy: false,
     error: '',
     errorCode: '',

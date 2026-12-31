@@ -170,10 +170,11 @@
   padding-block: 4px;
   padding-inline: var(--sp-3);
   border-radius: var(--r-sm);
-  border: 1px solid rgba(212, 175, 55, 0.58);
-  background-color: rgba(212, 175, 55, 0.14);
-  color: #F3CE74;
-  box-shadow: 0 0 12px rgba(212, 175, 55, 0.14);
+  border: 1px solid #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 88, 12, 0.22));
+  color: #fff7ed;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3), 0 4px 14px rgba(245, 158, 11, 0.2);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   white-space: nowrap;
@@ -188,32 +189,40 @@
 .showcase-link:hover,
 .showcase-link.is-active,
 .showcase-link[aria-current='page'] {
-  background-color: rgba(212, 175, 55, 0.24);
-  border-color: #D4AF37;
-  color: #F3CE74;
-  box-shadow: 0 0 18px rgba(212, 175, 55, 0.24);
+  background-color: rgba(245, 158, 11, 0.22);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(234, 88, 12, 0.32));
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(245, 158, 11, 0.28);
 }
 
 .showcase-link--member {
-  border-color: rgba(212, 175, 55, 0.62);
-  background-color: rgba(212, 175, 55, 0.14);
-  color: #F3CE74;
-  box-shadow: 0 0 12px rgba(212, 175, 55, 0.16);
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 88, 12, 0.22));
+  color: #fff7ed;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.3), 0 4px 14px rgba(245, 158, 11, 0.2);
 }
 
 .showcase-link--member:hover,
 .showcase-link--member.is-active,
 .showcase-link--member[aria-current='page'] {
-  background-color: rgba(212, 175, 55, 0.24);
-  border-color: #D4AF37;
-  color: #F3CE74;
-  box-shadow: 0 0 18px rgba(212, 175, 55, 0.26);
+  background-color: rgba(245, 158, 11, 0.22);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(234, 88, 12, 0.32));
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(245, 158, 11, 0.28);
 }
 
 .showcase-link .showcase-dot,
-.showcase-link--member .showcase-dot {
-  background-color: #D4AF37;
-  box-shadow: 0 0 8px rgba(243, 206, 116, 0.72);
+.showcase-link--member .showcase-dot,
+.dropdown-item--club .showcase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
 }
 
 /* Zone 3: Actions, Quota Indicator, Language Switcher, Avatar */
@@ -334,8 +343,8 @@
 
 .avatar-btn--club,
 .avatar-btn--club:hover {
-  border: 2px solid #f5b84b;
-  box-shadow: 0 0 0 2px rgba(245, 184, 75, 0.26), 0 0 14px rgba(245, 184, 75, 0.36);
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.34), 0 0 16px rgba(245, 158, 11, 0.42);
 }
 
 .avatar-btn img {
@@ -435,6 +444,25 @@
 .dropdown-item:hover {
   background-color: var(--bg-surface-2);
   color: var(--ink-primary);
+}
+
+.dropdown-item--club {
+  justify-content: flex-start;
+  border: 1px solid #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(234, 88, 12, 0.22));
+  color: #fff7ed;
+  font-weight: var(--fw-semibold);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.28), 0 4px 12px rgba(245, 158, 11, 0.18);
+  margin-block: 2px;
+}
+
+.dropdown-item--club:hover {
+  border-color: #fbbf24;
+  background-color: rgba(245, 158, 11, 0.24);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.4), rgba(234, 88, 12, 0.32));
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 16px rgba(245, 158, 11, 0.28);
 }
 
 .dropdown-item--danger {
@@ -1196,6 +1224,18 @@ body.is-modal-open {
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--ink-secondary);
+}
+
+.quota-bonus-gold {
+  color: #fbbf24;
+  font-weight: var(--fw-bold);
+  margin-inline-start: 4px;
+  text-shadow: 0 0 10px rgba(251, 191, 36, 0.28);
+}
+
+.quota-row--bonus {
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px dashed rgba(245, 158, 11, 0.32);
 }
 
 .quota-card__hint {
@@ -1965,6 +2005,92 @@ body.is-modal-open {
 .chat-panel__quota {
   padding-block: var(--sp-2) 0;
   padding-inline: var(--sp-3);
+}
+
+.chat-panel__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding-block: 6px;
+  padding-inline: var(--sp-3);
+  border-block-end: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+}
+
+.chat-quota-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+}
+
+.chat-quota-pill--ok {
+  border-color: var(--accent-success-border);
+  background-color: var(--accent-success-soft, rgba(34, 197, 94, 0.14));
+  color: var(--accent-success);
+}
+
+.chat-quota-pill--warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.chat-quota-pill--limit {
+  border-color: var(--accent-danger-border);
+  background-color: var(--accent-danger-soft);
+  color: var(--accent-danger);
+}
+
+.chat-depth-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-canvas);
+  flex-shrink: 0;
+}
+
+.chat-depth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.chat-depth-btn:hover {
+  color: var(--ink-primary);
+}
+
+.chat-depth-btn.is-active {
+  background-color: var(--bg-surface-3);
+  color: var(--ink-primary);
 }
 
 .chat-radar-chip {

@@ -138,9 +138,10 @@ export function renderQuotaBarHtml(
   let label = '';
   let stateClass = '';
   const hasBonusDemo = safeKind === 'demoParses' && snap.bonusDemoParses > 0;
-  const bonusNote = hasBonusDemo
-    ? ` · ${t('quota.bonusDemoLabel', { count: fmtNum(snap.bonusDemoParses) }, `Bonus quota (permanent): +${snap.bonusDemoParses}`)}`
+  const bonusInlineHtml = hasBonusDemo
+    ? `<span class="quota-bonus-gold num" dir="ltr">+${esc(fmtNum(snap.bonusDemoParses))}</span>`
     : '';
+  const bonusAriaText = hasBonusDemo ? `+${fmtNum(snap.bonusDemoParses)}` : '';
   if (bucket.unlimited) {
     label = `${getBucketLabel(safeKind)}: ${t('quota.unlimitedLabel', {}, 'Unlimited')}`;
     stateClass = 'quota-inline--ok';
@@ -149,7 +150,7 @@ export function renderQuotaBarHtml(
     if (safeKind === 'aiChats') {
       label = t('quota.chatBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily chat limit reached (resets ${snap.resetTime} UTC)`);
     } else if (safeKind === 'demoParses') {
-      label = t('quota.demoBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily demo parse limit reached (resets ${snap.resetTime} UTC)`) + bonusNote;
+      label = t('quota.demoBarExhausted', { time: fmtDigits(snap.resetTime) }, `Daily demo parse limit reached (resets ${snap.resetTime} UTC)`);
     } else {
       label = `${getBucketLabel(safeKind)}: ${fmtNum(0)}/${fmtNum(bucket.limit)} · ${t('quota.resetLabel', { time: fmtDigits(snap.resetTime) }, `Resets: ${snap.resetTime} UTC`)}`;
     }
@@ -166,7 +167,7 @@ export function renderQuotaBarHtml(
         'quota.demoBarLabel',
         { rem: fmtNum(bucket.remaining), limit: fmtNum(bucket.limit) },
         `Demo parses today: ${bucket.remaining}/${bucket.limit}`
-      ) + bonusNote;
+      );
     } else {
       label = `${getBucketLabel(safeKind)}: ${t(
         'quota.remainingShort',
@@ -193,7 +194,7 @@ export function renderQuotaBarHtml(
   return `
     <div class="quota-inline ${stateClass}" data-quota-kind="${esc(safeKind)}" role="status">
       <div class="quota-inline__top">
-        <span class="quota-inline__label">${esc(label)}</span>
+        <span class="quota-inline__label"${bonusAriaText ? ` aria-label="${esc(`${label} ${bonusAriaText}`)}"` : ''}>${esc(label)}${bonusInlineHtml}</span>
         <div class="quota-inline__meta">
           ${bucket.unlimited && snap.byokActive ? `<span class="status-label status-label--ok">${esc(t('quota.byokActiveBadge', {}, 'BYOK Active'))}</span>` : ''}
           ${linkHtml}
@@ -239,12 +240,18 @@ export function renderQuotaCardHtml(quota, byok = null, { showByokHint = true } 
         </div>
         <div class="quota-row__foot">
           <span class="text-xs text-muted">${esc(remText)}</span>
-          ${kind === 'demoParses' && snap.bonusDemoParses > 0
-            ? `<span class="text-xs" style="color:var(--acid,#b4f71e)">${esc(t('quota.bonusDemoLabel', { count: fmtNum(snap.bonusDemoParses) }, `Bonus quota (permanent): +${snap.bonusDemoParses}`))}</span>`
-            : ''}
         </div>
       </div>`;
-  }).join('');
+  }).join('') + `
+      <div class="quota-row quota-row--bonus" data-quota-bucket="bonusDemoParses">
+        <div class="quota-row__head">
+          <span class="quota-row__label">${esc(t('quota.bonusUploadsTitle', {}, 'Bonus Demo Uploads'))}</span>
+          <span class="quota-row__value num dir-ltr quota-bonus-gold">${esc(snap.bonusDemoParses > 0 ? `+${fmtNum(snap.bonusDemoParses)}` : fmtNum(0))}</span>
+        </div>
+        <div class="quota-row__foot">
+          <span class="text-xs text-muted">${esc(t('quota.bonusUploadsHint', {}, 'Permanent bonus uploads earned from Match Event Audit'))}</span>
+        </div>
+      </div>`;
 
   const byokBadge = snap.byokActive
     ? `<span class="status-label status-label--ok">${esc(t('quota.byokActiveBadge', {}, 'BYOK Active'))}</span>`

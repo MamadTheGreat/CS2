@@ -220,8 +220,8 @@
 }
 
 .settings-avatar--club {
-  border: 2px solid #f5b84b;
-  box-shadow: 0 0 0 3px rgba(245, 184, 75, 0.22), 0 0 14px rgba(245, 184, 75, 0.3);
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.34), 0 0 16px rgba(245, 158, 11, 0.38);
 }
 
 .settings-identity__name {

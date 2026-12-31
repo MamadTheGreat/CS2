@@ -5017,7 +5017,7 @@ console.log('\n25) Action 4.1.1 — Per-UID UTC Daily Quota Engine, Enforcement,
     quotaBarJs411.includes('export function renderQuotaBarHtml(') &&
     quotaBarJs411.includes('q?.byokEnabled') &&
     headerJs411.includes('renderQuotaPillHtml(') &&
-    chatJs411.includes('renderQuotaBarHtml(') &&
+    (chatJs411.includes('renderQuotaBarHtml(') || chatJs411.includes('normalizeQuotaSnapshot(')) &&
     /cs2-lobby-pwa-v\d+/.test(swJs411),
     'Quota API route, upfront upload-init/from-url pre-checks, upload UI disablement, refunds, i18n parity, modular quota UI, and SW are all wired cleanly',
     `consumeCalls=${consumeCalls}, refundCalls=${refundCalls}, keys411=${reqKeys411.length}, swOk=${/cs2-lobby-pwa-v\d+/.test(swJs411)}`,
@@ -6072,19 +6072,21 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       medalsHtmlDefault.includes('<span class="lobby-team-name lobby-team-name--bahare">بهاره</span>');
 
     const landingHeaderGoldOk = !/\.showcase-link\s*\{[^}]*accent-ct/s.test(shellCssSrc430) &&
-      /\.showcase-link\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
-      /\.showcase-link--member\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
+      /\.showcase-link\s*\{[^}]*border:\s*1px solid #f59e0b/s.test(shellCssSrc430) &&
+      /\.showcase-link--member\s*\{[^}]*border-color:\s*#f59e0b/s.test(shellCssSrc430) &&
+      /\.dropdown-item--club\s*\{[^}]*border:\s*1px solid #f59e0b/s.test(shellCssSrc430) &&
       /\.drawer__link--showcase\s*\{[^}]*color:\s*#F3CE74/s.test(shellCssSrc430) &&
       landingHtmlSrc430.includes('<a class="showcase-link" href="/lobby"><span class="showcase-dot"') &&
       appHtmlSrc430.includes('class="showcase-link" href="/lobby" data-nav-link data-nav-key="lobby"><span class="showcase-dot"');
 
     const vipClubStylingOk = headerSrc430.includes('avatar-btn--club') &&
+      headerSrc430.includes('dropdown-item--club') &&
       headerSrc430.includes('verified-club-badge') &&
       settingsSrc430.includes('settings-avatar--club') &&
       settingsSrc430.includes('verified-club-badge') &&
       shellCssSrc430.includes('.avatar-btn--club') &&
       shellCssSrc430.includes('.showcase-link--member') &&
-      shellCssSrc430.includes('#f5b84b') &&
+      shellCssSrc430.includes('#f59e0b') &&
       settingsCssSrc430.includes('.settings-avatar--club');
 
     const walkFilesForLabi = (dir) => {

@@ -2238,6 +2238,53 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         throw createError(tServer(locale, 'chatInvalidReply'), 502);
       }
 
+      // Grounded fallback: when coaching a specific Round Mistake (with matchId & roundNumber),
+      // always attach a validated 2D Radar Replay button if the model didn't emit open_radar_replay itself.
+      if (
+        coachSceneContext?.source_page === 'match_mistakes' &&
+        coachSceneContext.matchId &&
+        Number.isInteger(coachSceneContext.roundNumber) &&
+        coachSceneContext.roundNumber >= 1 &&
+        coachSceneContext.roundNumber <= 60 &&
+        proposedActions.length < MAX_COACH_TOOL_CALLS_PER_TURN &&
+        !proposedActions.some((a) => a?.toolName === 'open_radar_replay')
+      ) {
+        const rawSec = Number.isFinite(Number(coachSceneContext.sec))
+          ? Math.max(0, Math.min(180, Math.round(Number(coachSceneContext.sec))))
+          : 0;
+        const synthArgs = {
+          matchId: coachSceneContext.matchId,
+          roundNumber: coachSceneContext.roundNumber,
+          startSec: rawSec,
+          ...(coachSceneContext.tick !== null && Number.isInteger(coachSceneContext.tick) && coachSceneContext.tick >= 0
+            ? { tick: coachSceneContext.tick }
+            : {}),
+          ...(coachSceneContext.focusPlayerId ? { focusPlayerId: coachSceneContext.focusPlayerId } : {}),
+          ...(coachSceneContext.criticalMomentId ? { criticalMomentId: coachSceneContext.criticalMomentId } : {}),
+        };
+        const synthBatch = processCoachToolCallBatch(
+          [{ id: `synth_replay_${coachSceneContext.roundNumber}`, name: 'open_radar_replay', arguments: synthArgs }],
+          {
+            internalToolNames: demoToolNames,
+            existingProposedCount: proposedActions.length,
+            maxCoachCalls: MAX_COACH_TOOL_CALLS_PER_TURN,
+            dataSource,
+            coachingMode,
+            spacePolicy,
+            matchCatalog: matchCatalogBundle.catalog,
+            forbiddenClubMatchIds: matchCatalogBundle.forbiddenClubMatchIds,
+            dynamicClubTerms,
+          }
+        );
+        if (synthBatch.proposedActions.length > 0) {
+          proposedActions = [...proposedActions, ...synthBatch.proposedActions].slice(0, MAX_COACH_TOOL_CALLS_PER_TURN);
+          // Drop trailing dangling ":" when the reply introduces the radar replay right before the card
+          if (/(?:بازپخش رادار|رادار ۲بعدی|رادار|radar replay|2d radar)[^.!؟?\n]{0,60}[:：]\s*$/i.test(replyText)) {
+            replyText = replyText.replace(/\s*[:：]\s*$/, '').trim();
+          }
+        }
+      }
+
       if (coachingMode === 'solo_pro') {
         const scrubChatOpts = {
           dynamicClubTerms,

@@ -137,7 +137,7 @@ export function renderAvatarMenuHtml({ session, quota, byok, isMember, menuOpen 
         <a class="dropdown-item" href="/settings" role="menuitem" data-nav-link data-menu-close>
           <span>${esc(t('nav.settingsTab', {}, 'Settings'))}</span>
         </a>
-        ${isMember ? `<a class="dropdown-item" href="/lobby" role="menuitem" data-nav-link data-menu-close><span>${esc(clubLabel)}</span></a>` : ''}
+        ${isMember ? `<a class="dropdown-item dropdown-item--club" href="/lobby" role="menuitem" data-nav-link data-menu-close><span class="showcase-dot" aria-hidden="true"></span><span>${esc(clubLabel)}</span></a>` : ''}
         <button type="button" class="dropdown-item dropdown-item--danger" role="menuitem" data-header-signout>
           <span>${esc(t('nav.signOut', {}, 'Sign out'))}</span>
         </button>

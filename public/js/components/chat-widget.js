@@ -26,13 +26,14 @@ import {
   byokErrorTitle,
   esc,
   fmtDigits,
+  fmtNum,
   getLocale,
   lockBodyScroll,
   t,
   toast,
   unlockBodyScroll,
 } from '../core/ui.js';
-import { renderQuotaBarHtml } from './quota-bar.js';
+import { normalizeQuotaSnapshot } from './quota-bar.js';
 import {
   executeCoachNavAction,
   executeCoachProposalConfirmation,
@@ -217,9 +218,43 @@ export function renderChatWidgetHtml(
       </div>`
     : '';
 
-  const quotaBarHtml = authed
-    ? `<div class="chat-panel__quota">${renderQuotaBarHtml(quota, byok, { kind: 'aiChats', showSettingsLink: false })}</div>`
-    : '';
+  const rawStyle = String(chat?.responseStyle || 'balanced').toLowerCase();
+  const responseStyle = rawStyle === 'concise' || rawStyle === 'deep' ? rawStyle : 'balanced';
+  let quotaBarHtml = '';
+  if (authed) {
+    const qSnap = normalizeQuotaSnapshot(quota, byok);
+    const aiBucket = qSnap.buckets.aiChats;
+    let compactQuotaHtml = '';
+    if (qSnap.available || qSnap.byokActive) {
+      if (aiBucket.unlimited) {
+        compactQuotaHtml = `<span class="chat-quota-pill chat-quota-pill--ok" data-chat-quota-pill>${esc(t('quota.unlimitedLabel', {}, 'Unlimited'))}</span>`;
+      } else {
+        const pillMod = aiBucket.exhausted ? 'chat-quota-pill--limit' : 'chat-quota-pill--warn';
+        const pillText = `${fmtDigits(aiBucket.remaining)}/${fmtDigits(aiBucket.limit)}`;
+        const pillTitle = t(
+          'quota.chatBarLabel',
+          { rem: fmtNum(aiBucket.remaining), limit: fmtNum(aiBucket.limit) },
+          `AI chats today: ${aiBucket.remaining}/${aiBucket.limit}`
+        );
+        compactQuotaHtml = `<span class="chat-quota-pill ${pillMod} num dir-ltr" data-chat-quota-pill title="${esc(pillTitle)}">${esc(pillText)}</span>`;
+      }
+    }
+    const depthOptions = [
+      ['concise', t('chat.depthConcise', {}, locale === 'fa' ? 'خلاصه' : 'Concise')],
+      ['balanced', t('chat.depthBalanced', {}, locale === 'fa' ? 'متعادل' : 'Balanced')],
+      ['deep', t('chat.depthDeep', {}, locale === 'fa' ? 'عمیق' : 'Deep')],
+    ];
+    const depthHtml = `
+      <div class="chat-depth-seg" role="group" aria-label="${esc(t('chat.depthLabel', {}, locale === 'fa' ? 'سطح پاسخ مربی' : 'Response depth'))}">
+        ${depthOptions
+          .map(
+            ([val, lbl]) =>
+              `<button type="button" class="chat-depth-btn${responseStyle === val ? ' is-active' : ''}" data-chat-style="${val}" aria-pressed="${responseStyle === val ? 'true' : 'false'}">${esc(lbl)}</button>`
+          )
+          .join('')}
+      </div>`;
+    quotaBarHtml = `<div class="chat-panel__toolbar">${compactQuotaHtml}${depthHtml}</div>`;
+  }
 
   let bodyHtml = '';
   if (!authed) {
@@ -524,11 +559,15 @@ export async function sendChatMessage(
 
   const resolvedSource = publicUser ? 'personal' : snap.chat.context?.dataSource || 'personal';
   const cachedTeammates = resolvedSource !== 'group' ? getCachedFrequentTeammatesForChat() : null;
+  const resolvedStyle = ['concise', 'balanced', 'deep'].includes(String(snap.chat?.responseStyle || '').toLowerCase())
+    ? String(snap.chat.responseStyle).toLowerCase()
+    : 'balanced';
   const payload = {
     message: cleanText,
     isFollowUp,
     stream: true,
     useSiteQuotaOnce: Boolean(useSiteQuotaOnce),
+    responseStyle: resolvedStyle,
     dataSource: resolvedSource,
     personalMatches: Array.isArray(snap.matches) ? snap.matches.slice(0, 60) : [],
     personalDriveToken: getDriveAccessToken() || '',
@@ -736,6 +775,15 @@ export function mountChatWidget(initialCtx = {}) {
   const onClick = (ev) => {
     const target = ev.target;
     if (!target || !target.closest) return;
+
+    const styleBtn = target.closest('[data-chat-style]');
+    if (styleBtn) {
+      const nextStyle = String(styleBtn.getAttribute('data-chat-style') || '').toLowerCase();
+      if (nextStyle === 'concise' || nextStyle === 'balanced' || nextStyle === 'deep') {
+        setChatState({ responseStyle: nextStyle });
+      }
+      return;
+    }
 
     const promptBtn = target.closest('[data-chat-prompt]');
     if (promptBtn) {
