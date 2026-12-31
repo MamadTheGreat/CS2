@@ -42,6 +42,7 @@ import {
   getMistakeStableId,
   hasDemoArchive,
   modeDisplayLabel,
+  resolveVerdictViewerScope,
   resultClass,
   resultText,
   sortFrequentTeammates,
@@ -454,6 +455,7 @@ export function renderMistakesSectionHtml(
     demoLoading = false,
     mistakesLoading = false,
     driveConnected = true,
+    viewerPlayerId = null,
   } = {}
 ) {
   const isFa = locale === 'fa';
@@ -464,14 +466,14 @@ export function renderMistakesSectionHtml(
   const addedSet = addedIds instanceof Set ? addedIds : new Set(Array.isArray(addedIds) ? addedIds : []);
   const fmtCount = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : isFa ? toPersianDigits(String(Math.round(Number(n)))) : String(Math.round(Number(n))));
 
-  const title = trMistake(locale, 'mistakes.title', null, isFa ? 'یابندهٔ اشتباهات راندی (Mistake Finder)' : 'Round Mistake Finder');
+  const title = trMistake(locale, 'mistakes.title', null, isFa ? 'بررسی تاکتیکی راندها' : 'Round Tactical Review');
   const subtitle = trMistake(
     locale,
     'mistakes.subtitle',
     null,
     isFa
-      ? 'تشخیص قطعی اشتباهات فردی/تیمی و کارهای درست کلیدی از رویدادهای واقعی دمو'
-      : 'Deterministic detection of individual/team mistakes and key good plays from real demo events'
+      ? 'تشخیص قطعی اشتباهات فردی/تیمی و اجراهای درست کلیدی از رویدادهای واقعی دمو'
+      : 'Deterministic detection of individual/team mistakes and key strong plays from real demo events'
   );
 
   if ((demoLoading || mistakesLoading) && (!mistakesState || mistakesState.status === 'unavailable')) {
@@ -511,7 +513,7 @@ export function renderMistakesSectionHtml(
     return `
       <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="drive-disconnected" dir="${isFa ? 'rtl' : 'ltr'}">
         ${renderEmptyState({
-          title: trMistake(locale, 'mistakes.driveDisconnectedTitle', null, isFa ? 'برای تحلیل اشتباهات راندی، Google Drive را وصل کنید' : 'Connect Google Drive to scan match mistakes'),
+          title: trMistake(locale, 'mistakes.driveDisconnectedTitle', null, isFa ? 'برای بررسی تاکتیکی راندها، Google Drive را وصل کنید' : 'Connect Google Drive to review match rounds'),
           description: trMistake(
             locale,
             'mistakes.driveDisconnectedDesc',
@@ -633,7 +635,7 @@ export function renderMistakesSectionHtml(
   const polarityLabels = {
     all: trMistake(locale, 'mistakes.polarityAll', null, isFa ? 'همه' : 'All'),
     mistake: trMistake(locale, 'mistakes.polarityMistake', null, isFa ? 'اشتباهات' : 'Mistakes'),
-    good_play: trMistake(locale, 'mistakes.polarityGoodPlay', null, isFa ? 'کارهای درست' : 'Good Plays'),
+    good_play: trMistake(locale, 'mistakes.polarityGoodPlay', null, isFa ? 'اجراهای درست' : 'Strong Plays'),
   };
   const scopeFilterLabels = {
     all: trMistake(locale, 'mistakes.scopeAll', null, isFa ? 'همه' : 'All'),
@@ -668,8 +670,15 @@ export function renderMistakesSectionHtml(
     medium: sum.medium ?? 0,
     low: sum.low ?? 0,
   };
-  const individualMistakeCount = sum.individual_mistakes ?? allMistakes.filter((m) => m.scope !== 'team').length;
-  const teamMistakeCount = sum.team_mistakes ?? allMistakes.filter((m) => m.scope === 'team').length;
+  const viewerScopes = viewerPlayerId
+    ? allVerdicts.map((v) => resolveVerdictViewerScope(v, viewerPlayerId))
+    : null;
+  const individualMistakeCount = viewerScopes
+    ? allVerdicts.filter((v, i) => v.polarity !== 'good_play' && viewerScopes[i].effectiveScope !== 'team').length
+    : (sum.individual_mistakes ?? allMistakes.filter((m) => m.scope !== 'team').length);
+  const teamMistakeCount = viewerScopes
+    ? allVerdicts.filter((v, i) => v.polarity !== 'good_play' && viewerScopes[i].effectiveScope === 'team').length
+    : (sum.team_mistakes ?? allMistakes.filter((m) => m.scope === 'team').length);
   const goodPlaysCount = sum.good_plays_total ?? allVerdicts.filter((v) => v.polarity === 'good_play').length;
 
   const countsByPolarity = {
@@ -679,8 +688,12 @@ export function renderMistakesSectionHtml(
   };
   const countsByScope = {
     all: allVerdicts.length,
-    player: sum.by_scope ? sum.by_scope.player : allVerdicts.filter((v) => v.scope !== 'team').length,
-    team: sum.by_scope ? sum.by_scope.team : allVerdicts.filter((v) => v.scope === 'team').length,
+    player: viewerScopes
+      ? viewerScopes.filter((s) => s.effectiveScope !== 'team').length
+      : (sum.by_scope ? sum.by_scope.player : allVerdicts.filter((v) => v.scope !== 'team').length),
+    team: viewerScopes
+      ? viewerScopes.filter((s) => s.effectiveScope === 'team').length
+      : (sum.by_scope ? sum.by_scope.team : allVerdicts.filter((v) => v.scope === 'team').length),
   };
 
   const limitedBanner = (() => {
@@ -743,6 +756,7 @@ export function renderMistakesSectionHtml(
       severity: activeSev,
       includeUncertain: showUncertain,
       hasExplicitConfidence,
+      viewerPlayerId,
     })
   );
   const filteredEntries = indexedAll.filter(({ m }) => filteredSet.has(m));
@@ -755,6 +769,7 @@ export function renderMistakesSectionHtml(
         severity: activeSev,
         includeUncertain: true,
         hasExplicitConfidence,
+        viewerPlayerId,
       }).length - filteredEntries.length
     : 0;
 
@@ -762,7 +777,9 @@ export function renderMistakesSectionHtml(
     ? filteredEntries
         .map(({ m, mid }) => {
           const isGood = m.polarity === 'good_play';
-          const isTeam = m.scope === 'team';
+          const viewerScope = resolveVerdictViewerScope(m, viewerPlayerId);
+          const isTeam = viewerScope.effectiveScope === 'team';
+          const isTeammateAction = viewerScope.isTeammateAction;
           const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
           const cardVariant = isGood ? 'good_play' : sev;
           const ctxCopy = getMistakeContextualCopy(m, locale);
@@ -798,7 +815,7 @@ export function renderMistakesSectionHtml(
             ? trMistake(locale, 'mistakes.badgeTeam', null, isFa ? 'تیمی' : 'Team')
             : trMistake(locale, 'mistakes.badgeIndividual', null, isFa ? 'فردی' : 'Individual');
           const primaryBadgeLabel = isGood
-            ? trMistake(locale, 'mistakes.badgeGoodPlay', null, isFa ? 'کار درست کلیدی' : 'Key Good Play')
+            ? trMistake(locale, 'mistakes.badgeGoodPlay', null, isFa ? 'اجرای درست کلیدی' : 'Key Strong Play')
             : sevBadgeLabels[sev];
           const isAdded = addedSet.has(mid);
           const isSaving = savingId === mid;
@@ -808,7 +825,7 @@ export function renderMistakesSectionHtml(
               ? trMistake(locale, 'mistakes.btnAddedTodo', null, isFa ? 'به To-Do اضافه شد' : 'Added to To-Do')
               : trMistake(locale, 'mistakes.btnAddTodo', null, isFa ? 'افزودن به To-Do تمرین' : 'Add to Practice To-Do');
           const askLabel = isGood
-            ? trMistake(locale, 'mistakes.btnAskCoachGood', null, isFa ? 'تحلیل این حرکت خوب با مربی' : 'Analyze this good play with Coach')
+            ? trMistake(locale, 'mistakes.btnAskCoachGood', null, isFa ? 'تحلیل این اجرای درست با مربی' : 'Analyze this strong play with Coach')
             : trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
           const radarLabel = trMistake(locale, 'mistakes.btnOpenRadar', null, isFa ? 'مشاهده در رادار ۲بعدی' : 'View on 2D Radar');
           const hlCode = String(highlightedMistake?.code || '').trim().toUpperCase();
@@ -825,16 +842,19 @@ export function renderMistakesSectionHtml(
             isFa ? 'پیشنهاد مربی' : 'Coach Focus'
           );
           const canJumpRadar = m.round_number != null && Number(m.round_number) > 0;
+          const actorBadgeHtml = m.player_name && (!isTeam || isTeammateAction)
+            ? `<span class="match-verdict-player${isTeammateAction ? ' is-teammate' : ''} dir-ltr">${esc(isTeammateAction ? `${isFa ? 'هم‌تیمی: ' : 'Teammate: '}${m.player_name}` : m.player_name)}</span>`
+            : '';
 
           return `
-            <article class="match-mistake-card match-mistake-card--${cardVariant}${isHighlighted ? ' is-highlighted' : ''}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}" data-verdict-polarity="${esc(m.polarity || 'mistake')}" data-verdict-scope="${esc(m.scope || 'player')}"${confVal ? ` data-verdict-confidence="${esc(confVal)}"` : ''} data-mistake-round="${esc(m.round_number ?? '')}"${isHighlighted ? ' data-mistake-highlighted="1"' : ''}>
+            <article class="match-mistake-card match-mistake-card--${cardVariant}${isHighlighted ? ' is-highlighted' : ''}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}" data-verdict-polarity="${esc(m.polarity || 'mistake')}" data-verdict-scope="${esc(viewerScope.effectiveScope)}" data-verdict-raw-scope="${esc(viewerScope.rawScope)}"${confVal ? ` data-verdict-confidence="${esc(confVal)}"` : ''} data-mistake-round="${esc(m.round_number ?? '')}"${isHighlighted ? ' data-mistake-highlighted="1"' : ''}>
               <div class="match-mistake-card__top">
                 <div class="match-mistake-card__badges">
                   <span class="match-mistake-sev match-mistake-sev--${cardVariant}">${esc(primaryBadgeLabel)}</span>
                   <span class="match-verdict-scope match-verdict-scope--${isTeam ? 'team' : 'player'}">${esc(scopeChipLabel)}</span>
                   ${confVal ? `<span class="match-verdict-conf match-verdict-conf--${confVal}">${esc(confLabels[confVal])}</span>` : ''}
                   ${catLabel ? `<span class="match-mistake-cat">${esc(catLabel)}</span>` : ''}
-                  ${m.player_name && !isTeam ? `<span class="match-verdict-player dir-ltr">${esc(m.player_name)}</span>` : ''}
+                  ${actorBadgeHtml}
                   ${deckLabel ? `<span class="match-verdict-deck">${esc(deckLabel)}</span>` : ''}
                   ${isHighlighted ? `<span class="match-mistake-focus-badge" data-mistake-focus-badge>${esc(highlightBadgeLabel)}</span>` : ''}
                 </div>
@@ -937,7 +957,7 @@ export function renderMistakesSectionHtml(
           <b>${esc(fmtCount(teamMistakeCount))}</b>
         </div>
         <div class="match-mistakes-stat match-mistakes-stat--good">
-          <span>${esc(trMistake(locale, 'mistakes.summaryGoodPlays', null, isFa ? 'کارهای درست کلیدی' : 'Key Good Plays'))}</span>
+          <span>${esc(trMistake(locale, 'mistakes.summaryGoodPlays', null, isFa ? 'اجراهای درست کلیدی' : 'Key Strong Plays'))}</span>
           <b>${esc(fmtCount(goodPlaysCount))}</b>
         </div>
         <div class="match-mistakes-stat match-mistakes-stat--conf">
@@ -2938,6 +2958,7 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
       demoLoading: Boolean(localState.demoLoading),
       mistakesLoading: Boolean(localState.mistakesLoading),
       driveConnected: Boolean(localState.driveConnected || match?.isClubMatch),
+      viewerPlayerId: metrics.focusPlayer?.player_id || match?.steamId || null,
     });
   }
 
@@ -3015,7 +3036,7 @@ export function renderDetailHtml(localState, locale = getLocale()) {
     radar: isFa ? 'رادار ۲بعدی' : '2D Radar',
     economy: isFa ? 'اکونومی و کلاچ' : 'Economy & Clutches',
     weapons: trAim(locale, 'aimMechanics.tabLabel', null, isFa ? 'سلاح‌ها و ایم' : 'Weapons & Aim'),
-    mistakes: trMistake(locale, 'mistakes.tabLabel', null, isFa ? 'اشتباهات راندی' : 'Mistakes'),
+    mistakes: trMistake(locale, 'mistakes.tabLabel', null, isFa ? 'بررسی راندها' : 'Round Review'),
     recap: isFa ? 'خلاصه بازی' : 'Match Recap',
     audit: t('audit.tabLabel', {}, isFa ? 'بازرسی رویدادهای بازی' : 'Event Audit'),
   };

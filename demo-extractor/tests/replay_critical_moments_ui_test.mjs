@@ -203,7 +203,7 @@ export function runReplayCriticalMomentsUiTests({ quiet = false } = {}) {
       && barHtml.includes('cs2-radar-replay-cm-pin is-cm-swing')
       && barHtml.includes('cs2-radar-replay-cm-pin is-cm-good-play')
       && barHtml.includes('data-fs-cm-level="lower"')
-      && barHtml.includes('Good Play')
+      && barHtml.includes('Strong Play')
       && barHtml.includes('data-fs-cm-id="cm_sec_fallback"')
       && barHtml.includes('data-fs-cm-tick="7040"')
       && barHtml.includes('cs2-radar-replay-cm-strip')

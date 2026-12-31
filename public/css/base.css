@@ -902,6 +902,21 @@ pre {
   color: #ecfccb;
 }
 
+.cs2-radar-fs__back-review-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: rgba(180, 247, 30, 0.45);
+  background: rgba(180, 247, 30, 0.08);
+  color: #ecfccb;
+  white-space: nowrap;
+}
+
+.cs2-radar-fs__back-review-btn:hover {
+  background: rgba(180, 247, 30, 0.16);
+  border-color: var(--accent-primary);
+}
+
 .cs2-radar-fs__close-btn {
   border-color: rgba(255, 98, 105, 0.45);
   color: #ffd5d8;

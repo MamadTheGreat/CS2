@@ -578,7 +578,8 @@ export function createRouter({
         syncDocumentLocale(nextLoc);
         syncHeaderLocaleButtons(nextLoc);
         if (currentMatch) {
-          void navigate(currentMatch.fullPath, { replace: true, push: false });
+          const livePath = `${window.location?.pathname || ''}${window.location?.search || ''}`;
+          void navigate(livePath || currentMatch.fullPath, { replace: true, push: false });
         }
         return;
       }

@@ -3600,8 +3600,8 @@
       bucket: 'good_play',
       cssClass: 'is-cm-good-play',
       color: '#10b981',
-      fa: 'حرکت درست',
-      en: 'Good Play',
+      fa: 'اجرای درست',
+      en: 'Strong Play',
       i18nKey: 'criticalMoments.kindGoodPlay',
     }),
   });
@@ -5680,7 +5680,7 @@
           {
             active: criticalMoments.some((m) => m.kind === 'good_play'),
             cls: 'is-cm-good-play',
-            label: isFa ? 'حرکت درست' : 'Good Play',
+            label: isFa ? 'اجرای درست' : 'Strong Play',
           },
         ].filter((b) => b.active);
         const legendTitle = tReplay('radarReplay.criticalLegendLabel', isFa ? 'لحظات حساس' : 'Critical moments');
@@ -5837,6 +5837,9 @@
     const hasCoach = typeof callbacks.onAskCoach === 'function';
     const hasStratBoard = typeof callbacks.onOpenStratBoard === 'function';
     const hasSaveLineup = typeof callbacks.onSaveLineup === 'function';
+    const hasBackToRoundReview = typeof callbacks.onBackToRoundReview === 'function';
+    const backToRoundReviewLabel = callbacks.backToRoundReviewLabel
+      || (isFa ? 'بازگشت به بررسی راندها' : 'Back to Round Review');
     const savedLineupKeys = new Set(Array.isArray(callbacks.savedLineupKeys) ? callbacks.savedLineupKeys.map((k) => String(k || '')) : []);
     const deepDoc = callbacks.deepDoc || callbacks.replayDoc || null;
     const overviewDoc = callbacks.overviewDoc || null;
@@ -6410,6 +6413,7 @@
             })() : ''}
           </div>
           <div class="cs2-radar-fs__zoom">
+            ${isReplay && hasBackToRoundReview ? `<button type="button" class="cs2-radar-fs__text-btn cs2-radar-fs__back-review-btn" data-fs-action="back-review">${escHtml(isFa ? '→ ' : '← ')}${escHtml(backToRoundReviewLabel)}</button>` : ''}
             <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-out" aria-label="${escHtml(isFa ? 'کوچک‌نمایی' : 'Zoom out')}">−</button>
             <span class="cs2-radar-fs__pct tnum" id="cs2-fs-pct">${Math.round(scale * 100)}%</span>
             <button type="button" class="cs2-radar-fs__icon-btn" data-fs-action="zoom-in" aria-label="${escHtml(isFa ? 'بزرگ‌نمایی' : 'Zoom in')}">+</button>
@@ -6454,7 +6458,7 @@
     };
 
     const hadModalOpen = document.documentElement?.classList?.contains('is-modal-open');
-    const closeFs = () => {
+    const closeFs = (opts = {}) => {
       if (activeFullscreenCloser === closeFs) activeFullscreenCloser = null;
       if (replayEngine) {
         if (ownsReplayEngine) replayEngine.destroy();
@@ -6468,7 +6472,7 @@
         document.body?.classList?.remove('is-modal-open');
       }
       modal.remove();
-      if (typeof callbacks.onChange === 'function') {
+      if (!opts.skipOnChange && typeof callbacks.onChange === 'function') {
         callbacks.onChange({ ...viewState, layers: { ...viewState.layers } });
       }
     };
@@ -7040,7 +7044,10 @@
       if (fsAction) {
         const act = fsAction.getAttribute('data-fs-action');
         if (act === 'close') closeFs();
-        else if (act === 'zoom-in') zoomAt(1.3);
+        else if (act === 'back-review' && hasBackToRoundReview) {
+          closeFs({ skipOnChange: true });
+          callbacks.onBackToRoundReview();
+        } else if (act === 'zoom-in') zoomAt(1.3);
         else if (act === 'zoom-out') zoomAt(1 / 1.3);
         else if (act === 'reset') {
           scale = 1;

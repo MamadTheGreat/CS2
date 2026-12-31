@@ -1613,6 +1613,9 @@ export async function mount(ctx) {
         const foundAction = recentActions.find((a) => a.id === actId) || null;
         if (foundAction) {
           const lobbyMember = Boolean(localState.lobbyMember && !localState.publicUser);
+          const fromMistakes =
+            foundAction.toolName === 'open_radar_replay' &&
+            getState()?.chat?.coachSceneContext?.source_page === 'match_mistakes';
           executeCoachNavAction(foundAction, {
             router: ctx?.router || (typeof window !== 'undefined' ? window.CS2Router : null),
             closeChatPanel: false,
@@ -1620,6 +1623,7 @@ export async function mount(ctx) {
             clubMatches: lobbyMember ? (getState().clubMatches || []) : [],
             publicUser: localState.publicUser,
             lobbyMember,
+            returnTab: fromMistakes ? 'mistakes' : '',
             locale: getLocale(),
           });
         }

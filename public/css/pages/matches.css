@@ -2200,6 +2200,12 @@ button.match-rnd-cell.is-tp:focus-visible {
   color: #fde68a;
 }
 
+.match-verdict-player.is-teammate {
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.08);
+}
+
 .match-verdict-conf--high {
   border-color: rgba(200, 243, 107, 0.35);
   color: var(--accent-primary, #c8f36b);

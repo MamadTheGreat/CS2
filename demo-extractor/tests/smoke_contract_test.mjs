@@ -8662,8 +8662,8 @@ console.log('\n30) Action 4.3.0 — Utility Subtypes & Failed Utility Radars + 5
       personalRoutesSrc44.includes("policy.post(\n    '/api/personal/match-mistakes'") &&
       apiJsSrc44.includes("personalMatchMistakes: ['POST', '/api/personal/match-mistakes', arg]") &&
       logicalCss44 &&
-      enMistakeTab44 === 'Mistakes' &&
-      faMistakeTab44 === 'اشتباهات راندی' &&
+      enMistakeTab44 === 'Round Review' &&
+      faMistakeTab44 === 'بررسی راندها' &&
       enMistakeTitle44 && !/[\u0600-\u06FF]/.test(enMistakeTitle44) &&
       /[\u0600-\u06FF]/.test(faMistakeTitle44) &&
       swVer44 >= 60,

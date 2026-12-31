@@ -1229,6 +1229,7 @@ export function executeCoachNavAction(
     clubMatches = null,
     publicUser = undefined,
     lobbyMember = undefined,
+    returnTab = '',
     locale = getLocale(),
   } = {}
 ) {
@@ -1247,7 +1248,11 @@ export function executeCoachNavAction(
     );
     return false;
   }
-  const url = validation.targetUrl;
+  let url = validation.targetUrl;
+  if (validation.toolName === 'open_radar_replay' && returnTab === 'mistakes') {
+    const sep = url.includes('?') ? '&' : '?';
+    url = `${url}${sep}returnTab=mistakes`;
+  }
   if (closeChatPanel) {
     setChatState({ open: false });
   }

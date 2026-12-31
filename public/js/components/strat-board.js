@@ -1706,7 +1706,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         data-sb-mistakes-url="${esc(mistakesReturnUrl)}"
       >
         <span aria-hidden="true">${isFa ? '↪' : '↩'}</span>
-        <span>${esc(trBoard(locale, 'stratBoard.backToMistakes', isFa ? 'بازگشت به تب اشتباهات راندی' : 'Back to Round Mistakes tab'))}</span>
+        <span>${esc(trBoard(locale, 'stratBoard.backToMistakes', isFa ? 'بازگشت به تب بررسی راندها' : 'Back to Round Review tab'))}</span>
       </a>`
     : '';
 

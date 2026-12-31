@@ -299,6 +299,7 @@ export async function mount(ctx) {
     .replace(/[^A-Za-z0-9_.:@-]/g, '')
     .slice(0, 128);
   const rawQueryLevel = String(ctx?.query?.level || '').trim().toLowerCase();
+  const rawQueryReturnTab = String(ctx?.query?.returnTab || '').trim().toLowerCase();
 
   let pendingDeepLinkReplay =
     matchId &&
@@ -314,9 +315,23 @@ export async function mount(ctx) {
           sec: Number.isFinite(rawQuerySec) && rawQuerySec >= 0 ? Math.min(180, Math.round(rawQuerySec * 10) / 10) : null,
           focusPlayerId: rawQueryFocus,
           level: rawQueryLevel === 'upper' || rawQueryLevel === 'lower' ? rawQueryLevel : null,
+          returnTab: rawQueryReturnTab === 'mistakes' ? 'mistakes' : null,
           consumed: false,
         }
       : null;
+
+  const consumePendingDeepLinkReplay = () => {
+    if (!pendingDeepLinkReplay || pendingDeepLinkReplay.consumed) return null;
+    const snap = { ...pendingDeepLinkReplay };
+    pendingDeepLinkReplay.consumed = true;
+    if (typeof window !== 'undefined' && window.history?.replaceState && matchId) {
+      const cleanUrl = `/matches/${encodeURIComponent(matchId)}?tab=${encodeURIComponent(localState.activeTab || 'radar')}`;
+      try {
+        window.history.replaceState({ path: cleanUrl }, '', cleanUrl);
+      } catch {}
+    }
+    return snap;
+  };
 
   const highlightedMistake =
     matchId &&
@@ -1579,16 +1594,19 @@ export async function mount(ctx) {
       if (disposed) return;
       if (pendingDeepLinkReplay && !pendingDeepLinkReplay.consumed) {
         if (localState.overviewDoc || localState.deepDoc) {
-          pendingDeepLinkReplay.consumed = true;
-          void openMatchRoundReplay(pendingDeepLinkReplay.round, {
-            tick: pendingDeepLinkReplay.tick,
-            criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
-            startSec: pendingDeepLinkReplay.sec,
-            focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
-            level: pendingDeepLinkReplay.level || null,
-          });
+          const dl = consumePendingDeepLinkReplay();
+          if (dl) {
+            void openMatchRoundReplay(dl.round, {
+              tick: dl.tick,
+              criticalMomentId: dl.criticalMomentId,
+              startSec: dl.sec,
+              focusPlayerId: dl.focusPlayerId || null,
+              level: dl.level || null,
+              returnTab: dl.returnTab || null,
+            });
+          }
         } else if (!hasDemoArchive(localState.activeMatch)) {
-          pendingDeepLinkReplay.consumed = true;
+          consumePendingDeepLinkReplay();
           toast(
             getLocale() === 'fa'
               ? 'این مسابقه فاقد فایل دمو برای پخش رادار ۲بعدی است.'
@@ -1989,8 +2007,17 @@ export async function mount(ctx) {
         })();
       if (!found) return;
       const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
+      const rawViewerSteam = String(player?.steamId || localState.activeMatch.steamId || '').trim();
+      const viewerFocusId =
+        metrics.focusPlayer?.player_id ||
+        (rawViewerSteam ? (rawViewerSteam.startsWith('steam:') ? rawViewerSteam : `steam:${rawViewerSteam}`) : null);
+      const viewerDisplayName = String(
+        metrics.focusPlayer?.display_name || localState.activeMatch.steamPlayerName || player?.name || ''
+      ).trim();
       const prompt = buildMistakeCoachPrompt(found, localState.activeMatch, locale, {
         title: tTitle && !tTitle.startsWith('mistakes.') ? tTitle : '',
+        viewerPlayerId: viewerFocusId,
+        viewerPlayerName: viewerDisplayName,
       });
       if (prompt) {
         const m = localState.activeMatch;
@@ -2006,7 +2033,7 @@ export async function mount(ctx) {
             sec: found.sec ?? null,
             eventId: found.event_id || found.id || null,
             mistakeCode: found.code || null,
-            focusPlayerId: found.player_id || null,
+            focusPlayerId: viewerFocusId || found.player_id || null,
             callout: found.area_callout || found.zone || null,
             level: found.level || found.evidence?.level || null,
             utilityImpactTier: found.utility_impact_tier || null,
@@ -2154,12 +2181,18 @@ export async function mount(ctx) {
       const found = verdictPool.find((x, idx) => getMistakeStableId(x, idx) === mid) || null;
       if (!found || found.round_number == null || Number(found.round_number) <= 0) return;
       const roundObj = (metrics.rounds || []).find((r) => Number(r.round_number) === Number(found.round_number)) || null;
+      const rawViewerSteam = String(player?.steamId || localState.activeMatch.steamId || '').trim();
+      const viewerFocusId =
+        metrics.focusPlayer?.player_id ||
+        metrics.focusPlayerId ||
+        (rawViewerSteam ? (rawViewerSteam.startsWith('steam:') ? rawViewerSteam : `steam:${rawViewerSteam}`) : null);
       void openMatchRoundReplay(found.round_number, {
         roundObj,
         tick: found.tick ?? null,
         startSec: found.sec ?? null,
         level: found.level || found.evidence?.level || null,
-        focusPlayerId: found.scope === 'player' ? (found.player_id || metrics.focusPlayerId || null) : null,
+        focusPlayerId: viewerFocusId || (found.scope === 'player' ? (found.player_id || null) : null),
+        returnTab: 'mistakes',
         triggerEl: mistakeRadarBtn,
         loadingLabel: isFa ? 'در حال باز کردن رادار...' : 'Opening radar…',
       });
@@ -2249,14 +2282,17 @@ export async function mount(ctx) {
           if (matchId) {
             await loadMatchDemoDocs();
             if (pendingDeepLinkReplay && !pendingDeepLinkReplay.consumed && (localState.overviewDoc || localState.deepDoc)) {
-              pendingDeepLinkReplay.consumed = true;
-              void openMatchRoundReplay(pendingDeepLinkReplay.round, {
-                tick: pendingDeepLinkReplay.tick,
-                criticalMomentId: pendingDeepLinkReplay.criticalMomentId,
-                startSec: pendingDeepLinkReplay.sec,
-                focusPlayerId: pendingDeepLinkReplay.focusPlayerId || null,
-                level: pendingDeepLinkReplay.level || null,
-              });
+              const dl = consumePendingDeepLinkReplay();
+              if (dl) {
+                void openMatchRoundReplay(dl.round, {
+                  tick: dl.tick,
+                  criticalMomentId: dl.criticalMomentId,
+                  startSec: dl.sec,
+                  focusPlayerId: dl.focusPlayerId || null,
+                  level: dl.level || null,
+                  returnTab: dl.returnTab || null,
+                });
+              }
             }
             if (localState.activeTab === 'mistakes' && !localState.mistakesResult) {
               void loadMistakes();
@@ -2698,6 +2734,7 @@ export async function mount(ctx) {
       startSec = null,
       focusPlayerId: explicitFocusId = null,
       level = null,
+      returnTab = null,
       triggerEl = null,
       loadingLabel = '',
       beforeLaunch = null,
@@ -2914,6 +2951,29 @@ export async function mount(ctx) {
         onOpenStratBoard: (stratDraft, activeCmOrEvent = null, replayFrame = null) => {
           openStratBoardFromMatchHandoff(stratDraft, activeCmOrEvent, replayFrame, match);
         },
+        ...(returnTab === 'mistakes'
+          ? {
+              backToRoundReviewLabel: i18nT(
+                'radarReplay.backToRoundReview',
+                {},
+                isFa ? 'بازگشت به بررسی راندها' : 'Back to Round Review'
+              ),
+              onBackToRoundReview: () => {
+                localState.activeTab = 'mistakes';
+                if (typeof window !== 'undefined' && window.history?.replaceState && matchId) {
+                  const nextUrl = `/matches/${encodeURIComponent(matchId)}?tab=mistakes`;
+                  try {
+                    window.history.replaceState({ path: nextUrl }, '', nextUrl);
+                  } catch {}
+                }
+                render();
+                if (!localState.mistakesResult) {
+                  void loadMistakes();
+                }
+                scrollToPageTopInstant();
+              },
+            }
+          : {}),
       });
     } catch (err) {
       toast(err?.message || (isFa ? 'خطا در باز کردن پخش راند.' : 'Failed to open round replay.'), 'error');

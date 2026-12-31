@@ -1729,6 +1729,52 @@ export function filterMistakesBySeverity(mistakes = [], severity = 'all') {
   return list.filter((m) => (m?.severity === 'high' || m?.severity === 'low' ? m.severity : 'medium') === sev);
 }
 
+function normalizeSteamIdCore(raw) {
+  return String(raw || '').replace(/^steam:/i, '').trim();
+}
+
+/**
+ * Resolves a verdict's effective scope from the signed-in viewer's perspective.
+ * If a `scope: 'player'` verdict was actually executed by a teammate (different Steam ID
+ * from `viewerPlayerId`), treat it as `effectiveScope: 'team'` with `isTeammateAction: true`
+ * so the UI badge, scope filter, and AI coach prompt never misattribute it to the viewer.
+ */
+export function resolveVerdictViewerScope(verdict, viewerPlayerId = null) {
+  const rawScope = normalizeVerdictScopeValue(verdict);
+  const actorId = verdict?.player_id ? String(verdict.player_id).trim() : null;
+  const actorName = verdict?.player_name ? String(verdict.player_name).trim() : null;
+  if (rawScope === 'team') {
+    return {
+      rawScope: 'team',
+      effectiveScope: 'team',
+      isTeammateAction: false,
+      isViewerActor: false,
+      actorId,
+      actorName,
+    };
+  }
+  const viewerCore = normalizeSteamIdCore(viewerPlayerId);
+  const actorCore = normalizeSteamIdCore(actorId);
+  if (viewerCore && actorCore && viewerCore !== actorCore) {
+    return {
+      rawScope: 'player',
+      effectiveScope: 'team',
+      isTeammateAction: true,
+      isViewerActor: false,
+      actorId,
+      actorName,
+    };
+  }
+  return {
+    rawScope: 'player',
+    effectiveScope: 'player',
+    isTeammateAction: false,
+    isViewerActor: Boolean(!viewerCore || !actorCore || viewerCore === actorCore),
+    actorId,
+    actorName,
+  };
+}
+
 export function filterVerdicts(
   verdicts = [],
   {
@@ -1737,6 +1783,7 @@ export function filterVerdicts(
     severity = 'all',
     includeUncertain = false,
     hasExplicitConfidence = false,
+    viewerPlayerId = null,
   } = {}
 ) {
   const list = Array.isArray(verdicts) ? verdicts : [];
@@ -1747,7 +1794,9 @@ export function filterVerdicts(
   return list.filter((v) => {
     if (!v || typeof v !== 'object') return false;
     const vPol = normalizeVerdictPolarityValue(v);
-    const vScope = normalizeVerdictScopeValue(v);
+    const vScope = viewerPlayerId
+      ? resolveVerdictViewerScope(v, viewerPlayerId).effectiveScope
+      : normalizeVerdictScopeValue(v);
     const vConf = normalizeVerdictConfidenceValue(v.confidence);
     if (hasExplicitConfidence && !includeUncertain && vConf !== 'high') return false;
     if (pol !== 'all' && vPol !== pol) return false;
@@ -1800,7 +1849,12 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   if (!mistake || typeof mistake !== 'object') return '';
   const isFa = locale === 'fa';
   const isGood = String(mistake.polarity || '').toLowerCase() === 'good_play';
-  const isTeam = String(mistake.scope || '').toLowerCase() === 'team';
+  const viewerPlayerId = translated?.viewerPlayerId || match?.steamId || null;
+  const viewerPlayerName = String(translated?.viewerPlayerName || match?.steamPlayerName || '').trim();
+  const viewerScope = resolveVerdictViewerScope(mistake, viewerPlayerId);
+  const isTeam = viewerScope.effectiveScope === 'team';
+  const isTeammateAction = viewerScope.isTeammateAction;
+  const actorName = viewerScope.actorName || '';
   const mapLabel = formatMapLabel(match?.mapName || '');
   const scoreStr = match ? `${match.team1Score ?? 0}:${match.team2Score ?? 0}` : '';
   const fallback = getMistakeCopyFallback(mistake.code, locale);
@@ -1817,27 +1871,46 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   const sevLabel = isFa
     ? (mistake.severity === 'high' ? 'زیاد' : mistake.severity === 'low' ? 'کم' : 'متوسط')
     : String(mistake.severity || 'medium');
-  const scopeLabel = isFa ? (isTeam ? 'تیمی' : 'فردی') : (isTeam ? 'team' : 'individual');
+  const scopeLabel = isTeammateAction
+    ? (isFa
+      ? `تیمی (اجراشده توسط هم‌تیمی${actorName ? `: ${actorName}` : ''})`
+      : `team (executed by teammate${actorName ? `: ${actorName}` : ''})`)
+    : (isFa ? (isTeam ? 'تیمی' : 'فردی') : (isTeam ? 'team' : 'individual'));
+  const perspectiveLine = isTeammateAction
+    ? (isFa
+      ? `- زاویهٔ دید بازیکن: ${viewerPlayerName || 'شما'} · توجه: ${actorName || 'این بازیکن'} هم‌تیمی است (نه حریف و نه خود شما).`
+      : `- Viewer perspective: ${viewerPlayerName || 'you'} · Note: ${actorName || 'this player'} is your teammate (not an opponent and not you).`)
+    : (!isTeam && viewerPlayerName
+      ? (isFa
+        ? `- بازیکن مورد تحلیل: ${viewerPlayerName}`
+        : `- Focus player: ${viewerPlayerName}`)
+      : '');
   const detail = mistake.detail ? String(mistake.detail).trim() : '';
 
   if (isGood) {
     if (isFa) {
       return [
-        `این حرکت درست کلیدی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
-        `- نوع حرکت: ${title} (${mistake.code}) · محدوده: ${scopeLabel}`,
+        `این اجرای درست کلیدی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
+        `- نوع صحنه: ${title} (${mistake.code}) · محدوده: ${scopeLabel}`,
+        perspectiveLine,
         `- زمان/مکان: ${roundPart} · ${callout}`,
         detail ? `- جزئیات دمو: ${detail}` : '',
-        'توضیح بده چه تصمیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنم.',
+        isTeam
+          ? 'توضیح بده چه تصمیم و هماهنگی تیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنیم.'
+          : 'توضیح بده چه تصمیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنم.',
       ]
         .filter(Boolean)
         .join('\n');
     }
     return [
-      `Analyze this key good play on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
+      `Analyze this key strong play on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
       `- Play: ${title} (${mistake.code}) · scope: ${scopeLabel}`,
+      perspectiveLine,
       `- Context: ${roundPart} · ${callout}`,
       detail ? `- Demo detail: ${detail}` : '',
-      'Explain what made this play succeed and how I can repeat it consistently.',
+      isTeam
+        ? 'Explain what team decision and coordination made this play succeed and how we can repeat it consistently.'
+        : 'Explain what made this play succeed and how I can repeat it consistently.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1846,7 +1919,8 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   if (isFa) {
     return [
       `این اشتباه راندی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
-      `- نوع اشتباه: ${title} (${mistake.code})`,
+      `- نوع اشتباه: ${title} (${mistake.code}) · محدوده: ${scopeLabel}`,
+      perspectiveLine,
       `- زمان/مکان: ${roundPart} · ${callout} · شدت: ${sevLabel}`,
       detail ? `- جزئیات دمو: ${detail}` : '',
       'بگو دلیل اصلی این خطا چیست و یک تمرین عملی دقیق برای تکرار نشدن آن بده.',
@@ -1856,7 +1930,8 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   }
   return [
     `Analyze this round mistake on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
-    `- Mistake: ${title} (${mistake.code})`,
+    `- Mistake: ${title} (${mistake.code}) · scope: ${scopeLabel}`,
+    perspectiveLine,
     `- Context: ${roundPart} · ${callout} · severity: ${sevLabel}`,
     detail ? `- Demo detail: ${detail}` : '',
     'Explain why this happened and give one concrete drill to stop repeating it.',

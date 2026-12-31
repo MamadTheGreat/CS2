@@ -877,6 +877,14 @@ export function mountChatWidget(initialCtx = {}) {
         }
         if (foundAction) {
           const lobbyMember = Boolean(!publicUser && isLobbyMemberSession());
+          const sceneSource = snap?.chat?.coachSceneContext?.source_page || '';
+          let urlTab = '';
+          try {
+            urlTab = new URLSearchParams(window.location?.search || '').get('tab') || '';
+          } catch {}
+          const fromMistakes =
+            foundAction.toolName === 'open_radar_replay' &&
+            (sceneSource === 'match_mistakes' || urlTab === 'mistakes');
           executeCoachNavAction(foundAction, {
             router: typeof window !== 'undefined' ? window.CS2Router : null,
             closeChatPanel:
@@ -886,6 +894,7 @@ export function mountChatWidget(initialCtx = {}) {
             clubMatches: lobbyMember && Array.isArray(snap?.clubMatches) ? snap.clubMatches : [],
             publicUser,
             lobbyMember,
+            returnTab: fromMistakes ? 'mistakes' : '',
             locale: getLocale(),
           });
         }
