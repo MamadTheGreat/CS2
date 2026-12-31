@@ -2737,3 +2737,264 @@
     justify-content: center;
   }
 }
+
+/* ── 5v5 Club Strat Board Map-Box Click-to-Expand & Fullscreen Mode ── */
+.lobby-page .sb-stage-wrap.is-expandable .sb-stage,
+.lobby-page .sb-stage-wrap.is-expandable .cs2-sb-svg {
+  cursor: zoom-in;
+}
+
+.lobby-page .sb-stage-wrap.is-expandable:hover .sb-stage {
+  border-color: rgba(243, 206, 116, 0.58);
+}
+
+.lobby-page .sb-stage-expand-btn {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-block: 5px;
+  padding-inline: 10px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid rgba(243, 206, 116, 0.48);
+  background-color: rgba(11, 14, 17, 0.92);
+  color: #F3CE74;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.lobby-page .sb-stage-expand-btn:hover,
+.lobby-page .sb-stage-expand-btn:focus-visible {
+  background-color: rgba(243, 206, 116, 0.18);
+  border-color: #F3CE74;
+}
+
+.lobby-page .sb-stage-expand-btn.is-close {
+  border-color: rgba(229, 33, 49, 0.52);
+  color: #fda4af;
+}
+
+.lobby-page .sb-stage-expand-btn.is-close:hover,
+.lobby-page .sb-stage-expand-btn.is-close:focus-visible {
+  background-color: rgba(229, 33, 49, 0.18);
+  border-color: #E52131;
+}
+
+.lobby-page .sb-root.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  padding: var(--space-3, 12px);
+  background-color: rgba(9, 12, 16, 0.97);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+}
+
+.lobby-page .sb-fs-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  padding-block: 8px;
+  padding-inline: 12px;
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  background: #11161B;
+}
+
+.lobby-page .sb-fs-topbar__end {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+}
+
+.lobby-page .sb-fs-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: rgba(229, 33, 49, 0.48);
+  background-color: rgba(229, 33, 49, 0.12);
+  color: #fda4af;
+}
+
+.lobby-page .sb-fs-close-btn:hover,
+.lobby-page .sb-fs-close-btn:focus-visible {
+  border-color: #E52131;
+  background-color: rgba(229, 33, 49, 0.22);
+}
+
+.lobby-page .sb-fs-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.lobby-page .sb-fs-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 360px;
+  gap: var(--space-3, 12px);
+  align-items: stretch;
+}
+
+.lobby-page .sb-fs-tools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  padding: var(--space-3, 12px);
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  background: #11161B;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.lobby-page .sb-tools-list--vertical {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.lobby-page .sb-tools-list--vertical .sb-tool-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: start;
+  min-height: 36px;
+}
+
+.lobby-page .sb-subtools--vertical {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3, 12px);
+  padding-block-start: var(--space-3, 12px);
+  border-block-start: 1px solid rgba(212, 175, 55, 0.16);
+}
+
+.lobby-page .sb-subtools--vertical .sb-colors,
+.lobby-page .sb-subtools--vertical .sb-tokens-picker,
+.lobby-page .sb-subtools--vertical .sb-phases-picker,
+.lobby-page .sb-subtools--vertical .sb-roles-picker {
+  justify-content: flex-start;
+}
+
+.lobby-page .sb-fs-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2, 8px);
+  padding: var(--space-2, 8px);
+  border-radius: var(--radius-lg, 14px);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  background: radial-gradient(circle at center, rgba(17, 22, 27, 0.94) 0%, rgba(9, 12, 16, 0.98) 100%);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.lobby-page .sb-stage-wrap.is-fullscreen {
+  width: min(calc(100dvh - 144px), 100%);
+  max-width: min(calc(100dvh - 144px), 960px);
+  margin-block: auto;
+  margin-inline: auto;
+}
+
+.lobby-page .sb-stage-wrap.is-fullscreen .sb-stage {
+  max-width: none;
+  width: 100%;
+}
+
+.lobby-page .sb-fs-stage .sb-selected-item-bar,
+.lobby-page .sb-fs-stage .sb-text-popover {
+  width: 100%;
+  max-width: min(calc(100dvh - 144px), 960px);
+  flex: 0 0 auto;
+}
+
+.lobby-page .sb-fs-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 12px);
+  overflow-y: auto;
+  min-height: 0;
+  padding-inline-end: 2px;
+}
+
+.lobby-page .sb-fs-sidebar .sb-draft-banner {
+  max-width: none;
+}
+
+@media (max-width: 1180px) {
+  .lobby-page .sb-fs-body {
+    grid-template-columns: 204px minmax(0, 1fr) 308px;
+  }
+}
+
+@media (max-width: 900px) {
+  .lobby-page .sb-root.is-fullscreen {
+    overflow-y: auto;
+  }
+
+  .lobby-page .sb-fs-body {
+    grid-template-columns: minmax(0, 1fr);
+    flex: 0 0 auto;
+  }
+
+  .lobby-page .sb-fs-stage {
+    order: 1;
+    overflow: visible;
+  }
+
+  .lobby-page .sb-stage-wrap.is-fullscreen {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .lobby-page .sb-fs-tools {
+    order: 2;
+    overflow: visible;
+  }
+
+  .lobby-page .sb-tools-list--vertical {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .lobby-page .sb-tools-list--vertical .sb-tool-btn {
+    width: auto;
+    flex: 1 1 120px;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .lobby-page .sb-fs-sidebar {
+    order: 3;
+    overflow: visible;
+  }
+}
+

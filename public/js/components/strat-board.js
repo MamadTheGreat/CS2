@@ -2483,7 +2483,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const resolvedBannerTitle = (hasBefore || doc.isCoachDraft || doc.sourceContext)
     ? bannerTitle
     : trBoard(locale, 'stratBoard.groundingStandaloneTitle', isFa ? 'گزارش اعتبارسنجی فضایی نقشه' : 'Spatial Grounding Report');
-  const draftCompareBarHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext || groundingBannerHtml)
+  const draftBannerOnlyHtml = (hasBefore || doc.isCoachDraft || doc.sourceContext || groundingBannerHtml)
     ? `
       <div class="sb-draft-banner${isPendingCoachDraft ? ' is-hitl-pending' : ''}" data-sb-draft-banner>
         <div class="sb-draft-banner__info">
@@ -2517,101 +2517,402 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
         }
         ${groundingBannerHtml}
         ${hitlBarHtml}
-      </div>${selectedItemBarHtml}`
-    : selectedItemBarHtml;
+      </div>`
+    : '';
+  const draftCompareBarHtml = `${draftBannerOnlyHtml}${selectedItemBarHtml}`;
+
+  const isFullscreen = Boolean(uiState.isFullscreen);
+  const expandLabel = trBoard(locale, 'stratBoard.expandFullscreen', isFa ? 'تمام‌صفحه' : 'Fullscreen');
+  const exitLabel = trBoard(locale, 'stratBoard.exitFullscreen', isFa ? 'بستن تمام‌صفحه' : 'Exit Fullscreen');
+  const expandAria = trBoard(
+    locale,
+    'stratBoard.expandFullscreenAria',
+    isFa ? 'باز کردن تخته تاکتیک در حالت تمام‌صفحه' : 'Open Strat Board in fullscreen mode'
+  );
+  const exitAria = trBoard(
+    locale,
+    'stratBoard.exitFullscreenAria',
+    isFa ? 'خروج از حالت تمام‌صفحه تخته تاکتیک' : 'Exit Strat Board fullscreen mode'
+  );
+  const fullscreenBoardAria = trBoard(
+    locale,
+    'stratBoard.fullscreenBoardAria',
+    isFa ? 'نمای تمام‌صفحه تخته تاکتیک' : 'Fullscreen Strat Board workspace'
+  );
+  const toolsAriaLabel = trBoard(locale, 'stratBoard.toolsAria', isFa ? 'ابزارهای رسم تاکتیک' : 'Strat board drawing tools');
+  const coachSummaryTitle = trBoard(locale, 'stratBoard.coachSummaryTitle', isFa ? 'شرح طرح اصلاحی مربی' : 'Coach Tactical Correction');
+  const stageHintText = trBoard(
+    locale,
+    'stratBoard.stageHint',
+    isFa
+      ? 'روی دسکتاپ بکشید یا با لمس موبایل بکشید و رها کنید. در ابزار «جابه‌جایی» می‌توانید مهره‌ها، نارنجک‌ها و برچسب‌ها را جابه‌جا کنید.'
+      : 'Drag on desktop or swipe on mobile touch screens to draw paths. Switch to "Move / Select" to drag tokens, utility icons, or labels.'
+  );
+  const expandHintText = trBoard(
+    locale,
+    'stratBoard.fullscreenExpandHint',
+    isFa
+      ? 'برای بزرگ‌نمایی تمام‌صفحه روی نقشه یا دکمهٔ تمام‌صفحه کلیک کنید.'
+      : 'Click the map or Fullscreen button to expand the tactical board.'
+  );
+
+  const metaFieldsHtml = `
+    <input
+      type="text"
+      class="sb-input sb-input--title"
+      data-sb-title
+      maxlength="100"
+      value="${esc(doc.title)}"
+      aria-label="${esc(trBoard(locale, 'stratBoard.titleAria', isFa ? 'عنوان استراتژی' : 'Strategy title'))}"
+      placeholder="${esc(trBoard(locale, 'stratBoard.titlePlaceholder', isFa ? 'عنوان تاکتیک (مثلاً A Split Default)' : 'Strategy title (e.g. A Split Default)'))}"
+    />
+    <select class="sb-select" data-sb-map aria-label="${esc(trBoard(locale, 'stratBoard.mapAria', isFa ? 'انتخاب مپ تخته تاکتیک' : 'Select strat board map'))}">
+      ${ACTIVE_DUTY_MAPS.map(
+        (m) => `<option value="${esc(m.slug)}"${doc.slug === m.slug ? ' selected' : ''}>${esc(m.label)}</option>`
+      ).join('')}
+    </select>
+    <div class="lineups-seg" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.sideAria', isFa ? 'ساید تاکتیک' : 'Strategy side'))}">
+      <button type="button" class="lineups-seg__btn is-t${doc.side === 'T' ? ' is-active' : ''}" data-sb-side="T">T</button>
+      <button type="button" class="lineups-seg__btn is-ct${doc.side === 'CT' ? ' is-active' : ''}" data-sb-side="CT">CT</button>
+    </div>
+    ${
+      multiLevel
+        ? `<div class="lineups-level-seg" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.floorAria', isFa ? 'انتخاب طبقه' : 'Select floor'))}">
+            <button type="button" class="lineups-level-btn${doc.level === 'upper' ? ' is-active' : ''}" data-sb-level="upper">${esc(trBoard(locale, 'stratBoard.floorUpper', isFa ? 'بالا' : 'Upper'))}</button>
+            <button type="button" class="lineups-level-btn${doc.level === 'lower' ? ' is-active' : ''}" data-sb-level="lower">${esc(trBoard(locale, 'stratBoard.floorLower', isFa ? 'پایین' : 'Lower'))}</button>
+          </div>`
+        : ''
+    }`;
+
+  const historyActionsHtml = `
+    <div class="sb-history-actions">
+      <button type="button" class="btn btn--ghost btn--sm" data-sb-action="undo" ${uiState.canUndo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.undo', isFa ? 'برگشت (Undo)' : 'Undo'))}</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-sb-action="redo" ${uiState.canRedo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.redo', isFa ? 'بازگشت مجدد (Redo)' : 'Redo'))}</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.utilityItems?.length || doc.sightlineItems?.length || doc.timingItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
+    </div>`;
+
+  const toolsButtonsHtml = toolDefs
+    .map(
+      (tl) =>
+        `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}">${esc(tl.label)}</button>`
+    )
+    .join('');
+
+  const subtoolsInnerHtml = `
+    <div class="sb-colors" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.colorsAria', isFa ? 'رنگ مسیر و برچسب' : 'Path color'))}">
+      ${STRAT_PALETTE.map((c) => {
+        const colorLbl = trBoard(locale, c.i18nKey, isFa ? c.labelFa : c.labelEn);
+        return `<button type="button" class="sb-color-dot${activeColor === c.hex ? ' is-active' : ''}" data-sb-color="${c.hex}" title="${esc(colorLbl)}" aria-label="${esc(colorLbl)}" aria-pressed="${activeColor === c.hex ? 'true' : 'false'}"><span style="background:${c.hex}"></span></button>`;
+      }).join('')}
+    </div>
+
+    <div class="sb-tokens-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.tokensAria', isFa ? 'انتخاب مهره بازیکن' : 'Select player token'))}">
+      ${STRAT_TOKEN_ROSTER.map((tk) => {
+        const isCt = tk.startsWith('CT');
+        const isSel = activeToken === tk && activeTool === 'token';
+        return `<button type="button" class="sb-token-chip is-${isCt ? 'ct' : 't'}${isSel ? ' is-active' : ''}" data-sb-token="${tk}" aria-pressed="${isSel ? 'true' : 'false'}">${tk}</button>`;
+      }).join('')}
+    </div>
+
+    <div class="sb-phases-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}">
+      ${[
+        { id: '', label: trBoard(locale, 'stratBoard.phaseNone', isFa ? 'بدون فاز' : 'No phase') },
+        { id: 'phase_1', label: '0s' },
+        { id: 'phase_2', label: '+3s' },
+        { id: 'phase_3', label: '+6s' },
+      ]
+        .map((ph) => {
+          const isSel = (uiState.activePhase || '') === ph.id;
+          return `<button type="button" class="sb-phase-chip${isSel ? ' is-active' : ''}" data-sb-phase="${ph.id}" aria-pressed="${isSel ? 'true' : 'false'}">${esc(ph.label)}</button>`;
+        })
+        .join('')}
+    </div>
+
+    ${
+      isClubMode
+        ? `<div class="sb-roles-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
+            ${STRAT_CLUB_ROLES.map((rk) => {
+              const rm = STRAT_CLUB_ROLE_META[rk];
+              const isSel = activeRole === rk;
+              return `<button type="button" class="sb-role-chip${isSel ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-role="${esc(rk)}" aria-pressed="${isSel ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
+            }).join('')}
+            <button type="button" class="sb-role-chip${!activeRole ? ' is-active' : ''}" data-sb-role="" aria-pressed="${!activeRole ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
+            <button type="button" class="btn btn--ghost btn--sm sb-role-preset-btn" data-sb-action="club-5role-preset" title="${esc(trBoard(locale, 'stratBoard.clubPresetTooltip', isFa ? 'افزودن چیدمان پایهٔ ۵نفره (Entry/Support/AWP/IGL/Lurk) همراه یوتیلیتی همگام' : 'Load a base 5-role formation (Entry/Support/AWP/IGL/Lurk) with phased utility'))}">${esc(trBoard(locale, 'stratBoard.clubPresetBtn', isFa ? 'چیدمان ۵نقش' : '5-Role Preset'))}</button>
+          </div>`
+        : ''
+    }`;
+
+  const compareBadgeHtml = hasBefore
+    ? `<div class="sb-stage-compare-badge is-${esc(compareMode)}" aria-hidden="true">
+        <span>${esc(
+          compareMode === 'before'
+            ? trBoard(locale, 'stratBoard.compareBadgeBefore', isFa ? 'Before · واقعی' : 'Before · Actual')
+            : compareMode === 'after'
+              ? trBoard(locale, 'stratBoard.compareBadgeAfter', isFa ? 'After · پیشنهادی' : 'After · Suggested')
+              : trBoard(locale, 'stratBoard.compareBadgeOverlay', isFa ? 'Overlay · مقایسه' : 'Overlay')
+        )}</span>
+        <kbd class="sb-stage-compare-badge__kbd">B</kbd>
+      </div>`
+    : '';
+
+  const stageToggleBtnHtml = `
+    <button
+      type="button"
+      class="sb-stage-expand-btn${isFullscreen ? ' is-close' : ''}"
+      data-sb-action="toggle-fullscreen"
+      aria-label="${esc(isFullscreen ? exitAria : expandAria)}"
+      title="${esc(isFullscreen ? exitAria : expandHintText)}"
+    >
+      ${
+        isFullscreen
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`
+          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/></svg>`
+      }
+      <span>${esc(isFullscreen ? exitLabel : expandLabel)}</span>
+    </button>`;
+
+  const stageWrapHtml = `
+    <div class="sb-stage-wrap${isFullscreen ? ' is-fullscreen' : ' is-expandable'}" data-sb-stage-wrap${hasBefore ? ` data-sb-canvas-compare="${esc(compareMode)}"` : ''}>
+      ${compareBadgeHtml}
+      ${stageToggleBtnHtml}
+      <div class="sb-stage" data-sb-stage title="${isFullscreen ? '' : esc(expandHintText)}">${svgHtml}</div>
+    </div>`;
+
+  const coachSummaryCardHtml = renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder, activeItemIds });
+
+  const notesCardHtml = `
+    <div class="sb-notes-card">
+      <label class="lineups-spec__label" for="sb-notes-textarea">${esc(trBoard(locale, 'stratBoard.notesLabel', isFa ? 'یادداشت متنی راند / زمان‌بندی' : 'Round Notes & Timing Cues'))}</label>
+      <textarea
+        id="sb-notes-textarea"
+        class="sb-textarea"
+        data-sb-notes
+        rows="5"
+        maxlength="600"
+        placeholder="${esc(
+          trBoard(
+            locale,
+            'stratBoard.notesPlaceholder',
+            isFa
+              ? 'مثلاً: ۱:۲۰ اسموک Window + کانکتور، هم‌زمان دو نفر از پالاس و سه نفر از رمپ وارد می‌شوند...'
+              : 'e.g. 1:20 Window & Connector smokes pop, 2 Palace split with 3 A Ramp flash...'
+          )
+        )}"
+      >${esc(doc.notes)}</textarea>
+    </div>`;
+
+  const clubSyncCardHtml =
+    isClubMode && clubSummary
+      ? `<div class="sb-club-sync-card" data-sb-club-sync-card>
+          <div class="sb-club-sync-card__head">
+            <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubSyncHeading', isFa ? 'چیدمان ۵نفره و هماهنگی یوتیلیتی' : '5-Role Formation & Utility Sync'))}</h3>
+            <span class="lobby-strat-badge is-roles${clubSummary.assignedCount === clubSummary.totalRoles ? ' is-full' : ''}">${esc(trBoard(locale, 'stratBoard.clubRolesFilledBadge', isFa ? `${clubSummary.assignedCount}/${clubSummary.totalRoles} نقش` : `${clubSummary.assignedCount}/${clubSummary.totalRoles} roles`, { count: clubSummary.assignedCount, total: clubSummary.totalRoles }))}</span>
+          </div>
+          <div class="sb-club-roster-grid" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRoleRosterLabel', isFa ? 'وضعیت ۵ نقش' : '5-Role Coverage'))}">
+            ${clubSummary.roles
+              .map((r) => `<button type="button" class="sb-club-role-pill${r.assigned ? ' is-assigned' : ''}" style="--sb-role-color:${esc(r.color)}" data-sb-pick-missing-role="${esc(r.role)}">
+                <span class="sb-club-role-pill__badge dir-ltr">${esc(r.badge)}</span>
+                <span class="sb-club-role-pill__token dir-ltr">${esc(r.assigned ? r.tokenLabel : '+')}</span>
+              </button>`)
+              .join('')}
+          </div>
+          <div class="sb-club-timing-block">
+            <h4 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubUtilitySyncLabel', isFa ? 'خط زمان یوتیلیتی همگام' : 'Synchronized Utility Timeline'))}</h4>
+            ${
+              clubSummary.totalSyncedActions > 0
+                ? `<div class="sb-club-timing-list">
+                    ${clubSummary.phases
+                      .map((ph) => {
+                        const phColor = STRAT_PHASE_BADGE_STYLE[ph.phase]?.color || '#F3CE74';
+                        const tagsHtml = ph.items.length
+                          ? ph.items
+                              .map((entry) => {
+                                const rBadge = entry.role && STRAT_CLUB_ROLE_META[entry.role] ? STRAT_CLUB_ROLE_META[entry.role].badge : '';
+                                return `<span class="sb-club-timing-tag dir-ltr">${rBadge ? `<strong>${esc(rBadge)}</strong> ` : ''}${esc(entry.kind)}</span>`;
+                              })
+                              .join('')
+                          : '<span class="text-xs text-muted">—</span>';
+                        return `<div class="sb-club-timing-row" style="--sb-phase-color:${esc(phColor)}">
+                          <span class="sb-club-timing-row__offset num dir-ltr">${esc(ph.label)}</span>
+                          <div class="sb-club-timing-row__tags">${tagsHtml}</div>
+                        </div>`;
+                      })
+                      .join('')}
+                  </div>`
+                : `<p class="text-xs text-muted" style="margin:0;">${esc(trBoard(locale, 'stratBoard.clubNoSyncedUtil', isFa ? 'هنوز یوتیلیتی با فاز زمانی (0s / +3s / +6s) ثبت نشده است.' : 'No phased utility (0s / +3s / +6s) placed yet.'))}</p>`
+            }
+          </div>
+        </div>`
+      : '';
+
+  const layersCardHtml = `
+    <div class="sb-layers-card" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.layersAria', isFa ? 'کنترل نمایش لایه‌های تخته تاکتیک' : 'Strat board layer visibility controls'))}">
+      <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.layersHeading', isFa ? 'لایه‌های نقشه' : 'Map Layers'))}</h3>
+      <div class="sb-layers-list">
+        ${[
+          { key: 'actual', label: trBoard(locale, 'stratBoard.layerActual', isFa ? 'واقعی (Before)' : 'Actual (Before)'), count: (doc.beforeItems || []).length },
+          { key: 'suggested', label: trBoard(locale, 'stratBoard.layerSuggested', isFa ? 'پیشنهادی (After)' : 'Suggested (After)'), count: (doc.items || []).length },
+          { key: 'utility', label: trBoard(locale, 'stratBoard.layerUtility', isFa ? 'بردار یوتیلیتی' : 'Utility Vectors'), count: (doc.utilityItems || []).length },
+          { key: 'sightlines', label: trBoard(locale, 'stratBoard.layerSightlines', isFa ? 'خط دید (FOV)' : 'Sightlines (FOV)'), count: (doc.sightlineItems || []).length },
+          { key: 'timing', label: trBoard(locale, 'stratBoard.layerTiming', isFa ? 'زمان‌بندی' : 'Timing Markers'), count: (doc.timingItems || []).length },
+        ]
+          .map((ly) => {
+            const active = layerVis[ly.key] !== false;
+            return `<button type="button" class="sb-layer-toggle${active ? ' is-active' : ''}" data-sb-toggle-layer="${ly.key}" aria-pressed="${active ? 'true' : 'false'}">
+              <span class="sb-layer-toggle__name">${esc(ly.label)}</span>
+              <span class="sb-layer-toggle__count num">${ly.count}</span>
+            </button>`;
+          })
+          .join('')}
+      </div>
+    </div>`;
+
+  const coneInspectorHtml = (() => {
+    const selCone = uiState.selectedSightlineId
+      ? (doc.sightlineItems || []).find((s) => s.id === uiState.selectedSightlineId)
+      : null;
+    if (activeTool !== 'sightline' && !selCone) return '';
+    const cfg = selCone || uiState.sightlineDraft || { angle_deg: -90, fov_deg: 38, length_px: 170, opacity: 0.28 };
+    const angleVal = Math.round(Number(cfg.angle_deg ?? -90));
+    const fovVal = Math.round(Number(cfg.fov_deg ?? 38));
+    const lenVal = Math.round(Number(cfg.length_px ?? 170));
+    const opVal = Number(cfg.opacity ?? 0.28).toFixed(2);
+    return `<div class="sb-cone-card" data-sb-cone-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}">
+      <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}</h3>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneAngleLabel', isFa ? 'زاویه' : 'Angle'))}</span><strong class="num dir-ltr" data-sb-cone-val="angle_deg">${angleVal}°</strong></span>
+        <input type="range" class="sb-cone-range" data-sb-cone-param="angle_deg" min="-180" max="180" step="1" value="${angleVal}" />
+      </label>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneFovLabel', isFa ? 'گستردگی FOV' : 'FOV Spread'))}</span><strong class="num dir-ltr" data-sb-cone-val="fov_deg">${fovVal}°</strong></span>
+        <input type="range" class="sb-cone-range" data-sb-cone-param="fov_deg" min="5" max="140" step="1" value="${fovVal}" />
+      </label>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneLengthLabel', isFa ? 'طول' : 'Length'))}</span><strong class="num dir-ltr" data-sb-cone-val="length_px">${lenVal}px</strong></span>
+        <input type="range" class="sb-cone-range" data-sb-cone-param="length_px" min="20" max="420" step="5" value="${lenVal}" />
+      </label>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneOpacityLabel', isFa ? 'شفافیت' : 'Opacity'))}</span><strong class="num dir-ltr" data-sb-cone-val="opacity">${opVal}</strong></span>
+        <input type="range" class="sb-cone-range" data-sb-cone-param="opacity" min="0.05" max="0.90" step="0.05" value="${opVal}" />
+      </label>
+      ${selCone ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-cone">${esc(trBoard(locale, 'stratBoard.coneDeleteBtn', isFa ? 'حذف مخروط' : 'Delete Cone'))}</button>` : ''}
+      <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.coneHint', isFa ? 'برای رسم مخروط زاویهٔ هولد، روی نقطهٔ ایستادن بازیکن کلیک کنید و به سمت خط دید بکشید.' : 'Click where the player holds and drag toward the aim line to place a FOV cone.'))}</p>
+    </div>`;
+  })();
+
+  const uvecInspectorHtml = (() => {
+    const selVec = uiState.selectedUtilityId
+      ? (doc.utilityItems || []).find((u) => u.id === uiState.selectedUtilityId)
+      : null;
+    if (activeTool !== 'utility_vector' && !selVec) return '';
+    const cfg = selVec || uiState.uvecDraft || { grenade: 'smoke', radius: 36, throw_style: 'stand' };
+    const radVal = Math.round(Number(cfg.radius ?? 36));
+    return `<div class="sb-cone-card sb-uvec-card" data-sb-uvec-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}">
+      <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}</h3>
+      <div class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecGrenadeLabel', isFa ? 'نوع نارنجک' : 'Grenade Type'))}</span></span>
+        <div class="sb-uvec-grenades">
+          ${['smoke', 'flash', 'molotov', 'he'].map((gr) => `<button type="button" class="sb-tool-btn${cfg.grenade === gr ? ' is-active' : ''}" data-sb-uvec-grenade="${gr}" aria-pressed="${cfg.grenade === gr ? 'true' : 'false'}">${esc(trBoard(locale, `stratBoard.tool${gr.charAt(0).toUpperCase()}${gr.slice(1)}`, gr))}</button>`).join('')}
+        </div>
+      </div>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecRadiusLabel', isFa ? 'شعاع اثر' : 'Effect Radius'))}</span><strong class="num dir-ltr" data-sb-uvec-val="radius">${radVal}px</strong></span>
+        <input type="range" class="sb-cone-range" data-sb-uvec-param="radius" min="6" max="120" step="2" value="${radVal}" />
+      </label>
+      <label class="sb-cone-field">
+        <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecThrowStyleLabel', isFa ? 'روش پرتاب' : 'Throw Style'))}</span></span>
+        <select class="sb-select" data-sb-uvec-param="throw_style">
+          ${['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash'].map((ts) => `<option value="${ts}"${cfg.throw_style === ts ? ' selected' : ''}>${ts}</option>`).join('')}
+        </select>
+      </label>
+      ${selVec ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-uvec">${esc(trBoard(locale, 'stratBoard.uvecDeleteBtn', isFa ? 'حذف بردار' : 'Delete Vector'))}</button>` : ''}
+      <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.uvecHint', isFa ? 'از نقطهٔ پرتاب بکشید تا محل فرود و شعاع اثر مشخص شود.' : 'Click at throw origin and drag to the landing spot to set blast radius.'))}</p>
+    </div>`;
+  })();
+
+  const exportCardHtml = `
+    <div class="sb-export-card">
+      <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.exportHeading', isFa ? 'خروجی و فایل تاکتیک' : 'Export & Strat Files'))}</h3>
+      <div class="sb-export-btns">
+        <button type="button" class="btn btn--primary btn--sm" data-sb-action="export-png">${esc(trBoard(locale, 'stratBoard.exportPng', isFa ? 'ذخیره تصویر PNG' : 'Export PNG'))}</button>
+        <button type="button" class="btn btn--accent-outline btn--sm" data-sb-action="export-json">${esc(trBoard(locale, 'stratBoard.exportJson', isFa ? 'دانلود JSON' : 'Export JSON'))}</button>
+        <label class="btn btn--ghost btn--sm sb-import-lbl">
+          <span>${esc(trBoard(locale, 'stratBoard.importJson', isFa ? 'بارگذاری JSON' : 'Import JSON'))}</span>
+          <input type="file" accept=".json,application/json" data-sb-import-json class="sr-only" />
+        </label>
+      </div>
+      <p class="text-xs text-muted">${esc(
+        trBoard(
+          locale,
+          'stratBoard.elementsCountNote',
+          isFa
+            ? `${doc.items.length} المان روی نقشه رسم شده است. خروجی PNG شامل نقشه، مسیرها و یادداشت است.`
+            : `${doc.items.length} element${doc.items.length === 1 ? '' : 's'} placed on board. PNG export includes map, layers, and notes.`,
+          { count: doc.items.length }
+        )
+      )}</p>
+    </div>`;
+
+  if (isFullscreen) {
+    return `
+      <div class="sb-root is-fullscreen" data-sb-fullscreen-root role="dialog" aria-modal="true" aria-label="${esc(fullscreenBoardAria)}">
+        <div class="sb-fs-topbar">
+          <div class="sb-meta-fields">${metaFieldsHtml}</div>
+          ${compareSegHtml}
+          <div class="sb-fs-topbar__end">
+            ${historyActionsHtml}
+            <button type="button" class="btn btn--ghost btn--sm sb-fs-close-btn" data-sb-action="toggle-fullscreen" aria-label="${esc(exitAria)}">
+              <span aria-hidden="true">✕</span>
+              <span>${esc(exitLabel)}</span>
+              <kbd class="sb-fs-kbd">Esc</kbd>
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-fs-body" dir="ltr">
+          <aside class="sb-fs-tools" dir="${isFa ? 'rtl' : 'ltr'}" aria-label="${esc(toolsAriaLabel)}">
+            <div class="sb-tools-list sb-tools-list--vertical" role="group" aria-label="${esc(toolsAriaLabel)}">
+              ${toolsButtonsHtml}
+            </div>
+            <div class="sb-subtools sb-subtools--vertical">
+              ${subtoolsInnerHtml}
+            </div>
+          </aside>
+
+          <div class="sb-fs-stage" dir="${isFa ? 'rtl' : 'ltr'}">
+            ${textPromptHtml}
+            ${selectedItemBarHtml}
+            ${stageWrapHtml}
+            <p class="sb-hint">${esc(stageHintText)}</p>
+          </div>
+
+          <aside class="sb-fs-sidebar" dir="${isFa ? 'rtl' : 'ltr'}" aria-label="${esc(coachSummaryTitle)}">
+            ${coachSummaryCardHtml}
+            ${draftBannerOnlyHtml}
+            ${notesCardHtml}
+            ${clubSyncCardHtml}
+            ${layersCardHtml}
+            ${coneInspectorHtml}
+            ${uvecInspectorHtml}
+            ${exportCardHtml}
+          </aside>
+        </div>
+      </div>`;
+  }
 
   return `
     <div class="sb-root">
       <div class="sb-header-bar">
-        <div class="sb-meta-fields">
-          <input
-            type="text"
-            class="sb-input sb-input--title"
-            data-sb-title
-            maxlength="100"
-            value="${esc(doc.title)}"
-            aria-label="${esc(trBoard(locale, 'stratBoard.titleAria', isFa ? 'عنوان استراتژی' : 'Strategy title'))}"
-            placeholder="${esc(trBoard(locale, 'stratBoard.titlePlaceholder', isFa ? 'عنوان تاکتیک (مثلاً A Split Default)' : 'Strategy title (e.g. A Split Default)'))}"
-          />
-          <select class="sb-select" data-sb-map aria-label="${esc(trBoard(locale, 'stratBoard.mapAria', isFa ? 'انتخاب مپ تخته تاکتیک' : 'Select strat board map'))}">
-            ${ACTIVE_DUTY_MAPS.map(
-              (m) => `<option value="${esc(m.slug)}"${doc.slug === m.slug ? ' selected' : ''}>${esc(m.label)}</option>`
-            ).join('')}
-          </select>
-          <div class="lineups-seg" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.sideAria', isFa ? 'ساید تاکتیک' : 'Strategy side'))}">
-            <button type="button" class="lineups-seg__btn is-t${doc.side === 'T' ? ' is-active' : ''}" data-sb-side="T">T</button>
-            <button type="button" class="lineups-seg__btn is-ct${doc.side === 'CT' ? ' is-active' : ''}" data-sb-side="CT">CT</button>
-          </div>
-          ${
-            multiLevel
-              ? `<div class="lineups-level-seg" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.floorAria', isFa ? 'انتخاب طبقه' : 'Select floor'))}">
-                  <button type="button" class="lineups-level-btn${doc.level === 'upper' ? ' is-active' : ''}" data-sb-level="upper">${esc(trBoard(locale, 'stratBoard.floorUpper', isFa ? 'بالا' : 'Upper'))}</button>
-                  <button type="button" class="lineups-level-btn${doc.level === 'lower' ? ' is-active' : ''}" data-sb-level="lower">${esc(trBoard(locale, 'stratBoard.floorLower', isFa ? 'پایین' : 'Lower'))}</button>
-                </div>`
-              : ''
-          }
-        </div>
-
-        <div class="sb-history-actions">
-          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="undo" ${uiState.canUndo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.undo', isFa ? 'برگشت (Undo)' : 'Undo'))}</button>
-          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="redo" ${uiState.canRedo ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.redo', isFa ? 'بازگشت مجدد (Redo)' : 'Redo'))}</button>
-          <button type="button" class="btn btn--ghost btn--sm" data-sb-action="clear" ${doc.items.length || doc.beforeItems?.length || doc.utilityItems?.length || doc.sightlineItems?.length || doc.timingItems?.length || doc.notes ? '' : 'disabled'}>${esc(trBoard(locale, 'stratBoard.clear', isFa ? 'پاک‌کردن بوم' : 'Clear'))}</button>
-        </div>
+        <div class="sb-meta-fields">${metaFieldsHtml}</div>
+        ${historyActionsHtml}
       </div>
 
       <div class="sb-toolbar">
-        <div class="sb-tools-list" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.toolsAria', isFa ? 'ابزارهای رسم تاکتیک' : 'Strat board drawing tools'))}">
-          ${toolDefs
-            .map(
-              (tl) =>
-                `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}">${esc(tl.label)}</button>`
-            )
-            .join('')}
+        <div class="sb-tools-list" role="group" aria-label="${esc(toolsAriaLabel)}">
+          ${toolsButtonsHtml}
         </div>
-
         <div class="sb-subtools">
-          <div class="sb-colors" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.colorsAria', isFa ? 'رنگ مسیر و برچسب' : 'Path color'))}">
-            ${STRAT_PALETTE.map((c) => {
-              const colorLbl = trBoard(locale, c.i18nKey, isFa ? c.labelFa : c.labelEn);
-              return `<button type="button" class="sb-color-dot${activeColor === c.hex ? ' is-active' : ''}" data-sb-color="${c.hex}" title="${esc(colorLbl)}" aria-label="${esc(colorLbl)}" aria-pressed="${activeColor === c.hex ? 'true' : 'false'}"><span style="background:${c.hex}"></span></button>`;
-            }).join('')}
-          </div>
-
-          <div class="sb-tokens-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.tokensAria', isFa ? 'انتخاب مهره بازیکن' : 'Select player token'))}">
-            ${STRAT_TOKEN_ROSTER.map((tk) => {
-              const isCt = tk.startsWith('CT');
-              const isSel = activeToken === tk && activeTool === 'token';
-              return `<button type="button" class="sb-token-chip is-${isCt ? 'ct' : 't'}${isSel ? ' is-active' : ''}" data-sb-token="${tk}" aria-pressed="${isSel ? 'true' : 'false'}">${tk}</button>`;
-            }).join('')}
-          </div>
-
-          <div class="sb-phases-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.phaseAria', isFa ? 'فاز زمانی تاکتیک' : 'Tactical timing phase'))}">
-            ${[
-              { id: '', label: trBoard(locale, 'stratBoard.phaseNone', isFa ? 'بدون فاز' : 'No phase') },
-              { id: 'phase_1', label: '0s' },
-              { id: 'phase_2', label: '+3s' },
-              { id: 'phase_3', label: '+6s' },
-            ]
-              .map((ph) => {
-                const isSel = (uiState.activePhase || '') === ph.id;
-                return `<button type="button" class="sb-phase-chip${isSel ? ' is-active' : ''}" data-sb-phase="${ph.id}" aria-pressed="${isSel ? 'true' : 'false'}">${esc(ph.label)}</button>`;
-              })
-              .join('')}
-          </div>
-
-          ${
-            isClubMode
-              ? `<div class="sb-roles-picker" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRolesAria', isFa ? 'نقش ۵نفرهٔ بازیکنان کلاب' : 'Club 5-player roles'))}">
-                  ${STRAT_CLUB_ROLES.map((rk) => {
-                    const rm = STRAT_CLUB_ROLE_META[rk];
-                    const isSel = activeRole === rk;
-                    return `<button type="button" class="sb-role-chip${isSel ? ' is-active' : ''}" style="--sb-role-color:${esc(rm.color)}" data-sb-role="${esc(rk)}" aria-pressed="${isSel ? 'true' : 'false'}"><span class="sb-role-chip__dot"></span><span>${esc(trBoard(locale, rm.i18nKey, rk))}</span></button>`;
-                  }).join('')}
-                  <button type="button" class="sb-role-chip${!activeRole ? ' is-active' : ''}" data-sb-role="" aria-pressed="${!activeRole ? 'true' : 'false'}">${esc(trBoard(locale, 'stratBoard.clubRoleNone', isFa ? 'بدون نقش' : 'No role'))}</button>
-                  <button type="button" class="btn btn--ghost btn--sm sb-role-preset-btn" data-sb-action="club-5role-preset" title="${esc(trBoard(locale, 'stratBoard.clubPresetTooltip', isFa ? 'افزودن چیدمان پایهٔ ۵نفره (Entry/Support/AWP/IGL/Lurk) همراه یوتیلیتی همگام' : 'Load a base 5-role formation (Entry/Support/AWP/IGL/Lurk) with phased utility'))}">${esc(trBoard(locale, 'stratBoard.clubPresetBtn', isFa ? 'چیدمان ۵نقش' : '5-Role Preset'))}</button>
-                </div>`
-              : ''
-          }
+          ${subtoolsInnerHtml}
         </div>
       </div>
 
@@ -2620,206 +2921,18 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
       <div class="sb-workspace">
         <div class="sb-canvas-col">
           ${draftCompareBarHtml}
-          <div class="sb-stage-wrap"${hasBefore ? ` data-sb-canvas-compare="${esc(compareMode)}"` : ''}>
-            ${
-              hasBefore
-                ? `<div class="sb-stage-compare-badge is-${esc(compareMode)}" aria-hidden="true">
-                    <span>${esc(
-                      compareMode === 'before'
-                        ? trBoard(locale, 'stratBoard.compareBadgeBefore', isFa ? 'Before · واقعی' : 'Before · Actual')
-                        : compareMode === 'after'
-                          ? trBoard(locale, 'stratBoard.compareBadgeAfter', isFa ? 'After · پیشنهادی' : 'After · Suggested')
-                          : trBoard(locale, 'stratBoard.compareBadgeOverlay', isFa ? 'Overlay · مقایسه' : 'Overlay')
-                    )}</span>
-                    <kbd class="sb-stage-compare-badge__kbd">B</kbd>
-                  </div>`
-                : ''
-            }
-            <div class="sb-stage" data-sb-stage>${svgHtml}</div>
-          </div>
-          <p class="sb-hint">${esc(
-            trBoard(
-              locale,
-              'stratBoard.stageHint',
-              isFa
-                ? 'روی دسکتاپ بکشید یا با لمس موبایل بکشید و رها کنید. در ابزار «جابه‌جایی» می‌توانید مهره‌ها، نارنجک‌ها و برچسب‌ها را جابه‌جا کنید.'
-                : 'Drag on desktop or swipe on mobile touch screens to draw paths. Switch to "Move / Select" to drag tokens, utility icons, or labels.'
-            )
-          )}</p>
+          ${stageWrapHtml}
+          <p class="sb-hint">${esc(stageHintText)}</p>
         </div>
 
         <aside class="sb-side-col">
-          ${renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder, activeItemIds })}
-          <div class="sb-notes-card">
-            <label class="lineups-spec__label" for="sb-notes-textarea">${esc(trBoard(locale, 'stratBoard.notesLabel', isFa ? 'یادداشت متنی راند / زمان‌بندی' : 'Round Notes & Timing Cues'))}</label>
-            <textarea
-              id="sb-notes-textarea"
-              class="sb-textarea"
-              data-sb-notes
-              rows="5"
-              maxlength="600"
-              placeholder="${esc(
-                trBoard(
-                  locale,
-                  'stratBoard.notesPlaceholder',
-                  isFa
-                    ? 'مثلاً: ۱:۲۰ اسموک Window + کانکتور، هم‌زمان دو نفر از پالاس و سه نفر از رمپ وارد می‌شوند...'
-                    : 'e.g. 1:20 Window & Connector smokes pop, 2 Palace split with 3 A Ramp flash...'
-                )
-              )}"
-            >${esc(doc.notes)}</textarea>
-          </div>
-
-          ${
-            isClubMode && clubSummary
-              ? `<div class="sb-club-sync-card" data-sb-club-sync-card>
-                  <div class="sb-club-sync-card__head">
-                    <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubSyncHeading', isFa ? 'چیدمان ۵نفره و هماهنگی یوتیلیتی' : '5-Role Formation & Utility Sync'))}</h3>
-                    <span class="lobby-strat-badge is-roles${clubSummary.assignedCount === clubSummary.totalRoles ? ' is-full' : ''}">${esc(trBoard(locale, 'stratBoard.clubRolesFilledBadge', isFa ? `${clubSummary.assignedCount}/${clubSummary.totalRoles} نقش` : `${clubSummary.assignedCount}/${clubSummary.totalRoles} roles`, { count: clubSummary.assignedCount, total: clubSummary.totalRoles }))}</span>
-                  </div>
-                  <div class="sb-club-roster-grid" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.clubRoleRosterLabel', isFa ? 'وضعیت ۵ نقش' : '5-Role Coverage'))}">
-                    ${clubSummary.roles
-                      .map((r) => `<button type="button" class="sb-club-role-pill${r.assigned ? ' is-assigned' : ''}" style="--sb-role-color:${esc(r.color)}" data-sb-pick-missing-role="${esc(r.role)}">
-                        <span class="sb-club-role-pill__badge dir-ltr">${esc(r.badge)}</span>
-                        <span class="sb-club-role-pill__token dir-ltr">${esc(r.assigned ? r.tokenLabel : '+')}</span>
-                      </button>`)
-                      .join('')}
-                  </div>
-                  <div class="sb-club-timing-block">
-                    <h4 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.clubUtilitySyncLabel', isFa ? 'خط زمان یوتیلیتی همگام' : 'Synchronized Utility Timeline'))}</h4>
-                    ${
-                      clubSummary.totalSyncedActions > 0
-                        ? `<div class="sb-club-timing-list">
-                            ${clubSummary.phases
-                              .map((ph) => {
-                                const phColor = STRAT_PHASE_BADGE_STYLE[ph.phase]?.color || '#F3CE74';
-                                const tagsHtml = ph.items.length
-                                  ? ph.items
-                                      .map((entry) => {
-                                        const rBadge = entry.role && STRAT_CLUB_ROLE_META[entry.role] ? STRAT_CLUB_ROLE_META[entry.role].badge : '';
-                                        return `<span class="sb-club-timing-tag dir-ltr">${rBadge ? `<strong>${esc(rBadge)}</strong> ` : ''}${esc(entry.kind)}</span>`;
-                                      })
-                                      .join('')
-                                  : '<span class="text-xs text-muted">—</span>';
-                                return `<div class="sb-club-timing-row" style="--sb-phase-color:${esc(phColor)}">
-                                  <span class="sb-club-timing-row__offset num dir-ltr">${esc(ph.label)}</span>
-                                  <div class="sb-club-timing-row__tags">${tagsHtml}</div>
-                                </div>`;
-                              })
-                              .join('')}
-                          </div>`
-                        : `<p class="text-xs text-muted" style="margin:0;">${esc(trBoard(locale, 'stratBoard.clubNoSyncedUtil', isFa ? 'هنوز یوتیلیتی با فاز زمانی (0s / +3s / +6s) ثبت نشده است.' : 'No phased utility (0s / +3s / +6s) placed yet.'))}</p>`
-                    }
-                  </div>
-                </div>`
-              : ''
-          }
-
-          <div class="sb-layers-card" role="group" aria-label="${esc(trBoard(locale, 'stratBoard.layersAria', isFa ? 'کنترل نمایش لایه‌های تخته تاکتیک' : 'Strat board layer visibility controls'))}">
-            <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.layersHeading', isFa ? 'لایه‌های نقشه' : 'Map Layers'))}</h3>
-            <div class="sb-layers-list">
-              ${[
-                { key: 'actual', label: trBoard(locale, 'stratBoard.layerActual', isFa ? 'واقعی (Before)' : 'Actual (Before)'), count: (doc.beforeItems || []).length },
-                { key: 'suggested', label: trBoard(locale, 'stratBoard.layerSuggested', isFa ? 'پیشنهادی (After)' : 'Suggested (After)'), count: (doc.items || []).length },
-                { key: 'utility', label: trBoard(locale, 'stratBoard.layerUtility', isFa ? 'بردار یوتیلیتی' : 'Utility Vectors'), count: (doc.utilityItems || []).length },
-                { key: 'sightlines', label: trBoard(locale, 'stratBoard.layerSightlines', isFa ? 'خط دید (FOV)' : 'Sightlines (FOV)'), count: (doc.sightlineItems || []).length },
-                { key: 'timing', label: trBoard(locale, 'stratBoard.layerTiming', isFa ? 'زمان‌بندی' : 'Timing Markers'), count: (doc.timingItems || []).length },
-              ]
-                .map((ly) => {
-                  const active = layerVis[ly.key] !== false;
-                  return `<button type="button" class="sb-layer-toggle${active ? ' is-active' : ''}" data-sb-toggle-layer="${ly.key}" aria-pressed="${active ? 'true' : 'false'}">
-                    <span class="sb-layer-toggle__name">${esc(ly.label)}</span>
-                    <span class="sb-layer-toggle__count num">${ly.count}</span>
-                  </button>`;
-                })
-                .join('')}
-            </div>
-          </div>
-
-          ${(() => {
-            const selCone = uiState.selectedSightlineId
-              ? (doc.sightlineItems || []).find((s) => s.id === uiState.selectedSightlineId)
-              : null;
-            if (activeTool !== 'sightline' && !selCone) return '';
-            const cfg = selCone || uiState.sightlineDraft || { angle_deg: -90, fov_deg: 38, length_px: 170, opacity: 0.28 };
-            const angleVal = Math.round(Number(cfg.angle_deg ?? -90));
-            const fovVal = Math.round(Number(cfg.fov_deg ?? 38));
-            const lenVal = Math.round(Number(cfg.length_px ?? 170));
-            const opVal = Number(cfg.opacity ?? 0.28).toFixed(2);
-            return `<div class="sb-cone-card" data-sb-cone-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}">
-              <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.coneInspectorTitle', isFa ? 'تنظیمات مخروط خط دید' : 'Sightline Cone Controls'))}</h3>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneAngleLabel', isFa ? 'زاویه' : 'Angle'))}</span><strong class="num dir-ltr" data-sb-cone-val="angle_deg">${angleVal}°</strong></span>
-                <input type="range" class="sb-cone-range" data-sb-cone-param="angle_deg" min="-180" max="180" step="1" value="${angleVal}" />
-              </label>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneFovLabel', isFa ? 'گستردگی FOV' : 'FOV Spread'))}</span><strong class="num dir-ltr" data-sb-cone-val="fov_deg">${fovVal}°</strong></span>
-                <input type="range" class="sb-cone-range" data-sb-cone-param="fov_deg" min="5" max="140" step="1" value="${fovVal}" />
-              </label>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneLengthLabel', isFa ? 'طول' : 'Length'))}</span><strong class="num dir-ltr" data-sb-cone-val="length_px">${lenVal}px</strong></span>
-                <input type="range" class="sb-cone-range" data-sb-cone-param="length_px" min="20" max="420" step="5" value="${lenVal}" />
-              </label>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.coneOpacityLabel', isFa ? 'شفافیت' : 'Opacity'))}</span><strong class="num dir-ltr" data-sb-cone-val="opacity">${opVal}</strong></span>
-                <input type="range" class="sb-cone-range" data-sb-cone-param="opacity" min="0.05" max="0.90" step="0.05" value="${opVal}" />
-              </label>
-              ${selCone ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-cone">${esc(trBoard(locale, 'stratBoard.coneDeleteBtn', isFa ? 'حذف مخروط' : 'Delete Cone'))}</button>` : ''}
-              <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.coneHint', isFa ? 'برای رسم مخروط زاویهٔ هولد، روی نقطهٔ ایستادن بازیکن کلیک کنید و به سمت خط دید بکشید.' : 'Click where the player holds and drag toward the aim line to place a FOV cone.'))}</p>
-            </div>`;
-          })()}
-
-          ${(() => {
-            const selVec = uiState.selectedUtilityId
-              ? (doc.utilityItems || []).find((u) => u.id === uiState.selectedUtilityId)
-              : null;
-            if (activeTool !== 'utility_vector' && !selVec) return '';
-            const cfg = selVec || uiState.uvecDraft || { grenade: 'smoke', radius: 36, throw_style: 'stand' };
-            const radVal = Math.round(Number(cfg.radius ?? 36));
-            return `<div class="sb-cone-card sb-uvec-card" data-sb-uvec-inspector role="group" aria-label="${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}">
-              <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.uvecInspectorTitle', isFa ? 'تنظیمات بردار پرتاب یوتیلیتی' : 'Utility Throw Vector Controls'))}</h3>
-              <div class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecGrenadeLabel', isFa ? 'نوع نارنجک' : 'Grenade Type'))}</span></span>
-                <div class="sb-uvec-grenades">
-                  ${['smoke', 'flash', 'molotov', 'he'].map((gr) => `<button type="button" class="sb-tool-btn${cfg.grenade === gr ? ' is-active' : ''}" data-sb-uvec-grenade="${gr}" aria-pressed="${cfg.grenade === gr ? 'true' : 'false'}">${esc(trBoard(locale, `stratBoard.tool${gr.charAt(0).toUpperCase()}${gr.slice(1)}`, gr))}</button>`).join('')}
-                </div>
-              </div>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecRadiusLabel', isFa ? 'شعاع اثر' : 'Effect Radius'))}</span><strong class="num dir-ltr" data-sb-uvec-val="radius">${radVal}px</strong></span>
-                <input type="range" class="sb-cone-range" data-sb-uvec-param="radius" min="6" max="120" step="2" value="${radVal}" />
-              </label>
-              <label class="sb-cone-field">
-                <span class="sb-cone-field__head"><span>${esc(trBoard(locale, 'stratBoard.uvecThrowStyleLabel', isFa ? 'روش پرتاب' : 'Throw Style'))}</span></span>
-                <select class="sb-select" data-sb-uvec-param="throw_style">
-                  ${['stand', 'jumpthrow', 'runthrow', 'crouch', 'popflash'].map((ts) => `<option value="${ts}"${cfg.throw_style === ts ? ' selected' : ''}>${ts}</option>`).join('')}
-                </select>
-              </label>
-              ${selVec ? `<button type="button" class="btn btn--ghost btn--sm" data-sb-action="delete-uvec">${esc(trBoard(locale, 'stratBoard.uvecDeleteBtn', isFa ? 'حذف بردار' : 'Delete Vector'))}</button>` : ''}
-              <p class="sb-cone-hint">${esc(trBoard(locale, 'stratBoard.uvecHint', isFa ? 'از نقطهٔ پرتاب بکشید تا محل فرود و شعاع اثر مشخص شود.' : 'Click at throw origin and drag to the landing spot to set blast radius.'))}</p>
-            </div>`;
-          })()}
-
-          <div class="sb-export-card">
-            <h3 class="lineups-spec__label">${esc(trBoard(locale, 'stratBoard.exportHeading', isFa ? 'خروجی و فایل تاکتیک' : 'Export & Strat Files'))}</h3>
-            <div class="sb-export-btns">
-              <button type="button" class="btn btn--primary btn--sm" data-sb-action="export-png">${esc(trBoard(locale, 'stratBoard.exportPng', isFa ? 'ذخیره تصویر PNG' : 'Export PNG'))}</button>
-              <button type="button" class="btn btn--accent-outline btn--sm" data-sb-action="export-json">${esc(trBoard(locale, 'stratBoard.exportJson', isFa ? 'دانلود JSON' : 'Export JSON'))}</button>
-              <label class="btn btn--ghost btn--sm sb-import-lbl">
-                <span>${esc(trBoard(locale, 'stratBoard.importJson', isFa ? 'بارگذاری JSON' : 'Import JSON'))}</span>
-                <input type="file" accept=".json,application/json" data-sb-import-json class="sr-only" />
-              </label>
-            </div>
-            <p class="text-xs text-muted">${esc(
-              trBoard(
-                locale,
-                'stratBoard.elementsCountNote',
-                isFa
-                  ? `${doc.items.length} المان روی نقشه رسم شده است. خروجی PNG شامل نقشه، مسیرها و یادداشت است.`
-                  : `${doc.items.length} element${doc.items.length === 1 ? '' : 's'} placed on board. PNG export includes map, layers, and notes.`,
-                { count: doc.items.length }
-              )
-            )}</p>
-          </div>
+          ${coachSummaryCardHtml}
+          ${notesCardHtml}
+          ${clubSyncCardHtml}
+          ${layersCardHtml}
+          ${coneInspectorHtml}
+          ${uvecInspectorHtml}
+          ${exportCardHtml}
         </aside>
       </div>
     </div>`;
@@ -2861,6 +2974,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     uvecDraft: { grenade: 'smoke', radius: 36, throw_style: 'stand' },
     textPrompt: null,
     textPromptValue: '',
+    isFullscreen: false,
     originalCoachDraftItems: initialIsCoachDraft ? cloneStratItemsSnapshot(initialDocSnap.items) : null,
     coachDraftStatus: initialIsCoachDraft ? 'pending' : '',
     layerVisibility: initialHasBefore && initialDocSnap.compareMode
@@ -2882,6 +2996,12 @@ export function mountStratBoard(hostEl, opts = {}) {
   let sightlineOrigin = null;
   let uvecOrigin = null;
   let sliderUndoBaseDoc = null;
+  let pendingStageTap = null;
+
+  const syncBodyFullscreenClass = (open) => {
+    if (typeof document === 'undefined' || !document.body?.classList?.toggle) return;
+    document.body.classList.toggle('is-sb-fullscreen-open', Boolean(open));
+  };
 
   const getLocaleVal = () => (typeof opts.getLocale === 'function' ? opts.getLocale() : getLocale());
 
@@ -2932,6 +3052,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     const selEnd = keepFocusSel ? activeEl.selectionEnd : null;
 
     syncFromHistory();
+    syncBodyFullscreenClass(Boolean(uiState.isFullscreen));
     hostEl.innerHTML = renderStratBoardHtml(uiState, getLocaleVal());
 
     if (keepFocusSel) {
@@ -2957,12 +3078,18 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   const onPointerDown = (ev) => {
     const stage = ev.target?.closest?.('[data-sb-stage]');
-    if (!stage) return;
+    if (!stage) {
+      pendingStageTap = null;
+      return;
+    }
     if (ev.button !== undefined && ev.button !== 0 && ev.pointerType === 'mouse') return;
 
     const pt = getStageCoords(ev);
     if (!pt) return;
     ev.preventDefault();
+    pendingStageTap = !uiState.isFullscreen
+      ? { ts: Date.now(), startX: Number(ev.clientX ?? 0), startY: Number(ev.clientY ?? 0), mutated: false }
+      : null;
 
     activePointerId = ev.pointerId ?? 'mouse';
     const svgEl = stage.querySelector('.cs2-sb-svg');
@@ -3137,6 +3264,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     if (uiState.activeTool === 'eraser') {
       const hit = findStratItemAtPoint(uiState.doc.items, pt.x, pt.y, level, hitRadius);
       if (hit) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => ({ ...d, items: d.items.filter((it) => it.id !== hit.id) }));
         if (uiState.selectedItemId === hit.id) uiState.selectedItemId = '';
         render();
@@ -3147,6 +3275,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         ? findUtilityVectorAtPoint(uiState.doc.utilityItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       if (uvecHit) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => {
           const nextVecs = (d.utilityItems || []).filter((u) => u.id !== uvecHit.id);
           const { utilityItems: _old, ...rest } = d;
@@ -3161,6 +3290,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         ? findSightlineAtPoint(uiState.doc.sightlineItems || [], pt.x, pt.y, level, vecHitRadius)
         : null;
       if (coneHit) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => {
           const nextCones = (d.sightlineItems || []).filter((s) => s.id !== coneHit.id);
           const { sightlineItems: _old, ...rest } = d;
@@ -3174,6 +3304,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     if (uiState.activeTool === 'text') {
+      if (pendingStageTap) pendingStageTap.mutated = true;
       uiState.textPrompt = { x: pt.x, y: pt.y, level };
       uiState.textPromptValue = '';
       activePointerId = null;
@@ -3184,6 +3315,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     if (uiState.activeTool === 'token') {
+      if (pendingStageTap) pendingStageTap.mutated = true;
       const tkLabel = uiState.activeToken || 'T1';
       history.commit((d) => {
         const nextItems = d.items.filter(
@@ -3209,6 +3341,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     if (['smoke', 'flash', 'molotov', 'he'].includes(uiState.activeTool)) {
+      if (pendingStageTap) pendingStageTap.mutated = true;
       const utilKind = uiState.activeTool;
       history.commit((d) => ({
         ...d,
@@ -3225,6 +3358,13 @@ export function mountStratBoard(hostEl, opts = {}) {
   const onPointerMove = (ev) => {
     if (activePointerId === null) return;
     if (ev.pointerId != null && ev.pointerId !== activePointerId) return;
+    if (pendingStageTap && !pendingStageTap.mutated) {
+      const movedPx = Math.hypot(
+        Number(ev.clientX ?? pendingStageTap.startX) - pendingStageTap.startX,
+        Number(ev.clientY ?? pendingStageTap.startY) - pendingStageTap.startY
+      );
+      if (movedPx > 8) pendingStageTap.mutated = true;
+    }
     const pt = getStageCoords(ev);
     if (!pt) return;
 
@@ -3313,9 +3453,16 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
   };
 
-  const finishPointer = () => {
+  const finishPointer = (ev) => {
     if (activePointerId === null) return;
     activePointerId = null;
+    if (pendingStageTap && ev && !pendingStageTap.mutated) {
+      const upDist = Math.hypot(
+        Number(ev.clientX ?? pendingStageTap.startX) - pendingStageTap.startX,
+        Number(ev.clientY ?? pendingStageTap.startY) - pendingStageTap.startY
+      );
+      if (upDist > 8) pendingStageTap.mutated = true;
+    }
 
     if (uiState.activeTool === 'arrow') {
       const raw = simplifyStrokePoints(arrowPoints, 10);
@@ -3325,6 +3472,7 @@ export function mountStratBoard(hostEl, opts = {}) {
         const first = raw[0];
         const last = raw[raw.length - 1];
         if (Math.hypot(last.x - first.x, last.y - first.y) >= 12) {
+          if (pendingStageTap) pendingStageTap.mutated = true;
           history.commit((d) => ({
             ...d,
             items: [
@@ -3348,6 +3496,11 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     if (uiState.activeTool === 'utility_vector' && uvecOrigin && uiState.draftUtilityVector) {
+      const dragSpan = Math.hypot(
+        (uiState.draftUtilityVector.landing?.x ?? uvecOrigin.x) - uvecOrigin.x,
+        (uiState.draftUtilityVector.landing?.y ?? uvecOrigin.y) - uvecOrigin.y
+      );
+      if (dragSpan >= 6 && pendingStageTap) pendingStageTap.mutated = true;
       const vec = sanitizeUtilityVectorItem(
         {
           ...uiState.draftUtilityVector,
@@ -3357,7 +3510,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       );
       uvecOrigin = null;
       uiState.draftUtilityVector = null;
-      if (vec) {
+      if (vec && (uiState.isFullscreen || dragSpan >= 6)) {
         history.commit((d) => ({
           ...d,
           utilityItems: [...(d.utilityItems || []), vec].slice(0, STRAT_LIMITS.maxUtilityVectors),
@@ -3380,7 +3533,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       );
       sightlineOrigin = null;
       uiState.draftSightline = null;
-      if (cone) {
+      if (cone && (uiState.isFullscreen || pendingStageTap?.mutated)) {
         uiState.sightlineDraft = {
           angle_deg: cone.angle_deg,
           fov_deg: cone.fov_deg,
@@ -3406,6 +3559,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       dragStartPt = null;
       dragOrigPos = null;
       if (didDragMove && movedItem) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => ({
           ...d,
           items: d.items.map((it) => (it.id === draggedId ? movedItem : it)),
@@ -3423,6 +3577,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       dragStartPt = null;
       dragOrigVec = null;
       if (didDragMove && movedVec) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => ({
           ...d,
           utilityItems: (d.utilityItems || []).map((u) => (u.id === draggedId ? movedVec : u)),
@@ -3440,6 +3595,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       dragStartPt = null;
       dragOrigPos = null;
       if (didDragMove && movedCone) {
+        if (pendingStageTap) pendingStageTap.mutated = true;
         history.commit((d) => ({
           ...d,
           sightlineItems: (d.sightlineItems || []).map((s) => (s.id === draggedId ? movedCone : s)),
@@ -3512,6 +3668,9 @@ export function mountStratBoard(hostEl, opts = {}) {
   const onClick = async (ev) => {
     const target = ev.target;
     if (!target || !target.closest) return;
+
+    const tap = pendingStageTap;
+    pendingStageTap = null;
 
     const stepBtn = target.closest('[data-sb-coach-step]');
     if (stepBtn) {
@@ -3689,10 +3848,27 @@ export function mountStratBoard(hostEl, opts = {}) {
     }
 
     const actBtn = target.closest('[data-sb-action]');
-    if (!actBtn) return;
+    if (!actBtn) {
+      if (!uiState.isFullscreen) {
+        const clickedOnStageWrap = Boolean(target.closest('[data-sb-stage-wrap], [data-sb-stage]'));
+        const detachedHostClick = ev.target === hostEl && tap && (Date.now() - tap.ts) < 1200;
+        const isInteractiveChild = Boolean(target.closest('button, a, input, select, textarea, label'));
+        if (!isInteractiveChild && (!tap || !tap.mutated) && (clickedOnStageWrap || detachedHostClick)) {
+          uiState.isFullscreen = true;
+          render();
+        }
+      }
+      return;
+    }
     const act = actBtn.getAttribute('data-sb-action');
     const loc = getLocaleVal();
     const isFa = loc === 'fa';
+
+    if (act === 'toggle-fullscreen') {
+      uiState.isFullscreen = !uiState.isFullscreen;
+      render();
+      return;
+    }
 
     if (act === 'undo') {
       const restored = history.undo();
@@ -4193,6 +4369,10 @@ export function mountStratBoard(hostEl, opts = {}) {
       uiState.textPrompt = null;
       uiState.textPromptValue = '';
       render();
+    } else if (ev.key === 'Escape' && uiState.isFullscreen) {
+      ev.preventDefault?.();
+      uiState.isFullscreen = false;
+      render();
     }
   };
 
@@ -4332,9 +4512,19 @@ export function mountStratBoard(hostEl, opts = {}) {
       }
       render();
     },
+    isFullscreen: () => Boolean(uiState.isFullscreen),
+    setFullscreen: (nextOpen) => {
+      const targetOpen = Boolean(nextOpen);
+      if (Boolean(uiState.isFullscreen) !== targetOpen) {
+        uiState.isFullscreen = targetOpen;
+        render();
+      }
+      return Boolean(uiState.isFullscreen);
+    },
     refreshLocale: () => render(),
     unmount: () => {
       disposed = true;
+      syncBodyFullscreenClass(false);
       hostEl.removeEventListener('pointerdown', onPointerDown);
       hostEl.removeEventListener('pointermove', onPointerMove);
       hostEl.removeEventListener('pointerup', finishPointer);
