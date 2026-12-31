@@ -68,6 +68,7 @@ import {
   resolveCoachSpacePolicy,
   buildAuthorizedCoachMatchCatalog,
 } from '../services/gemini.js';
+import { synthesizeAndCompileStratHandoff } from '../services/ai-tools/strat-handoff-compiler.js';
 import {
   sanitizePlayerCalibrationContext,
   buildCalibrationPromptLine,
@@ -2684,4 +2685,61 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       }
     }
   });
+
+  policy.post(
+    '/api/ai/compile-strat-handoff',
+    {
+      access: 'solo_owner',
+      rateLimitProfile: 'tools',
+      maxBodyBytes: 256 * 1024,
+      description: 'Deterministic v8.0 Strat Board handoff compiler (A*, Nav-Grid, Before/After grounding)',
+    },
+    async (req, res, next) => {
+      const locale = resolveRequestLocale(req);
+      try {
+        const auth = req.authContext;
+        if (auth.mustChangePassword) {
+          throw createError(tServer(locale, 'mustChangePassword'), 403);
+        }
+
+        const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+        const rawDataSource = clean(body.dataSource || (body.target === 'club_lobby' ? 'group' : 'personal'), 16).toLowerCase();
+        const requestedTarget = clean(body.stratTarget || body.target || '', 32).toLowerCase();
+        const spacePolicy = resolveCoachSpacePolicy(auth, rawDataSource, requestedTarget);
+        if (spacePolicy.explicitClubTargetRejected) {
+          throw createError(tServer(locale, 'publicLobbyForbidden'), 403);
+        }
+
+        const scope =
+          spacePolicy.coachingMode === 'lobby_5v5' && requestedTarget === 'club_lobby'
+            ? 'club'
+            : 'solo';
+
+        let dynamicClubTerms = [];
+        if (scope === 'solo') {
+          try {
+            const data = auth.data || (await loadCurrentAppData());
+            dynamicClubTerms = extractDynamicClubTerms(data);
+          } catch {}
+        }
+
+        const coachSceneContext = sanitizeCoachSceneContext(body.coachSceneContext, { defaultLocale: locale });
+        const compiled = synthesizeAndCompileStratHandoff({
+          payload: body,
+          coachSceneContext,
+          scope,
+          locale,
+          dynamicClubTerms,
+        });
+
+        res.json({
+          ...compiled,
+          scope,
+          locale,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 }

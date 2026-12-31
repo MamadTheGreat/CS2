@@ -51,6 +51,7 @@ import {
   applyCoachDraftToSuggestedLayer,
   buildStratSceneFromReplayMoment,
   convertCoachStratDiagramToBoardDoc,
+  convertStratV1ToV2,
   setPendingStratBoardDraft,
 } from '../components/strat-board.js';
 import { addPracticeTodos } from '../components/todo-card.js';
@@ -77,6 +78,7 @@ import {
   VERDICT_SCOPES,
   buildLocalFallbackRecap,
   buildMistakeCoachPrompt,
+  buildMistakeSceneSnapshot,
   buildMistakeStratHandoffDraft,
   buildMistakeTodoEntry,
   computePlayerHsPct,
@@ -490,6 +492,7 @@ export async function mount(ctx) {
     localState.activeMatch = resolveMatchRecordById(matchId);
   };
 
+  let stratHandoffInFlight = false;
   const openStratBoardFromMatchHandoff = (
     stratDraft,
     activeCmOrEvent = null,
@@ -630,12 +633,96 @@ export async function mount(ctx) {
     const nextUrl = isClubTarget
       ? '/lobby/strats'
       : `/lineups?tab=board&map=${encodeURIComponent(mapSlug)}`;
-    const activeRouter = ctx?.router || window.CS2Router;
-    if (activeRouter && typeof activeRouter.navigate === 'function') {
-      void activeRouter.navigate(nextUrl);
-    } else if (typeof window !== 'undefined' && window.location?.assign) {
-      window.location.assign(nextUrl);
+    const navigateToBoard = () => {
+      const activeRouter = ctx?.router || window.CS2Router;
+      if (activeRouter && typeof activeRouter.navigate === 'function') {
+        void activeRouter.navigate(nextUrl);
+      } else if (typeof window !== 'undefined' && window.location?.assign) {
+        window.location.assign(nextUrl);
+      }
+    };
+
+    const sceneSnap = rawDraft?.sceneSnapshot || cmOrEv?.sceneSnapshot || null;
+    const roundNum = extraOpts.roundNumber ?? cmOrEv?.roundNumber ?? cmOrEv?.round_number ?? srcCtx.roundNumber ?? null;
+    const tickVal = extraOpts.tick ?? cmOrEv?.tick ?? srcCtx.tick ?? null;
+    const secVal = extraOpts.sec ?? cmOrEv?.elapsedSec ?? cmOrEv?.time_sec ?? cmOrEv?.sec ?? srcCtx.sec ?? null;
+    const mistakeCodeVal = extraOpts.mistakeCode || cmOrEv?.mistakeCode || cmOrEv?.mistake_code || srcCtx.mistakeCode || null;
+    const calloutVal = extraOpts.callout || cmOrEv?.callout || srcCtx.callout || null;
+    const levelVal = finalDoc.level || rawDraft?.level || cmOrEv?.level || sceneSnap?.level || null;
+
+    if (!isAuthenticated() || stratHandoffInFlight) {
+      navigateToBoard();
+      return;
     }
+
+    stratHandoffInFlight = true;
+    const coachSceneCtx = buildCoachSceneContext({
+      source_page: sourcePage,
+      matchId: matchRefId || srcCtx.matchId || null,
+      mapName: resolvedMap || mapSlug,
+      roundNumber: roundNum,
+      tick: tickVal,
+      sec: secVal,
+      mistakeCode: mistakeCodeVal,
+      criticalMomentId: extraOpts.criticalMomentId || cmOrEv?.id || cmOrEv?.criticalMomentId || srcCtx.criticalMomentId || null,
+      focusPlayerId: focusPlayerId ? String(focusPlayerId) : null,
+      callout: calloutVal,
+      level: levelVal,
+      ...(sceneSnap ? { sceneSnapshot: sceneSnap } : {}),
+      locale: getLocale(),
+    });
+
+    const compilePromise = rpc('aiCompileStratHandoff', {
+      mapSlug,
+      side: finalDoc.side || rawDraft?.side || 'T',
+      title: finalDoc.title || extraOpts.title || rawDraft?.title || '',
+      notes: finalDoc.notes || extraOpts.notes || rawDraft?.summary || '',
+      mistakeCode: mistakeCodeVal || undefined,
+      callout: calloutVal || undefined,
+      level: levelVal || undefined,
+      target: isClubTarget ? 'club_lobby' : 'personal',
+      dataSource: m?.isClubMatch ? 'group' : 'personal',
+      coachSceneContext: coachSceneCtx,
+    });
+    const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
+
+    void Promise.race([compilePromise, timeoutPromise])
+      .then((res) => {
+        if (res && res.ok && res.compiledBoardDoc) {
+          const baseV2 = convertStratV1ToV2(finalDoc, { defaultScope: scope });
+          const compV2 = convertStratV1ToV2(res.compiledBoardDoc, { defaultScope: scope });
+          const compGroundedTokens = compV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
+          const baseTokens = baseV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
+          const useCompiledActual = compGroundedTokens > 0 && compGroundedTokens >= baseTokens;
+          const mergedDoc = {
+            ...baseV2,
+            ...compV2,
+            scope,
+            layers: {
+              ...compV2.layers,
+              actual: useCompiledActual ? compV2.layers.actual : baseV2.layers.actual,
+              utility: useCompiledActual
+                ? compV2.layers.utility
+                : (compV2.layers.utility?.length ? compV2.layers.utility : baseV2.layers.utility),
+              sightlines: useCompiledActual
+                ? compV2.layers.sightlines
+                : (compV2.layers.sightlines?.length ? compV2.layers.sightlines : baseV2.layers.sightlines),
+            },
+            ...(compV2.coaching_summary ? { coaching_summary: compV2.coaching_summary } : {}),
+            ...(compV2.grounding_report ? { grounding_report: compV2.grounding_report } : {}),
+            compare_mode: compV2.compare_mode || 'overlay',
+            is_coach_draft: true,
+          };
+          setPendingStratBoardDraft(mergedDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+        }
+      })
+      .catch(() => {
+        // Fallback to synchronous client finalDoc already queued in pending draft
+      })
+      .finally(() => {
+        stratHandoffInFlight = false;
+        navigateToBoard();
+      });
   };
 
   const renderRadarIntoHost = async () => {
@@ -2022,6 +2109,14 @@ export async function mount(ctx) {
       if (prompt) {
         const m = localState.activeMatch;
         const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
+        const mistSnap = buildMistakeSceneSnapshot(
+          found,
+          localState.deepDoc,
+          localState.overviewDoc,
+          metrics.focusPlayer,
+          m,
+          { focusPlayerId: viewerFocusId || found.player_id || null }
+        );
         openChatWithPrompt({
           prompt,
           coachSceneContext: buildCoachSceneContext({
@@ -2037,6 +2132,7 @@ export async function mount(ctx) {
             callout: found.area_callout || found.zone || null,
             level: found.level || found.evidence?.level || null,
             utilityImpactTier: found.utility_impact_tier || null,
+            ...(mistSnap ? { sceneSnapshot: mistSnap } : {}),
             locale,
           }),
           context: {
@@ -2387,8 +2483,8 @@ export async function mount(ctx) {
         const mapLabel = formatMapLabel(m.mapName);
         const prompt =
           getLocale() === 'fa'
-            ? `مهم‌ترین زون‌های مرگ و درگیری من روی ${mapLabel} در بازی ${m.team1Score}:${m.team2Score} را تحلیل کن و یک تغییر تاکتیکی بده.`
-            : `Analyze my key kill and death zones on ${mapLabel} (${m.team1Score}:${m.team2Score}) and give one tactical adjustment.`;
+            ? `مهم‌ترین زون‌های مرگ و درگیری من روی ${mapLabel} در بازی ${m.team1Score}:${m.team2Score} را تحلیل کن، یک تغییر تاکتیکی بده و اگر الگوی مکانی مشخص است چیدمان اصلاحی آن را روی تخته تاکتیک رسم کن.`
+            : `Analyze my key kill and death zones on ${mapLabel} (${m.team1Score}:${m.team2Score}), give one tactical adjustment, and draw the corrective setup on the Strat Board if localized.`;
         const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
         openChatWithPrompt({
           prompt,
@@ -2425,8 +2521,8 @@ export async function mount(ctx) {
         const kda = `${m.stats?.kills ?? 0}/${m.stats?.deaths ?? 0}/${m.stats?.assists ?? 0}`;
         const prompt =
           getLocale() === 'fa'
-            ? `این بازی روی ${mapLabel} با نتیجه ${m.team1Score}:${m.team2Score} و آمار ${kda} (ADR ${m.stats?.adr ?? 0}) را تحلیل کن و ۲ نکتهٔ عملی بده.`
-            : `Analyze this ${mapLabel} match (${m.team1Score}:${m.team2Score}, ${kda}, ADR ${m.stats?.adr ?? 0}) and give 2 concrete adjustments.`;
+            ? `این بازی روی ${mapLabel} با نتیجه ${m.team1Score}:${m.team2Score} و آمار ${kda} (ADR ${m.stats?.adr ?? 0}) را تحلیل کن، ۲ نکتهٔ عملی بده و برای مهم‌ترین نقطهٔ ضعف یک چیدمان اصلاحی روی تخته تاکتیک رسم کن.`
+            : `Analyze this ${mapLabel} match (${m.team1Score}:${m.team2Score}, ${kda}, ADR ${m.stats?.adr ?? 0}), give 2 concrete adjustments, and draw a corrective Strat Board diagram for my biggest positional leak.`;
         const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
         openChatWithPrompt({
           prompt,
@@ -3336,9 +3432,17 @@ export async function mount(ctx) {
       if (ev.target.closest?.('[data-tp-ask]')) {
         const mapLabel = formatMapLabel(match.mapName);
         const reasonSummary = localizedClauses.join('، ');
+        const tpTick = tpObj?.tick ?? tpObj?.event_tick ?? rObj?.turning_point_tick ?? null;
+        const tpSnap = buildMistakeSceneSnapshot(null, localState.deepDoc, localState.overviewDoc, metrics.focusPlayer, match, {
+          roundNumber: roundNum || null,
+          tick: tpTick,
+          callout: callout || null,
+          side: side || null,
+          bombPlantPos: rObj?.bomb_plant_radar_position || null,
+        });
         const prompt = isFa
-          ? `نقطهٔ عطف راند ${roundNum} در مپ ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `، برنده ${side}` : ''}${callout ? `، پلنت در ${callout}` : ''}) با دلیل «${reasonSummary}» را تحلیل کن و بگو در چنین راندی چه تصمیم تاکتیکی بهتر است؟`
-          : `Analyze Round ${roundNum} turning point on ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `, ${side} win` : ''}${callout ? `, plant at ${callout}` : ''}) — reason: "${rawReason || reasonSummary}". What tactical decision matters most here?`;
+          ? `نقطهٔ عطف راند ${roundNum} در مپ ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `، برنده ${side}` : ''}${callout ? `، پلنت در ${callout}` : ''}) با دلیل «${reasonSummary}» را تحلیل کن، بگو در چنین راندی چه تصمیم تاکتیکی بهتر است و پلن اصلاحی آن را روی تخته تاکتیک رسم کن.`
+          : `Analyze Round ${roundNum} turning point on ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `, ${side} win` : ''}${callout ? `, plant at ${callout}` : ''}) — reason: "${rawReason || reasonSummary}". What tactical decision matters most here, and draw the corrective plan on the Strat Board.`;
         closeModal();
         const _mid = String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || ''));
         openChatWithPrompt({
@@ -3348,8 +3452,10 @@ export async function mount(ctx) {
             matchId: _mid || null,
             mapName: match.mapName || null,
             roundNumber: roundNum || null,
+            tick: tpSnap?.tick ?? tpTick ?? null,
             callout: callout || null,
             roundOutcomeReason: rObj?.round_outcome_reason || null,
+            ...(tpSnap ? { sceneSnapshot: tpSnap } : {}),
             locale: isFa ? 'fa' : 'en',
           }),
           context: {

@@ -2784,8 +2784,8 @@
     if (pt.count > 1) parts.push(`×${pt.count}`);
     const metaStr = parts.join(' | ');
     const prompt = isFa
-      ? `این رویداد روی رادار مپ ${mapLabel} را تحلیل کن: نوع رویداد «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. از نظر پوزیشنینگ، تصمیم‌گیری و تایمینگ چه نکته‌ای داشت و دفعه بعد چطور بهتر بازی کنم؟`
-      : `Analyze this 2D radar event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. What went right or wrong in positioning, timing, or utility, and how should I adjust next time?`;
+      ? `این رویداد روی رادار مپ ${mapLabel} را تحلیل کن: نوع رویداد «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. از نظر پوزیشنینگ، تصمیم‌گیری و تایمینگ چه نکته‌ای داشت، دفعه بعد چطور بهتر بازی کنم و نقشهٔ اصلاحی آن را روی تخته تاکتیک رسم کن.`
+      : `Analyze this 2D radar event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. What went right or wrong in positioning, timing, or utility, how should I adjust next time, and draw a corrective diagram on the Strat Board.`;
     const radarFocus = {
       mapKey: dataset?.mapKey || '',
       mapLabel,
@@ -2795,6 +2795,17 @@
       roundNumber: pt.round_number || null,
       weapon: pt.weapon || null,
     };
+    const evSnap = buildCompactLiveSceneSnapshot({
+      mapKey: dataset?.mapKey || mapLabel,
+      level: pt.level || (viewState?.levelFilter === 'upper' || viewState?.levelFilter === 'lower' ? viewState.levelFilter : null),
+      roundNumber: pt.round_number,
+      tick: pt.tick,
+      sec: pt.sec,
+      focusPlayerId: viewState?.focusScope === 'player' ? (dataset?.focusPlayerId || opts.focusPlayerId || null) : null,
+      selectedEvent: evInfo,
+      rawRound: opts.rawRound || null,
+      quantization: opts.quantization,
+    });
     const coachSceneContext = {
       schema_version: '6.0.0',
       source_page: opts.sourcePage || 'radar_overview',
@@ -2813,6 +2824,7 @@
       roundOutcomeReason: pt.round_outcome_reason || null,
       criticalMomentId: pt.critical_moment_id || null,
       nearbyEvents: [],
+      ...(evSnap ? { sceneSnapshot: evSnap } : {}),
       locale: isFa ? 'fa' : 'en',
     };
     return { prompt: prompt.slice(0, 880), displayText: `${typeEn} @ ${zone}`, radarFocus, coachSceneContext };
@@ -2847,8 +2859,8 @@
     }
     const metaStr = parts.join(' | ');
     const prompt = isFa
-      ? `جای‌گیری (پوزیشنینگ) من در این رویداد روی مپ ${mapLabel} را بررسی کن: «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. آیا جای‌گیری من درست بود یا اشتباه؟ دقیق توضیح بده چطور این جای‌گیری باعث این نتیجه شد و در موقعیت مشابه چه زاویه یا جای‌گیری بهتری بگیرم؟`
-      : `Analyze my positioning in this event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. Was my positioning right or wrong? Explain how it led to this outcome and what better angle or position I should take next time.`;
+      ? `جای‌گیری (پوزیشنینگ) من در این رویداد روی مپ ${mapLabel} را بررسی کن: «${typeFa}» در زون «${zone}»${metaStr ? ` (${metaStr})` : ''}. آیا جای‌گیری درست بود؟ بگو چطور باعث این نتیجه شد و زاویه و مسیر اصلاحی آن را روی تخته تاکتیک رسم کن.`
+      : `Analyze my positioning in this event on ${mapLabel}: ${typeEn} at "${zone}"${metaStr ? ` (${metaStr})` : ''}. Was my positioning right? Explain how it led to this outcome and draw the corrective angle/path on the Strat Board.`;
     const radarFocus = {
       mapKey: dataset?.mapKey || '',
       mapLabel,
@@ -2859,6 +2871,17 @@
       weapon: pt.weapon || null,
       focus: 'positioning',
     };
+    const posSnap = buildCompactLiveSceneSnapshot({
+      mapKey: dataset?.mapKey || mapLabel,
+      level: pt.level || (viewState?.levelFilter === 'upper' || viewState?.levelFilter === 'lower' ? viewState.levelFilter : null),
+      roundNumber: pt.round_number,
+      tick: pt.tick,
+      sec: pt.sec,
+      focusPlayerId: viewState?.focusScope === 'player' ? (dataset?.focusPlayerId || opts.focusPlayerId || null) : null,
+      selectedEvent: evInfo,
+      rawRound: opts.rawRound || null,
+      quantization: opts.quantization,
+    });
     const coachSceneContext = {
       schema_version: '6.0.0',
       source_page: opts.sourcePage || 'radar_overview',
@@ -2877,6 +2900,7 @@
       roundOutcomeReason: pt.round_outcome_reason || null,
       criticalMomentId: pt.critical_moment_id || null,
       nearbyEvents: [],
+      ...(posSnap ? { sceneSnapshot: posSnap } : {}),
       locale: isFa ? 'fa' : 'en',
     };
     return { prompt: prompt.slice(0, 920), displayText: `${isFa ? 'جای‌گیری' : 'Positioning'}: ${typeEn} @ ${zone}`, radarFocus, coachSceneContext };
@@ -4567,6 +4591,239 @@
     };
   }
 
+  function buildCompactLiveSceneSnapshot(opts = {}) {
+    const mapKey = normalizeMapKey(opts.mapKey || opts.mapSlug || opts.mapName || '') || null;
+    const mapSlug = mapKey ? mapKey.replace(/^de_/, '') : null;
+    const isMultiLevel = Boolean(mapKey && MAP_RADAR_META[mapKey] && MAP_RADAR_META[mapKey].z_threshold !== null);
+    const normLvl = (v) => (isMultiLevel && String(v || '').toLowerCase() === 'lower' ? 'lower' : 'upper');
+    const roundNumber = opts.roundNumber != null && Number.isFinite(Number(opts.roundNumber)) && Number(opts.roundNumber) >= 1
+      ? Math.min(200, Math.round(Number(opts.roundNumber)))
+      : null;
+    const tick = opts.tick != null && Number.isFinite(Number(opts.tick)) && Number(opts.tick) >= 0
+      ? Math.round(Number(opts.tick))
+      : null;
+    const sec = opts.sec != null && Number.isFinite(Number(opts.sec)) && Number(opts.sec) >= 0
+      ? Math.round(Number(opts.sec) * 10) / 10
+      : null;
+    const focusPidRaw = opts.focusPlayerId ? String(opts.focusPlayerId).trim() : null;
+    const focusKey = focusPidRaw ? stripSteamIdPrefix(focusPidRaw).toLowerCase() : '';
+    const defaultLevel = normLvl(opts.level);
+
+    const frame = opts.frameOrMoment && typeof opts.frameOrMoment === 'object' ? opts.frameOrMoment : null;
+    const rawRound = opts.rawRound && typeof opts.rawRound === 'object' ? opts.rawRound : null;
+    const selEv = opts.selectedEvent && typeof opts.selectedEvent === 'object' ? opts.selectedEvent : null;
+
+    const players = [];
+    const seenPid = new Set();
+    let focusPlayer = null;
+    let bomb = null;
+    const activeUtility = [];
+
+    const pushPlayer = (raw, explicitFocus = false) => {
+      if (!raw || players.length >= 10) return;
+      const side = String(raw.side || '').trim().toUpperCase();
+      if (side !== 'CT' && side !== 'T') return;
+      const hpVal = raw.hp != null && Number.isFinite(Number(raw.hp)) ? Math.round(Number(raw.hp)) : null;
+      if (raw.alive === false || (hpVal !== null && hpVal <= 0)) return;
+      const rx = clampCoord(raw.radarX ?? raw.radar_x ?? raw.radarPos?.radar_x ?? raw.x);
+      const ry = clampCoord(raw.radarY ?? raw.radar_y ?? raw.radarPos?.radar_y ?? raw.y);
+      if (rx === null || ry === null) return;
+      const pid = raw.playerId || raw.player_id ? String(raw.playerId || raw.player_id).trim().slice(0, 80) : null;
+      const pKey = pid ? stripSteamIdPrefix(pid).toLowerCase() : '';
+      if (pKey && seenPid.has(pKey)) return;
+      if (pKey) seenPid.add(pKey);
+      const isFocus = Boolean(explicitFocus || (focusKey && pKey && pKey === focusKey));
+      const lvl = normLvl(raw.level ?? raw.radarPos?.level ?? defaultLevel);
+      const entry = {
+        slotLabel: String(raw.slotLabel || '').slice(0, 16) || undefined,
+        ...(pid ? { playerId: pid } : {}),
+        side,
+        radarX: rx,
+        radarY: ry,
+        level: lvl,
+        ...(raw.yaw != null && Number.isFinite(Number(raw.yaw)) ? { yawDeg: Math.round(Number(raw.yaw) * 10) / 10 } : {}),
+        ...(hpVal !== null ? { hp: hpVal } : {}),
+        isBombCarrier: Boolean(raw.isBombCarrier || raw.hasBomb),
+        ...(raw.activeWeapon ? { activeWeapon: String(raw.activeWeapon).slice(0, 32) } : {}),
+        ...(raw.callout ? { callout: String(raw.callout).slice(0, 48) } : {}),
+      };
+      players.push(entry);
+      if (isFocus && !focusPlayer) {
+        focusPlayer = {
+          playerId: pid || focusPidRaw || 'focus',
+          side,
+          radarX: rx,
+          radarY: ry,
+          ...(entry.yawDeg !== undefined ? { yawDeg: entry.yawDeg } : {}),
+          ...(hpVal !== null ? { hp: hpVal } : {}),
+          ...(entry.activeWeapon ? { activeWeapon: entry.activeWeapon } : {}),
+          ...(opts.callout || entry.callout ? { callout: String(opts.callout || entry.callout).slice(0, 48) } : {}),
+          ...(raw.inventory && typeof raw.inventory === 'object' ? { inventory: raw.inventory } : {}),
+        };
+      }
+    };
+
+    if (Array.isArray(frame?.players) && frame.players.length > 0) {
+      for (const fp of frame.players) pushPlayer(fp, false);
+    } else if (Array.isArray(rawRound?.snapshots_by_player) && rawRound.snapshots_by_player.length > 0 && tick !== null && mapKey) {
+      const sampleTick = Math.max(0, tick - 8);
+      const qUnits = Number.isFinite(Number(opts.quantization)) && Number(opts.quantization) > 0
+        ? Number(opts.quantization)
+        : DEFAULT_REPLAY_QUANTIZATION;
+      for (const ps of rawRound.snapshots_by_player) {
+        if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+        let bestRow = null;
+        let bestDiff = Infinity;
+        for (const r of ps.rows) {
+          const rTick = toFinite(r?.[0]);
+          if (rTick === null) continue;
+          const d = Math.abs(rTick - sampleTick);
+          if (d < bestDiff) {
+            bestDiff = d;
+            bestRow = r;
+          }
+        }
+        if (!bestRow || bestDiff > 320) continue;
+        const rawX = toFinite(bestRow[1]);
+        const rawY = toFinite(bestRow[2]);
+        const rawZ = toFinite(bestRow[3]);
+        const pt = rawX !== null && rawY !== null
+          ? worldToRadarPoint(mapKey, rawX * qUnits, rawY * qUnits, rawZ !== null ? rawZ * qUnits : null)
+          : null;
+        if (!pt) continue;
+        const hp = bestRow.length > 6 ? toFinite(bestRow[6]) : null;
+        if (bestRow[8] === false || bestRow[8] === 0 || (hp !== null && hp <= 0)) continue;
+        pushPlayer(
+          {
+            playerId: ps.player_id,
+            side: ps.side,
+            radarX: pt.radar_x,
+            radarY: pt.radar_y,
+            level: pt.level || defaultLevel,
+            yaw: toFinite(bestRow[4]) !== null ? Number(bestRow[4]) / 10 : null,
+            hp: hp !== null ? Math.round(hp) : null,
+            activeWeapon: bestRow[9] ? String(bestRow[9]) : null,
+            isBombCarrier: Boolean(bestRow[14]),
+            inventory: bestRow[12] || null,
+          },
+          false
+        );
+      }
+    }
+
+    if (selEv && selEv.point && typeof selEv.point === 'object') {
+      const pt = selEv.point;
+      const evType = String(selEv.type || '').toLowerCase();
+      const rx = clampCoord(pt.radar_x ?? pt.x);
+      const ry = clampCoord(pt.radar_y ?? pt.y);
+      const evLvl = normLvl(pt.level || defaultLevel);
+      if (rx !== null && ry !== null) {
+        if (evType === 'bomb_plants') {
+          bomb = { state: 'planted', radarX: rx, radarY: ry, level: evLvl, ...(pt.area_callout ? { callout: String(pt.area_callout).slice(0, 48) } : {}) };
+          if (!players.length) {
+            pushPlayer({ playerId: pt.actor_id || 'planter', side: 'T', radarX: rx, radarY: ry, level: evLvl, isBombCarrier: true, callout: pt.area_callout }, true);
+          }
+        } else if (evType === 'utility') {
+          const sub = normalizeUtilitySubtype(pt.utility_subtype || pt.utility_type);
+          const uKind = sub === 'smokegrenade' ? 'smoke' : sub === 'molotov_inc' ? 'molotov' : sub === 'flashbang' ? 'flash' : 'he';
+          activeUtility.push({ kind: uKind, radarX: rx, radarY: ry, level: evLvl, radiusPx: uKind === 'smoke' ? 28 : 22 });
+          const ox = clampCoord(pt.origin_x);
+          const oy = clampCoord(pt.origin_y);
+          if (!players.length && ox !== null && oy !== null) {
+            pushPlayer({ playerId: pt.actor_id || 'thrower', side: String(pt.side || 'T').toUpperCase(), radarX: ox, radarY: oy, level: evLvl, callout: pt.origin_callout || pt.area_callout }, true);
+          }
+        } else if (!players.length) {
+          const actSide = String(pt.side || (evType === 'deaths' ? 'CT' : 'T')).toUpperCase();
+          pushPlayer({ playerId: pt.actor_id || focusPidRaw || 'focus', side: actSide, radarX: rx, radarY: ry, level: evLvl, callout: pt.area_callout }, true);
+          const cx = clampCoord(pt.counterpart_x);
+          const cy = clampCoord(pt.counterpart_y);
+          if (cx !== null && cy !== null) {
+            pushPlayer({ playerId: pt.victim_id || pt.counterpart_id || 'counterpart', side: actSide === 'CT' ? 'T' : 'CT', radarX: cx, radarY: cy, level: evLvl, callout: pt.counterpart_callout }, false);
+          }
+        }
+      }
+    }
+
+    if (!players.length && opts.moment?.radar_position) {
+      const mpt = opts.moment.radar_position;
+      const rx = clampCoord(mpt.radar_x ?? mpt.x);
+      const ry = clampCoord(mpt.radar_y ?? mpt.y);
+      if (rx !== null && ry !== null) {
+        const mSide = String(opts.moment.side || opts.moment.actor_side || 'T').toUpperCase();
+        pushPlayer({ playerId: focusPidRaw || opts.moment.playerId || 'focus', side: mSide === 'CT' ? 'CT' : 'T', radarX: rx, radarY: ry, level: mpt.level || defaultLevel, callout: opts.callout }, true);
+      }
+    }
+
+    if (!focusPlayer && players.length > 0) {
+      const fp = players[0];
+      focusPlayer = {
+        playerId: fp.playerId || focusPidRaw || 'focus',
+        side: fp.side,
+        radarX: fp.radarX,
+        radarY: fp.radarY,
+        ...(fp.yawDeg !== undefined ? { yawDeg: fp.yawDeg } : {}),
+        ...(fp.hp !== undefined ? { hp: fp.hp } : {}),
+        ...(fp.activeWeapon ? { activeWeapon: fp.activeWeapon } : {}),
+        ...(fp.callout ? { callout: fp.callout } : {}),
+      };
+    }
+
+    if (!bomb && frame?.bombState && typeof frame.bombState === 'object') {
+      const bx = clampCoord(frame.bombState.radarPos?.radar_x ?? frame.bombState.x);
+      const by = clampCoord(frame.bombState.radarPos?.radar_y ?? frame.bombState.y);
+      const st = String(frame.bombState.status || frame.bombState.state || '').trim().toLowerCase();
+      if (bx !== null && by !== null && (st === 'planted' || st === 'dropped' || st === 'carried')) {
+        bomb = { state: st, radarX: bx, radarY: by, level: normLvl(frame.bombState.level || defaultLevel) };
+      }
+    }
+
+    if (!activeUtility.length && Array.isArray(frame?.activeUtility)) {
+      for (const au of frame.activeUtility.slice(0, 8)) {
+        const ux = clampCoord(au?.radarPos?.radar_x ?? au?.x);
+        const uy = clampCoord(au?.radarPos?.radar_y ?? au?.y);
+        if (ux === null || uy === null) continue;
+        const sub = normalizeUtilitySubtype(au?.subtype || au?.utility_subtype || au?.state || '');
+        const kind = sub === 'smokegrenade' || au?.state === 'active_smoke'
+          ? 'smoke'
+          : sub === 'molotov_inc' || au?.state === 'active_fire'
+            ? 'molotov'
+            : sub === 'flashbang' || au?.state === 'flash_wave'
+              ? 'flash'
+              : 'he';
+        activeUtility.push({ kind, radarX: ux, radarY: uy, level: normLvl(au?.level || defaultLevel), radiusPx: kind === 'smoke' ? 28 : 22 });
+      }
+    }
+
+    if (!focusPlayer && !players.length && !bomb && !activeUtility.length) return null;
+
+    // Assign canonical per-side slot labels (CT1..CT5 / T1..T5) matching scene-grounding
+    const slotCounts = { CT: 0, T: 0 };
+    for (const p of players) {
+      slotCounts[p.side] = Math.min(5, slotCounts[p.side] + 1);
+      if (!p.slotLabel) p.slotLabel = `${p.side}${slotCounts[p.side]}`;
+    }
+
+    const focusSnapLevel = (focusKey
+      ? players.find((p) => p.playerId && stripSteamIdPrefix(p.playerId).toLowerCase() === focusKey)?.level
+      : null) || players[0]?.level || null;
+    const resolvedSceneLevel = isMultiLevel
+      ? normLvl(opts.level || focusSnapLevel || defaultLevel)
+      : 'upper';
+
+    return {
+      hasRealSnapshot: true,
+      mapSlug,
+      level: resolvedSceneLevel,
+      roundNumber,
+      tick,
+      sec,
+      focusPlayer,
+      players,
+      bomb,
+      activeUtility,
+    };
+  }
+
   function buildCriticalMomentCoachQuery(moment, dataset, frameOrCtx = {}, opts = {}) {
     if (!moment || typeof moment !== 'object') return null;
     const isFa = opts.isFa !== undefined
@@ -4610,6 +4867,19 @@
     const mistakeCodeRaw = ev.mistake_code || (model.kind !== 'good_play' ? sp.code : null) || null;
     const verdictCodeRaw = ev.mistake_code || ev.good_play_code || sp.code || null;
     const resolvedLevel = resolveReplayDeckForMoment(moment, frameOrCtx, dataset) || model.level || null;
+    const cmSnap = buildCompactLiveSceneSnapshot({
+      mapKey: mapKey || dataset?.mapLabel,
+      level: resolvedLevel,
+      roundNumber: model.roundNumber,
+      tick: model.tick,
+      sec: model.sec,
+      callout: model.callout,
+      focusPlayerId: focusPlayerId ? String(focusPlayerId) : null,
+      frameOrMoment: frameOrCtx,
+      moment,
+      rawRound: opts.rawRound || null,
+      quantization: opts.quantization,
+    });
     const coachSceneContext = {
       schema_version: '6.0.0',
       source_page: 'replay_2d',
@@ -4629,6 +4899,7 @@
       roundOutcomeReason: ev.round_outcome_reason || opts.overviewRound?.round_outcome_reason || null,
       criticalMomentId: model.id,
       nearbyEvents,
+      ...(cmSnap ? { sceneSnapshot: cmSnap } : {}),
       locale,
     };
 
@@ -4650,11 +4921,11 @@
     const calloutPart = model.callout ? ` @ ${model.callout}` : '';
     const prompt = model.kind === 'good_play'
       ? (isFa
-          ? `حرکت درستِ ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را تحلیل کن: «${model.summary}» | چرا مؤثر بود: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، دقیقاً چه عاملی این صحنه را برنده کرد و چطور در راندهای بعدی تکرار شود؟`
-          : `Analyze positive critical play ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Why it worked: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this execution succeeded and how to replicate it.`)
+          ? `حرکت درستِ ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را تحلیل کن: «${model.summary}» | چرا مؤثر بود: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، عامل برتری و الگوی تکرار آن را روی تخته تاکتیک رسم کن.`
+          : `Analyze positive critical play ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Why it worked: "${model.cause}". Using verified match telemetry, explain why it worked and draw the repeatable setup on the Strat Board.`)
       : (isFa
-          ? `لحظهٔ حساس ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را عمیق تحلیل کن: «${model.summary}» | علت فاز ۳: «${model.cause}». بر اساس داده‌های واقعی همین راند (اقتصاد، زمان، فاصلهٔ هم‌تیمی و Model C)، خطای اصلی چه بود و جای‌گیری یا یوتیلیتی اصلاحی دقیق چیست؟`
-          : `Analyze critical moment ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Phase 3 cause: "${model.cause}". Using verified match telemetry (economy, timer, teammate distance, Model C), explain why this swung the round and give the exact positioning or utility adjustment.`);
+          ? `لحظهٔ حساس ${rTxt} (${model.clockStr}${calloutPart}) در نقشهٔ ${mapLabel} را عمیق تحلیل کن: «${model.summary}» | علت: «${model.cause}». بر اساس داده‌های واقعی همین راند، خطای اصلی و جای‌گیری یا یوتیلیتی اصلاحی را روی تخته تاکتیک رسم کن.`
+          : `Analyze critical moment ${rTxt} (${model.clockStr}${calloutPart}) on ${mapLabel}: "${model.summary}" | Cause: "${model.cause}". Using verified match telemetry, identify the key error and draw the corrective positioning or utility on the Strat Board.`);
     const displayText = isFa
       ? `تحلیل عمیق ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`
       : `Deep Analysis ${rTxt} (${model.clockStr}${calloutPart}): ${model.kindLabel}`;
@@ -4799,12 +5070,26 @@
       ...(bombState ? { bombState } : {}),
     };
 
+    const evSnap = buildCompactLiveSceneSnapshot({
+      mapKey,
+      level: eventMoment.level || pt.level || null,
+      roundNumber,
+      tick,
+      sec: pt.sec,
+      callout: callout || null,
+      focusPlayerId: eventMoment.focusPlayerId || null,
+      selectedEvent,
+      rawRound: opts.rawRound || null,
+      quantization: opts.quantization,
+    });
+
     const stratDraft = {
       map: mapKey,
       slug: mapSlug,
       side,
       title: title.slice(0, 100),
       summary: String(pt.area_callout || '').slice(0, 200),
+      ...(evSnap ? { sceneSnapshot: evSnap } : {}),
       sourceContext: {
         source_page: 'radar_overview',
         matchId: opts.matchId || dataset?.matchId || undefined,
@@ -4963,6 +5248,20 @@
       }
     }
 
+    const cmLiveSnap = buildCompactLiveSceneSnapshot({
+      mapKey,
+      level: model.level || frame?.level || null,
+      roundNumber: model.roundNumber,
+      tick: model.tick,
+      sec: model.sec,
+      callout: model.callout,
+      focusPlayerId: focusPlayerId || null,
+      frameOrMoment: frame,
+      moment,
+      rawRound: opts.rawRound || null,
+      quantization: opts.quantization,
+    });
+
     const rTag = model.roundNumber != null ? `R${model.roundNumber}` : 'Replay';
     const titleBase = model.callout ? `${rTag} · ${model.callout}` : `${rTag} · ${model.kindLabel}`;
     const title = (isFa ? `اصلاح تاکتیکی ${titleBase}` : `Tactical Fix ${titleBase}`).slice(0, 96);
@@ -4976,6 +5275,9 @@
       elements,
       beforeElements,
       isCoachDraft: true,
+      criticalMomentKind: model.kind,
+      verdictPolarity: model.polarity,
+      ...(cmLiveSnap ? { sceneSnapshot: cmLiveSnap } : {}),
       sourceContext: {
         source_page: 'replay_2d',
         matchId: dataset?.matchId || opts.matchId || null,
@@ -5927,6 +6229,9 @@
       const list = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
       return list.find((r) => Number(r?.round_number) === Number(roundNumber)) || null;
     };
+    const fsQuant = deepDoc?.coordinate_system?.quantization_game_units || DEFAULT_REPLAY_QUANTIZATION;
+    const fsMatchId = callbacks.matchId || dataset?.matchId || '';
+    const fsFocusId = callbacks.focusPlayerId || viewState.focusPlayerId || null;
 
     const getOverviewRoundObj = (roundNumber) => {
       const list = Array.isArray(overviewDoc?.rounds) ? overviewDoc.rounds : [];
@@ -6926,6 +7231,7 @@
               matchId: callbacks.matchId || dataset?.matchId || '',
               focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
               overviewRound: getOverviewRoundObj(currentReplayFrame?.roundNumber),
+              rawRound: getRawRoundObj(currentReplayFrame?.roundNumber),
             });
             closeFs();
             if (stratDraft) callbacks.onOpenStratBoard(stratDraft, activeCm, currentReplayFrame);
@@ -7083,19 +7389,29 @@
         } else if (act === 'open-event-strat' && selectedEvent && hasStratBoard) {
           const built = buildRadarEventStratDraft(selectedEvent, dataset, {
             isFa,
-            matchId: callbacks.matchId || dataset?.matchId || '',
-            focusPlayerId: callbacks.focusPlayerId || viewState.focusPlayerId || null,
+            matchId: fsMatchId,
+            focusPlayerId: fsFocusId,
+            rawRound: getRawRoundObj(selectedEvent.point?.round_number),
+            quantization: fsQuant,
           });
           if (built && built.stratDraft) {
             closeFs();
             callbacks.onOpenStratBoard(built.stratDraft, built.eventMoment, null);
           }
         } else if (act === 'ask-positioning' && selectedEvent && hasCoach) {
-          const query = buildPositioningCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
+          const query = buildPositioningCoachQuery(dataset, viewState, selectedEvent, {
+            locale: callbacks.locale,
+            rawRound: getRawRoundObj(selectedEvent.point?.round_number),
+            quantization: fsQuant,
+          });
           closeFs();
           if (query) callbacks.onAskCoach(query);
         } else if (act === 'ask-event' && selectedEvent && hasCoach) {
-          const query = buildEventCoachQuery(dataset, viewState, selectedEvent, { locale: callbacks.locale });
+          const query = buildEventCoachQuery(dataset, viewState, selectedEvent, {
+            locale: callbacks.locale,
+            rawRound: getRawRoundObj(selectedEvent.point?.round_number),
+            quantization: fsQuant,
+          });
           closeFs();
           if (query) callbacks.onAskCoach(query);
         } else if (act === 'ask-zone' && viewState.selectedZone && hasCoach) {
@@ -9542,6 +9858,9 @@
     saveReplayAutoPausePreference,
     findAdjacentCriticalMoment,
     buildCriticalMomentPauseCardModel,
+    buildCompactLiveSceneSnapshot,
+    buildEventCoachQuery,
+    buildPositioningCoachQuery,
     buildCriticalMomentCoachQuery,
     buildCriticalMomentStratDraft,
     buildRadarEventStratDraft,

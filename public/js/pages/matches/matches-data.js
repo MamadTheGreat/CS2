@@ -1896,8 +1896,8 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
         `- زمان/مکان: ${roundPart} · ${callout}`,
         detail ? `- جزئیات دمو: ${detail}` : '',
         isTeam
-          ? 'توضیح بده چه تصمیم و هماهنگی تیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنیم.'
-          : 'توضیح بده چه تصمیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنم.',
+          ? 'توضیح بده چه تصمیم و هماهنگی تیمی باعث موفقیت این صحنه شد، چطور آن را در بازی‌های بعدی تکرار کنیم و چیدمان اصلاحی/تکرار آن را روی تخته تاکتیک رسم کن.'
+          : 'توضیح بده چه تصمیمی باعث موفقیت این صحنه شد، چطور آن را در بازی‌های بعدی تکرار کنم و چیدمان آن را روی تخته تاکتیک رسم کن.',
       ]
         .filter(Boolean)
         .join('\n');
@@ -1909,8 +1909,8 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
       `- Context: ${roundPart} · ${callout}`,
       detail ? `- Demo detail: ${detail}` : '',
       isTeam
-        ? 'Explain what team decision and coordination made this play succeed and how we can repeat it consistently.'
-        : 'Explain what made this play succeed and how I can repeat it consistently.',
+        ? 'Explain what team decision and coordination made this play succeed, how we can repeat it consistently, and draw the repeatable setup on the Strat Board.'
+        : 'Explain what made this play succeed, how I can repeat it consistently, and draw the repeatable setup on the Strat Board.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1943,7 +1943,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
       `- زمان/مکان: ${roundPart} · ${callout} · شدت: ${sevLabel}`,
       detail ? `- جزئیات دمو: ${detail}` : '',
       mateSpaceNote,
-      'بگو دلیل اصلی این خطا چیست و یک تمرین عملی دقیق برای تکرار نشدن آن بده.',
+      'بگو دلیل اصلی این خطا چیست، یک تمرین عملی دقیق برای تکرار نشدن آن بده و نقشهٔ اصلاحی (مسیر حرکت، زاویه یا یوتیلیتی) را روی تخته تاکتیک رسم کن.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1955,7 +1955,7 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
     `- Context: ${roundPart} · ${callout} · severity: ${sevLabel}`,
     detail ? `- Demo detail: ${detail}` : '',
     mateSpaceNote,
-    'Explain why this happened and give one concrete drill to stop repeating it.',
+    'Explain why this happened, give one concrete drill to stop repeating it, and draw the corrective fix (move path, angle, or utility) on the Strat Board.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -2565,6 +2565,305 @@ function pickNearestSnapshotRow(rows, targetTick, maxDeltaTicks = 320) {
   return best;
 }
 
+function parseRoundSnapshotRowPoint(ps, row, mapKey, isMultiLevel, quant, worldToRadarFn) {
+  if (!ps || !Array.isArray(row) || row.length < 3) return null;
+  const c1 = Number(row[1]);
+  const c2 = Number(row[2]);
+  if (!Number.isFinite(c1) || !Number.isFinite(c2)) return null;
+  const isFullSchema = row.length >= 7 || Math.abs(c1) > 1024 || Math.abs(c2) > 1024;
+  let rx = null;
+  let ry = null;
+  let lvl = 'upper';
+  let hp = 100;
+  let yaw = null;
+  let activeWeapon = null;
+  let inventory = null;
+  let isBombCarrier = false;
+
+  if (isFullSchema) {
+    const cz = Number(row[3]);
+    const wx = c1 * quant;
+    const wy = c2 * quant;
+    const wz = Number.isFinite(cz) ? cz * quant : null;
+    if (typeof worldToRadarFn === 'function') {
+      const pt = worldToRadarFn(mapKey, wx, wy, wz);
+      if (pt && Number.isFinite(Number(pt.radar_x)) && Number.isFinite(Number(pt.radar_y))) {
+        rx = clampBoardCoord(pt.radar_x);
+        ry = clampBoardCoord(pt.radar_y);
+        lvl = isMultiLevel && String(pt.level || '').toLowerCase() === 'lower' ? 'lower' : 'upper';
+      }
+    }
+    if (rx === null || ry === null) return null;
+    hp = row[6] != null && Number.isFinite(Number(row[6])) ? Math.round(Number(row[6])) : null;
+    if (row[8] === false || row[8] === 0 || (hp !== null && hp <= 0)) {
+      hp = 0;
+    }
+    yaw = row[4] != null && Number.isFinite(Number(row[4])) ? Math.round((Number(row[4]) / 10) * 10) / 10 : null;
+    activeWeapon = typeof row[9] === 'string' && row[9].trim() ? row[9].trim().slice(0, 32) : null;
+    inventory = row[12] && typeof row[12] === 'object' ? row[12] : null;
+    isBombCarrier = Boolean(row[14]);
+  } else {
+    rx = clampBoardCoord(c1);
+    ry = clampBoardCoord(c2);
+    lvl = isMultiLevel && (String(row[3] || ps.level || '').toLowerCase() === 'lower' || Number(row[3]) === 1)
+      ? 'lower'
+      : 'upper';
+    hp = row[4] !== undefined && Number.isFinite(Number(row[4])) ? Math.round(Number(row[4])) : 100;
+    yaw = row[5] !== undefined && Number.isFinite(Number(row[5])) ? Number(row[5]) : null;
+  }
+
+  return {
+    x: rx,
+    y: ry,
+    level: lvl,
+    hp,
+    alive: hp === null ? true : hp > 0,
+    yaw,
+    activeWeapon,
+    inventory,
+    isBombCarrier,
+  };
+}
+
+/**
+ * Pure helper: extracts a compact, bounded <=3KB live `sceneSnapshot` for CoachSceneContext
+ * from a Mistake card or Round Turning Point context + deepDoc snapshots/events.
+ */
+export function buildMistakeSceneSnapshot(
+  mistake = null,
+  deepDoc = null,
+  overviewDoc = null,
+  focusPlayer = null,
+  matchObj = null,
+  opts = {}
+) {
+  const m = mistake && typeof mistake === 'object' ? mistake : {};
+  const mapSlug = normalizeMapSlug(
+    opts.mapName || matchObj?.mapName || deepDoc?.match?.map || overviewDoc?.map || '',
+    { fallback: '' }
+  );
+  if (!mapSlug) return null;
+  const mapKey = `de_${mapSlug}`;
+  const isMultiLevel = mapSlug === 'nuke' || mapSlug === 'vertigo';
+  const normLvl = (v) => (isMultiLevel && String(v || '').toLowerCase() === 'lower' ? 'lower' : 'upper');
+
+  const rnRaw = m.round_number ?? opts.roundNumber;
+  const roundNumber = rnRaw != null && Number.isFinite(Number(rnRaw)) && Number(rnRaw) >= 1
+    ? Math.min(200, Math.round(Number(rnRaw)))
+    : null;
+  const tkRaw = m.tick ?? opts.tick;
+  let tick = tkRaw != null && Number.isFinite(Number(tkRaw)) && Number(tkRaw) >= 0
+    ? Math.round(Number(tkRaw))
+    : null;
+  const secRaw = m.sec ?? opts.sec;
+  const sec = secRaw != null && Number.isFinite(Number(secRaw)) && Number(secRaw) >= 0
+    ? Math.round(Number(secRaw) * 10) / 10
+    : null;
+  const callout = String(m.area_callout || m.zone || opts.callout || '').trim().slice(0, 64) || null;
+  const focusPid = String(
+    opts.focusPlayerId ||
+    m.player_id ||
+    focusPlayer?.player_id ||
+    overviewDoc?.focus_player_id ||
+    deepDoc?.focus_player_id ||
+    ''
+  ).trim() || null;
+  const focusKey = normIdLower(focusPid);
+
+  const deepRounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
+  const rawRound = roundNumber != null
+    ? deepRounds.find((r) => Number(r?.round_number) === roundNumber) || null
+    : null;
+  const worldToRadarFn = globalThis.window?.CS2RadarMap?.worldToRadarPoint || null;
+  const quant = Number.isFinite(Number(deepDoc?.coordinate_system?.quantization_game_units)) &&
+      Number(deepDoc.coordinate_system.quantization_game_units) > 0
+    ? Number(deepDoc.coordinate_system.quantization_game_units)
+    : 0.25;
+
+  const pIndex = Array.isArray(deepDoc?.player_index) ? deepDoc.player_index : [];
+  const metaByKey = new Map();
+  for (const p of pIndex) {
+    if (!p || typeof p !== 'object') continue;
+    const pk = normIdLower(p.player_id || p.steamid || '');
+    if (pk) metaByKey.set(pk, p);
+  }
+
+  const snaps = Array.isArray(rawRound?.snapshots_by_player) ? rawRound.snapshots_by_player : [];
+  if (tick === null && snaps.length > 0) {
+    const refPs = (focusKey ? snaps.find((ps) => normIdLower(ps?.player_id) === focusKey) : null)
+      || snaps.find((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0);
+    if (refPs && Array.isArray(refPs.rows) && refPs.rows.length > 0) {
+      const midRow = refPs.rows[Math.floor(refPs.rows.length / 2)];
+      if (Number.isFinite(Number(midRow?.[0]))) tick = Math.round(Number(midRow[0]));
+    }
+  }
+
+  const extractPos = (obj) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const rx = obj.radar_x ?? obj.x;
+    const ry = obj.radar_y ?? obj.y;
+    if (rx == null || ry == null || !Number.isFinite(Number(rx)) || !Number.isFinite(Number(ry))) return null;
+    if (Number(rx) < -20 || Number(rx) > 1044 || Number(ry) < -20 || Number(ry) > 1044) return null;
+    return { x: clampBoardCoord(rx), y: clampBoardCoord(ry), level: normLvl(obj.level || obj.layer) };
+  };
+
+  const sampled = [];
+  const seenKeys = new Set();
+  const sampleTick = tick != null ? Math.max(0, tick - 8) : null;
+  for (const ps of snaps) {
+    if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+    const row = pickNearestSnapshotRow(ps.rows, sampleTick);
+    if (!row) continue;
+    const parsed = parseRoundSnapshotRowPoint(ps, row, mapKey, isMultiLevel, quant, worldToRadarFn);
+    if (!parsed) continue;
+    const pid = String(ps.player_id || '').trim() || null;
+    const pKey = pid ? normIdLower(pid) : '';
+    if (pKey && seenKeys.has(pKey)) continue;
+    const isFocus = Boolean(focusKey && pKey && pKey === focusKey);
+    if (!parsed.alive) continue;
+    const pMeta = pKey ? metaByKey.get(pKey) : null;
+    const sideRaw = String(ps.side || pMeta?.side || '').toUpperCase();
+    const side = sideRaw === 'CT' ? 'CT' : sideRaw === 'T' ? 'T' : null;
+    if (!side) continue;
+    if (pKey) seenKeys.add(pKey);
+    sampled.push({
+      playerId: pid,
+      pKey,
+      isFocus,
+      side,
+      radarX: parsed.x,
+      radarY: parsed.y,
+      level: parsed.level,
+      ...(parsed.yaw != null ? { yawDeg: parsed.yaw } : {}),
+      ...(parsed.hp != null && parsed.hp > 0 ? { hp: parsed.hp } : {}),
+      ...(parsed.activeWeapon ? { activeWeapon: parsed.activeWeapon } : {}),
+      isBombCarrier: parsed.isBombCarrier,
+      ...(parsed.inventory ? { inventory: parsed.inventory } : {}),
+    });
+  }
+
+  const roundEvents = Array.isArray(rawRound?.events) ? rawRound.events : [];
+  const evIdSet = new Set(Array.isArray(m.event_ids) ? m.event_ids.map(String) : []);
+  const linkedEv =
+    roundEvents.find((ev) => ev && ev.event_id && evIdSet.has(String(ev.event_id))) ||
+    (tick != null
+      ? roundEvents.find((ev) => {
+          if (!ev || !Number.isFinite(Number(ev.tick))) return false;
+          if (Math.abs(Number(ev.tick) - tick) > 64) return false;
+          const vic = normIdLower(ev.target_ids?.[0] || ev.victim_id || '');
+          const act = normIdLower(ev.actor_id || '');
+          return (focusKey && (vic === focusKey || act === focusKey)) || ev.type === 'kill';
+        }) || null
+      : null);
+
+  const mistPos = extractPos(m.radar_position)
+    || extractPos(linkedEv?.victim_radar_position)
+    || extractPos(linkedEv?.radar_position)
+    || extractPos(opts.bombPlantPos)
+    || null;
+  const attackerPos = extractPos(linkedEv?.attacker_radar_position)
+    || extractPos(linkedEv?.origin_radar_position)
+    || null;
+  const defaultSide = String(m.side || opts.side || 'T').toUpperCase() === 'CT' ? 'CT' : 'T';
+
+  if (sampled.length === 0 && mistPos) {
+    sampled.push({
+      playerId: focusPid || 'focus',
+      pKey: focusKey || 'focus',
+      isFocus: true,
+      side: defaultSide,
+      radarX: mistPos.x,
+      radarY: mistPos.y,
+      level: mistPos.level,
+      isBombCarrier: false,
+      ...(callout ? { callout } : {}),
+    });
+    if (attackerPos && Math.hypot(attackerPos.x - mistPos.x, attackerPos.y - mistPos.y) >= 16) {
+      sampled.push({
+        playerId: String(linkedEv?.actor_id || 'opponent'),
+        pKey: normIdLower(linkedEv?.actor_id || 'opponent'),
+        isFocus: false,
+        side: defaultSide === 'CT' ? 'T' : 'CT',
+        radarX: attackerPos.x,
+        radarY: attackerPos.y,
+        level: attackerPos.level,
+        isBombCarrier: false,
+      });
+    }
+  }
+
+  let focusEntry = sampled.find((p) => p.isFocus) || sampled[0] || null;
+  if (!focusEntry && !mistPos) return null;
+
+  const focusSide = focusEntry?.side || defaultSide;
+  const ordered = sampled.slice().sort((a, b) => {
+    if (a.isFocus !== b.isFocus) return a.isFocus ? -1 : 1;
+    const aTeam = a.side === focusSide ? 1 : 0;
+    const bTeam = b.side === focusSide ? 1 : 0;
+    return bTeam - aTeam;
+  }).slice(0, 10);
+
+  const sideCounts = { CT: 0, T: 0 };
+  const players = ordered.map((p) => {
+    sideCounts[p.side] = Math.min(5, sideCounts[p.side] + 1);
+    const out = {
+      slotLabel: `${p.side}${sideCounts[p.side]}`,
+      ...(p.playerId ? { playerId: p.playerId } : {}),
+      side: p.side,
+      radarX: p.radarX,
+      radarY: p.radarY,
+      level: p.level,
+      ...(p.yawDeg != null ? { yawDeg: p.yawDeg } : {}),
+      ...(p.hp != null && p.hp > 0 ? { hp: p.hp } : {}),
+      isBombCarrier: Boolean(p.isBombCarrier),
+      ...(p.activeWeapon ? { activeWeapon: p.activeWeapon } : {}),
+      ...(p.isFocus && callout ? { callout } : {}),
+    };
+    return out;
+  });
+
+  if (focusEntry && callout) {
+    focusEntry = { ...focusEntry, callout };
+  }
+  const focusPayload = focusEntry
+    ? {
+        playerId: focusEntry.playerId || focusPid || 'focus',
+        side: focusEntry.side,
+        radarX: focusEntry.radarX,
+        radarY: focusEntry.radarY,
+        ...(focusEntry.yawDeg != null ? { yawDeg: focusEntry.yawDeg } : {}),
+        ...(focusEntry.hp != null && focusEntry.hp > 0 ? { hp: focusEntry.hp } : {}),
+        ...(focusEntry.activeWeapon ? { activeWeapon: focusEntry.activeWeapon } : {}),
+        ...(focusEntry.callout ? { callout: focusEntry.callout } : {}),
+        ...(focusEntry.inventory ? { inventory: focusEntry.inventory } : {}),
+      }
+    : null;
+
+  let bomb = null;
+  if (opts.bombPlantPos && mistPos) {
+    bomb = {
+      state: 'planted',
+      radarX: mistPos.x,
+      radarY: mistPos.y,
+      level: mistPos.level,
+      ...(callout ? { callout } : {}),
+    };
+  }
+
+  return {
+    hasRealSnapshot: true,
+    mapSlug,
+    level: normLvl(focusEntry?.level || mistPos?.level || m.level || opts.level),
+    roundNumber,
+    tick,
+    sec,
+    focusPlayer: focusPayload,
+    players,
+    ...(bomb ? { bomb } : {}),
+    activeUtility: [],
+  };
+}
+
 /**
  * Pure helper: constructs BOTH Before (`actual`) and After (`suggested`) Strat Board
  * elements when opening a mistake card from the Round Mistakes tab so the board is
@@ -2594,6 +2893,13 @@ export function buildMistakeStratHandoffDraft(
   const callout = String(mistake.area_callout || mistake.zone || '').trim().slice(0, 60);
   const mapRaw = String(matchObj?.mapName || deepDoc?.match?.map || overviewDoc?.map || 'de_mirage').trim();
   const mapSlug = mapRaw.toLowerCase().replace(/^de_/, '').replace(/[^a-z0-9_]/g, '') || 'mirage';
+  const mapKey = `de_${mapSlug}`;
+  const isMultiLevel = mapSlug === 'nuke' || mapSlug === 'vertigo';
+  const worldToRadarFn = globalThis.window?.CS2RadarMap?.worldToRadarPoint || null;
+  const quant = Number.isFinite(Number(deepDoc?.coordinate_system?.quantization_game_units)) &&
+      Number(deepDoc.coordinate_system.quantization_game_units) > 0
+    ? Number(deepDoc.coordinate_system.quantization_game_units)
+    : 0.25;
   const focusPid = String(
     mistake.player_id ||
     focusPlayer?.player_id ||
@@ -2638,7 +2944,7 @@ export function buildMistakeStratHandoffDraft(
     // Detect world coordinates (outside [0..1024]) vs radar pixel coordinates
     if (Number(rx) < -20 || Number(rx) > 1044 || Number(ry) < -20 || Number(ry) > 1044) return null;
     const lvlRaw = String(obj.level || obj.layer || '').toLowerCase();
-    const level = lvlRaw === 'lower' ? 'lower' : 'upper';
+    const level = isMultiLevel && lvlRaw === 'lower' ? 'lower' : 'upper';
     return { x: clampBoardCoord(rx), y: clampBoardCoord(ry), level };
   };
 
@@ -2650,30 +2956,27 @@ export function buildMistakeStratHandoffDraft(
     if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
     const row = pickNearestSnapshotRow(ps.rows, sampleTick);
     if (!row) continue;
-    const px = Number(row[1]);
-    const py = Number(row[2]);
-    if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
-    const hp = row[4] !== undefined ? Number(row[4]) : 100;
+    const parsed = parseRoundSnapshotRowPoint(ps, row, mapKey, isMultiLevel, quant, worldToRadarFn);
+    if (!parsed) continue;
     const pid = String(ps.player_id || '').trim();
     const pKey = normIdLower(pid);
     const isFocus = Boolean(focusKey && pKey === focusKey);
-    if (hp <= 0 && !isFocus) continue;
+    if (!parsed.alive && !isFocus) continue;
     const pMeta = metaByKey.get(pKey) || null;
     const rawSide = String(ps.side || pMeta?.side || '').toUpperCase();
     const side = rawSide === 'CT' ? 'CT' : rawSide === 'T' ? 'T' : null;
     if (!side) continue;
-    const lvl = String(row[3] || ps.level || '').toLowerCase() === 'lower' || Number(row[3]) === 1 ? 'lower' : 'upper';
     sampledPlayers.push({
       playerId: pid,
       pKey,
       isFocus,
       side,
-      x: clampBoardCoord(px),
-      y: clampBoardCoord(py),
-      level: lvl,
-      yaw: Number.isFinite(Number(row[5])) ? Number(row[5]) : null,
+      x: parsed.x,
+      y: parsed.y,
+      level: parsed.level,
+      yaw: parsed.yaw,
       displayName: String(ps.display_name || pMeta?.display_name || pMeta?.name || '').slice(0, 24),
-      alive: hp > 0 || isFocus,
+      alive: parsed.alive || isFocus,
     });
   }
 
@@ -2840,6 +3143,14 @@ export function buildMistakeStratHandoffDraft(
   const rTag = roundNum != null ? `R${roundNum}` : '';
   const title = [rTag, callout, titleBase].filter(Boolean).join(' · ').slice(0, 96);
   const notes = [mistake.detail || '', fbCopy?.suggestion || ''].filter(Boolean).join('\n').slice(0, 580);
+  const liveSceneSnapshot = buildMistakeSceneSnapshot(mistake, deepDoc, overviewDoc, focusPlayer, matchObj, {
+    roundNumber: roundNum,
+    tick: rawTick,
+    callout,
+    side: focusSide,
+    level,
+    focusPlayerId: focusPid || null,
+  });
 
   return {
     stratDraft: {
@@ -2854,6 +3165,7 @@ export function buildMistakeStratHandoffDraft(
       beforeElements,
       isCoachDraft: true,
       compareMode: 'overlay',
+      ...(liveSceneSnapshot ? { sceneSnapshot: liveSceneSnapshot } : {}),
       sourceContext: {
         source_page: 'mistakes',
         matchId: matchObj?.isClubMatch ? (matchObj.clubMatchId || matchObj.id || '') : (matchObj?.id || ''),
@@ -2880,6 +3192,7 @@ export function buildMistakeStratHandoffDraft(
       focus_player_id: focusPid || undefined,
       players: replayPlayers,
       radar_position: { radar_x: anchorX, radar_y: anchorY, level },
+      ...(liveSceneSnapshot ? { sceneSnapshot: liveSceneSnapshot } : {}),
     },
   };
 }

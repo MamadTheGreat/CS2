@@ -230,6 +230,7 @@ export function rpc(name, arg) {
     demoInstantReport: ['POST', '/api/demo/instant-report', arg],
     aiPlayerAnalysis: ['POST', '/api/ai/player-analysis', arg],
     aiChat: ['POST', '/api/ai/chat', arg],
+    aiCompileStratHandoff: ['POST', '/api/ai/compile-strat-handoff', arg],
     syncStatus: ['GET', '/api/sync/status', null],
     syncRestoreVault: ['POST', '/api/sync/restore-vault', arg],
     syncSteamConfig: ['POST', '/api/sync/steam-config', arg],
