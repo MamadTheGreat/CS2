@@ -26,7 +26,7 @@ import {
 
 const MAP_SLUG_RE = /^(de_)?[a-z0-9_]{2,32}$/;
 const MATCH_KEY_RE = /^[a-zA-Z0-9_:.-]{3,128}$/;
-const VALID_SECTIONS = new Set(['critical', 'mistake', 'utility']);
+const VALID_SECTIONS = new Set(['critical', 'mistake', 'good_play', 'utility']);
 const VALID_STATUSES = new Set(['ok', 'bad']);
 const MAX_AUDIT_ITEMS = 600;
 const MAX_MISSED_ITEMS = 50;
@@ -129,6 +129,9 @@ function validateAndSanitizeAuditPayload(body, locale) {
       actor: clean(String(raw.actor || ''), 80),
       isSelf: Boolean(raw.isSelf),
       polarity: ['positive', 'negative', 'neutral'].includes(String(raw.polarity || '')) ? String(raw.polarity) : 'neutral',
+      ...(raw.scope === 'player' || raw.scope === 'team' ? { scope: raw.scope } : {}),
+      ...(raw.confidence === 'high' || raw.confidence === 'medium' || raw.confidence === 'low' ? { confidence: raw.confidence } : {}),
+      ...(raw.level === 'upper' || raw.level === 'lower' ? { level: raw.level } : {}),
       title: clean(String(raw.title || ''), 240),
       subtitle: clean(String(raw.subtitle || ''), 240),
       facts: Array.isArray(raw.facts)

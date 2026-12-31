@@ -73,6 +73,8 @@ import { formatMapLabel, getMapThumbnailUrl } from '../core/maps-meta.js';
 import {
   DETAIL_TABS,
   MISTAKE_SEVERITIES,
+  VERDICT_POLARITIES,
+  VERDICT_SCOPES,
   buildLocalFallbackRecap,
   buildMistakeCoachPrompt,
   buildMistakeStratHandoffDraft,
@@ -373,6 +375,9 @@ export async function mount(ctx) {
     mistakesResult: null,
     mistakesLoading: false,
     mistakeSeverity: 'all',
+    verdictPolarity: 'all',
+    verdictScope: 'all',
+    mistakeIncludeUncertain: false,
     highlightedMistake,
     addedMistakeIds: new Set(),
     savingMistakeId: '',
@@ -1724,6 +1729,9 @@ export async function mount(ctx) {
               actor: it.actor,
               isSelf: Boolean(it.isSelf),
               polarity: it.polarity,
+              ...(it.scope ? { scope: it.scope } : {}),
+              ...(it.confidence ? { confidence: it.confidence } : {}),
+              ...(it.level ? { level: it.level } : {}),
               title: it.title,
               subtitle: it.subtitle,
               facts: Array.isArray(it.facts) ? it.facts : [],
@@ -1839,14 +1847,15 @@ export async function mount(ctx) {
         localState.overviewDoc,
         localState.deepDoc
       );
+      const verdictPool = mState.verdicts && mState.verdicts.length ? mState.verdicts : mState.mistakes;
       const found =
-        mState.mistakes.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
+        verdictPool.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
         (() => {
           const cardEl = mistakeAskBtn.closest('[data-mistake-card]');
           const cCode = cardEl?.getAttribute('data-mistake-code') || '';
           const cRound = cardEl?.getAttribute('data-mistake-round') || '';
           return cCode
-            ? mState.mistakes.find(
+            ? verdictPool.find(
                 (x) => String(x.code || '') === cCode && String(x.round_number ?? '') === cRound
               ) || null
             : null;
@@ -1871,6 +1880,7 @@ export async function mount(ctx) {
             eventId: found.event_id || found.id || null,
             mistakeCode: found.code || null,
             callout: found.area_callout || found.zone || null,
+            level: found.level || found.evidence?.level || null,
             utilityImpactTier: found.utility_impact_tier || null,
             locale,
           }),
@@ -1895,14 +1905,15 @@ export async function mount(ctx) {
         localState.overviewDoc,
         localState.deepDoc
       );
+      const verdictPool = mState.verdicts && mState.verdicts.length ? mState.verdicts : mState.mistakes;
       const found =
-        mState.mistakes.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
+        verdictPool.find((x, idx) => getMistakeStableId(x, idx) === mid) ||
         (() => {
           const cardEl = mistakeStratBtn.closest('[data-mistake-card]');
           const cCode = cardEl?.getAttribute('data-mistake-code') || '';
           const cRound = cardEl?.getAttribute('data-mistake-round') || '';
           return cCode
-            ? mState.mistakes.find(
+            ? verdictPool.find(
                 (x) => String(x.code || '') === cCode && String(x.round_number ?? '') === cRound
               ) || null
             : null;
@@ -1964,6 +1975,66 @@ export async function mount(ctx) {
         localState.mistakeSeverity = nextSev;
         render();
       }
+      return;
+    }
+
+    const uncertainToggleBtn = target.closest('[data-verdict-uncertain-toggle]');
+    if (uncertainToggleBtn) {
+      ev.preventDefault();
+      const forced = uncertainToggleBtn.getAttribute('data-verdict-uncertain-toggle');
+      localState.mistakeIncludeUncertain = forced === '1' ? true : !localState.mistakeIncludeUncertain;
+      render();
+      return;
+    }
+
+    const polarityBtn = target.closest('[data-verdict-polarity]');
+    if (polarityBtn && !polarityBtn.hasAttribute('data-mistake-card')) {
+      const nextPol = String(polarityBtn.getAttribute('data-verdict-polarity') || 'all');
+      if (VERDICT_POLARITIES.includes(nextPol) && nextPol !== localState.verdictPolarity) {
+        localState.verdictPolarity = nextPol;
+        render();
+      }
+      return;
+    }
+
+    const scopeBtn = target.closest('[data-verdict-scope]');
+    if (scopeBtn && !scopeBtn.hasAttribute('data-mistake-card')) {
+      const nextScope = String(scopeBtn.getAttribute('data-verdict-scope') || 'all');
+      if (VERDICT_SCOPES.includes(nextScope) && nextScope !== localState.verdictScope) {
+        localState.verdictScope = nextScope;
+        render();
+      }
+      return;
+    }
+
+    const mistakeRadarBtn = target.closest('[data-mistake-radar]');
+    if (mistakeRadarBtn && localState.activeMatch) {
+      ev.preventDefault();
+      const mid = String(mistakeRadarBtn.getAttribute('data-mistake-radar') || '');
+      if (!mid) return;
+      const locale = getLocale();
+      const isFa = locale === 'fa';
+      const player = getActivePlayer();
+      const metrics = extractMatchDetailMetrics(localState.activeMatch, localState.overviewDoc, player);
+      const mState = extractMatchMistakesState(
+        localState.mistakesResult,
+        metrics.focusPlayer,
+        localState.overviewDoc,
+        localState.deepDoc
+      );
+      const verdictPool = mState.verdicts && mState.verdicts.length ? mState.verdicts : mState.mistakes;
+      const found = verdictPool.find((x, idx) => getMistakeStableId(x, idx) === mid) || null;
+      if (!found || found.round_number == null || Number(found.round_number) <= 0) return;
+      const roundObj = (metrics.rounds || []).find((r) => Number(r.round_number) === Number(found.round_number)) || null;
+      void openMatchRoundReplay(found.round_number, {
+        roundObj,
+        tick: found.tick ?? null,
+        startSec: found.sec ?? null,
+        level: found.level || found.evidence?.level || null,
+        focusPlayerId: found.scope === 'player' ? (found.player_id || metrics.focusPlayerId || null) : null,
+        triggerEl: mistakeRadarBtn,
+        loadingLabel: isFa ? 'در حال باز کردن رادار...' : 'Opening radar…',
+      });
       return;
     }
 

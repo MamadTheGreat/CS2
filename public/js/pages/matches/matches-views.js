@@ -22,6 +22,9 @@ import {
   DETAIL_TABS,
   MISTAKE_SEVERITIES,
   UTILITY_MODEL_C_TIERS,
+  VERDICT_POLARITIES,
+  VERDICT_SCOPES,
+  buildLegacyReuploadBannerModel,
   buildLocalFallbackRecap,
   computeScoreboardRows,
   extractMatchDetailMetrics,
@@ -29,6 +32,7 @@ import {
   extractUtilityModelCSummary,
   filterAndSortMatches,
   filterMistakesBySeverity,
+  filterVerdicts,
   formatRoundOutcomeReason,
   formatTurningPointReason,
   formatUtilityModelCReasonTag,
@@ -439,6 +443,9 @@ export function renderMistakesSectionHtml(
   {
     locale = getLocale(),
     severityFilter = 'all',
+    polarityFilter = 'all',
+    scopeFilter = 'all',
+    includeUncertain = false,
     highlightedMistake = null,
     addedIds = null,
     savingId = '',
@@ -451,6 +458,9 @@ export function renderMistakesSectionHtml(
 ) {
   const isFa = locale === 'fa';
   const activeSev = MISTAKE_SEVERITIES.includes(String(severityFilter)) ? String(severityFilter) : 'all';
+  const activePolarity = VERDICT_POLARITIES.includes(String(polarityFilter)) ? String(polarityFilter) : 'all';
+  const activeScope = VERDICT_SCOPES.includes(String(scopeFilter)) ? String(scopeFilter) : 'all';
+  const showUncertain = Boolean(includeUncertain);
   const addedSet = addedIds instanceof Set ? addedIds : new Set(Array.isArray(addedIds) ? addedIds : []);
   const fmtCount = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : isFa ? toPersianDigits(String(Math.round(Number(n)))) : String(Math.round(Number(n))));
 
@@ -460,8 +470,8 @@ export function renderMistakesSectionHtml(
     'mistakes.subtitle',
     null,
     isFa
-      ? 'تشخیص قطعی ۸ دسته اشتباه پرتکرار از رویدادهای واقعی دمو بدون حدس هوش مصنوعی'
-      : 'Deterministic detection across 8 mistake categories from real demo events (zero AI guesswork)'
+      ? 'تشخیص قطعی اشتباهات فردی/تیمی و کارهای درست کلیدی از رویدادهای واقعی دمو'
+      : 'Deterministic detection of individual/team mistakes and key good plays from real demo events'
   );
 
   if ((demoLoading || mistakesLoading) && (!mistakesState || mistakesState.status === 'unavailable')) {
@@ -516,6 +526,67 @@ export function renderMistakesSectionHtml(
       </section>`;
   }
 
+  const renderLegacyBanner = () => {
+    const model = buildLegacyReuploadBannerModel(mistakesState);
+    if (!model) return '';
+    const signalLabelMap = {
+      death_snapshots: trMistake(locale, 'mistakes.legacySignalDeath', null, isFa ? 'اسنپ‌شات لحظهٔ مرگ' : 'Death snapshots'),
+      throw_snapshots: trMistake(locale, 'mistakes.legacySignalThrow', null, isFa ? 'اسنپ‌شات لحظهٔ پرتاب' : 'Throw snapshots'),
+      model_c_v2: trMistake(locale, 'mistakes.legacySignalModelCV2', null, 'Model C v2'),
+    };
+    const missingText = model.missingSignals
+      .map((code) => signalLabelMap[code] || code)
+      .filter(Boolean)
+      .join(isFa ? '، ' : ', ');
+    const bannerTitle = trMistake(
+      locale,
+      'mistakes.legacyBannerTitle',
+      null,
+      isFa ? 'تحلیل بازمحاسبه‌شده روی دموی نسخهٔ قبلی (v5/v6)' : 'Recomputed analysis from a legacy demo (v5/v6)'
+    );
+    const recomputedText = trMistake(
+      locale,
+      'mistakes.legacyBannerRecomputed',
+      null,
+      isFa
+        ? 'این تحلیل با بازمحاسبهٔ حداقلی روی داده‌های موجود انجام شده است (سیگنال‌های ترید، برتری عددی 5v4، اکو، فروپاشی جمعی و کلاچ فعال‌اند).'
+        : 'This view uses deterministic minimal recomputation on existing data (trades, 5v4 man advantage, eco rounds, multi-death collapses, and clutches are active).'
+    );
+    const reuploadHint = trMistake(
+      locale,
+      'mistakes.legacyBannerReuploadHint',
+      null,
+      isFa
+        ? 'برای دریافت تشخیص‌های لحظه‌ای کامل نسل هفتم (سلاح در دست هنگام مرگ، وضعیت دقیق یوتیلیتی و Model C v2)، می‌توانید فایل دمو را یک‌بار دیگر در صفحهٔ آپلود پردازش کنید.'
+        : 'To unlock full v7 snapshot diagnostics (active weapon on death, exact utility state, and Model C v2), re-process this demo once on the Upload page.'
+    );
+    const missingPrefix = trMistake(
+      locale,
+      'mistakes.legacyBannerMissingPrefix',
+      null,
+      isFa ? 'سیگنال‌های نیازمند آپلود مجدد:' : 'Signals unlocked by re-upload:'
+    );
+    const ctaLabel = trMistake(
+      locale,
+      'mistakes.legacyBannerUploadCta',
+      null,
+      isFa ? 'آپلود مجدد دمو' : 'Re-upload Demo'
+    );
+    return `
+      <aside class="match-verdicts-legacy-banner" role="note" data-verdicts-legacy-banner data-legacy-reason="${esc(model.reasonCode)}">
+        <div class="match-verdicts-legacy-banner__body">
+          <h3 class="match-verdicts-legacy-banner__title">${esc(bannerTitle)}</h3>
+          <p class="match-verdicts-legacy-banner__text">${esc(recomputedText)}</p>
+          <p class="match-verdicts-legacy-banner__text">${esc(reuploadHint)}</p>
+          ${missingText ? `<p class="match-verdicts-legacy-banner__missing"><span>${esc(missingPrefix)}</span> ${esc(missingText)}</p>` : ''}
+        </div>
+        ${model.showUploadCta && !_match?.isClubMatch
+          ? `<a class="btn btn--outline btn--sm match-verdicts-legacy-cta" href="${esc(model.uploadHref)}" data-nav-link>${esc(ctaLabel)}</a>`
+          : ''}
+      </aside>`;
+  };
+  const legacyBannerHtml = renderLegacyBanner();
+
   if (!mistakesState || mistakesState.status === 'unavailable') {
     return `
       <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="unavailable" dir="${isFa ? 'rtl' : 'ltr'}">
@@ -525,6 +596,7 @@ export function renderMistakesSectionHtml(
             <p class="text-xs text-muted">${esc(subtitle)}</p>
           </div>
         </div>
+        ${legacyBannerHtml}
         ${renderEmptyState({
           title: trMistake(locale, 'mistakes.unavailableTitle', null, isFa ? 'دادهٔ کافی برای تشخیص اشتباهات ثبت نشده است' : 'Insufficient telemetry for mistake detection'),
           description: mistakesState?.limitation
@@ -541,8 +613,11 @@ export function renderMistakesSectionHtml(
       </section>`;
   }
 
-  const allList = Array.isArray(mistakesState.mistakes) ? mistakesState.mistakes : [];
-  const filtered = filterMistakesBySeverity(allList, activeSev);
+  const allMistakes = Array.isArray(mistakesState.mistakes) ? mistakesState.mistakes : [];
+  const allVerdicts = Array.isArray(mistakesState.verdicts) && mistakesState.verdicts.length
+    ? mistakesState.verdicts
+    : allMistakes;
+  const hasExplicitConfidence = Boolean(mistakesState.hasExplicitConfidence);
   const sum = mistakesState.summary || {};
   const scopeLabel =
     mistakesState.scope === 'match'
@@ -555,10 +630,25 @@ export function renderMistakesSectionHtml(
     medium: trMistake(locale, 'mistakes.filterMedium', null, isFa ? 'متوسط' : 'Medium'),
     low: trMistake(locale, 'mistakes.filterLow', null, isFa ? 'کم' : 'Low'),
   };
+  const polarityLabels = {
+    all: trMistake(locale, 'mistakes.polarityAll', null, isFa ? 'همه' : 'All'),
+    mistake: trMistake(locale, 'mistakes.polarityMistake', null, isFa ? 'اشتباهات' : 'Mistakes'),
+    good_play: trMistake(locale, 'mistakes.polarityGoodPlay', null, isFa ? 'کارهای درست' : 'Good Plays'),
+  };
+  const scopeFilterLabels = {
+    all: trMistake(locale, 'mistakes.scopeAll', null, isFa ? 'همه' : 'All'),
+    player: trMistake(locale, 'mistakes.scopePlayerChip', null, isFa ? 'فردی' : 'Individual'),
+    team: trMistake(locale, 'mistakes.scopeTeamChip', null, isFa ? 'تیمی' : 'Team'),
+  };
   const sevBadgeLabels = {
     high: trMistake(locale, 'mistakes.severity.high', null, isFa ? 'زیاد' : 'High'),
     medium: trMistake(locale, 'mistakes.severity.medium', null, isFa ? 'متوسط' : 'Medium'),
     low: trMistake(locale, 'mistakes.severity.low', null, isFa ? 'کم' : 'Low'),
+  };
+  const confLabels = {
+    high: trMistake(locale, 'mistakes.confidenceHigh', null, isFa ? 'اطمینان: بالا' : 'Confidence: High'),
+    medium: trMistake(locale, 'mistakes.confidenceMedium', null, isFa ? 'اطمینان: متوسط' : 'Confidence: Medium'),
+    low: trMistake(locale, 'mistakes.confidenceLow', null, isFa ? 'اطمینان: پایین' : 'Confidence: Low'),
   };
   const catFallback = {
     positioning: isFa ? 'پوزیشن‌گیری' : 'Positioning',
@@ -568,11 +658,29 @@ export function renderMistakesSectionHtml(
     timing: isFa ? 'تایمینگ' : 'Timing',
   };
 
+  const byConf = sum.by_confidence || { high: 0, medium: 0, low: 0, unknown: 0 };
+  const highConfCount = hasExplicitConfidence ? (byConf.high || 0) : allVerdicts.length;
+  const uncertainCount = hasExplicitConfidence ? ((byConf.medium || 0) + (byConf.low || 0)) : 0;
+
   const countsByFilter = {
-    all: sum.total ?? allList.length,
+    all: sum.total ?? allMistakes.length,
     high: sum.high ?? 0,
     medium: sum.medium ?? 0,
     low: sum.low ?? 0,
+  };
+  const individualMistakeCount = sum.individual_mistakes ?? allMistakes.filter((m) => m.scope !== 'team').length;
+  const teamMistakeCount = sum.team_mistakes ?? allMistakes.filter((m) => m.scope === 'team').length;
+  const goodPlaysCount = sum.good_plays_total ?? allVerdicts.filter((v) => v.polarity === 'good_play').length;
+
+  const countsByPolarity = {
+    all: sum.by_polarity ? (sum.by_polarity.mistake + sum.by_polarity.good_play) : allVerdicts.length,
+    mistake: sum.by_polarity ? sum.by_polarity.mistake : allMistakes.length,
+    good_play: goodPlaysCount,
+  };
+  const countsByScope = {
+    all: allVerdicts.length,
+    player: sum.by_scope ? sum.by_scope.player : allVerdicts.filter((v) => v.scope !== 'team').length,
+    team: sum.by_scope ? sum.by_scope.team : allVerdicts.filter((v) => v.scope === 'team').length,
   };
 
   const limitedBanner = (() => {
@@ -601,7 +709,7 @@ export function renderMistakesSectionHtml(
     return `<div class="match-mistakes-note" data-mistakes-limited>${esc(`${baseMsg}${detailText}`)}</div>`;
   })();
 
-  if (allList.length === 0) {
+  if (allVerdicts.length === 0) {
     return `
       <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="clean" dir="${isFa ? 'rtl' : 'ltr'}">
         <div class="match-mistakes-head">
@@ -611,6 +719,7 @@ export function renderMistakesSectionHtml(
           </div>
           <span class="match-mistakes-scope">${esc(scopeLabel)}</span>
         </div>
+        ${legacyBannerHtml}
         ${limitedBanner}
         ${renderEmptyState({
           title: trMistake(locale, 'mistakes.cleanTitle', null, isFa ? 'اشتباه قابل‌توجهی در این بازی ثبت نشد' : 'No significant mistakes detected'),
@@ -626,18 +735,36 @@ export function renderMistakesSectionHtml(
       </section>`;
   }
 
-  const indexedAll = allList.map((m, origIdx) => ({ m, mid: getMistakeStableId(m, origIdx) }));
-  const filteredEntries =
-    activeSev === 'all'
-      ? indexedAll
-      : indexedAll.filter(
-          ({ m }) => (m?.severity === 'high' || m?.severity === 'low' ? m.severity : 'medium') === activeSev
-        );
+  const indexedAll = allVerdicts.map((m, origIdx) => ({ m, mid: getMistakeStableId(m, origIdx) }));
+  const filteredSet = new Set(
+    filterVerdicts(allVerdicts, {
+      polarity: activePolarity,
+      scope: activeScope,
+      severity: activeSev,
+      includeUncertain: showUncertain,
+      hasExplicitConfidence,
+    })
+  );
+  const filteredEntries = indexedAll.filter(({ m }) => filteredSet.has(m));
+
+  // Count how many items match polarity/scope/severity but are hidden due to high-only confidence filter
+  const hiddenByConfidence = hasExplicitConfidence && !showUncertain
+    ? filterVerdicts(allVerdicts, {
+        polarity: activePolarity,
+        scope: activeScope,
+        severity: activeSev,
+        includeUncertain: true,
+        hasExplicitConfidence,
+      }).length - filteredEntries.length
+    : 0;
 
   const cardsHtml = filteredEntries.length
     ? filteredEntries
         .map(({ m, mid }) => {
+          const isGood = m.polarity === 'good_play';
+          const isTeam = m.scope === 'team';
           const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
+          const cardVariant = isGood ? 'good_play' : sev;
           const ctxCopy = getMistakeContextualCopy(m, locale);
           const titleKey = ctxCopy.variantKey
             ? `mistakes.codes.${m.code}.variants.${ctxCopy.variantKey}.title`
@@ -645,8 +772,10 @@ export function renderMistakesSectionHtml(
           const tipKey = ctxCopy.variantKey
             ? `mistakes.codes.${m.code}.variants.${ctxCopy.variantKey}.suggestion`
             : `mistakes.codes.${m.code}.suggestion`;
-          const itemTitle = trMistake(locale, titleKey, null, ctxCopy.title);
-          const itemTip = trMistake(locale, tipKey, null, ctxCopy.suggestion);
+          const summaryFallback = (isFa ? m.summary_fa : m.summary_en) || ctxCopy.title;
+          const tipFallback = (isFa ? m.drill_hint_fa : m.drill_hint_en) || ctxCopy.suggestion;
+          const itemTitle = trMistake(locale, titleKey, null, summaryFallback);
+          const itemTip = trMistake(locale, tipKey, null, tipFallback);
           const catLabel = trMistake(locale, `mistakes.category.${m.category}`, null, catFallback[m.category] || m.category || '');
           const roundText =
             m.round_number != null
@@ -658,6 +787,19 @@ export function renderMistakesSectionHtml(
                 )
               : trMistake(locale, 'mistakes.matchLevelLabel', null, isFa ? 'الگوی کل بازی' : 'Match Pattern');
           const calloutText = m.area_callout || trMistake(locale, 'mistakes.calloutUnknown', null, isFa ? 'نامشخص' : 'Unknown');
+          const deckVal = m.level === 'upper' || m.level === 'lower' ? m.level : null;
+          const deckLabel = deckVal === 'upper'
+            ? trMistake(locale, 'mistakes.deckUpper', null, isFa ? 'طبقه بالا' : 'Upper Deck')
+            : deckVal === 'lower'
+              ? trMistake(locale, 'mistakes.deckLower', null, isFa ? 'طبقه پایین' : 'Lower Deck')
+              : '';
+          const confVal = m.confidence === 'high' || m.confidence === 'medium' || m.confidence === 'low' ? m.confidence : null;
+          const scopeChipLabel = isTeam
+            ? trMistake(locale, 'mistakes.badgeTeam', null, isFa ? 'تیمی' : 'Team')
+            : trMistake(locale, 'mistakes.badgeIndividual', null, isFa ? 'فردی' : 'Individual');
+          const primaryBadgeLabel = isGood
+            ? trMistake(locale, 'mistakes.badgeGoodPlay', null, isFa ? 'کار درست کلیدی' : 'Key Good Play')
+            : sevBadgeLabels[sev];
           const isAdded = addedSet.has(mid);
           const isSaving = savingId === mid;
           const todoLabel = isSaving
@@ -665,7 +807,10 @@ export function renderMistakesSectionHtml(
             : isAdded
               ? trMistake(locale, 'mistakes.btnAddedTodo', null, isFa ? 'به To-Do اضافه شد' : 'Added to To-Do')
               : trMistake(locale, 'mistakes.btnAddTodo', null, isFa ? 'افزودن به To-Do تمرین' : 'Add to Practice To-Do');
-          const askLabel = trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
+          const askLabel = isGood
+            ? trMistake(locale, 'mistakes.btnAskCoachGood', null, isFa ? 'تحلیل این حرکت خوب با مربی' : 'Analyze this good play with Coach')
+            : trMistake(locale, 'mistakes.btnAskCoach', null, isFa ? 'پرسش از مربی دربارهٔ این اشتباه' : 'Ask Coach about this mistake');
+          const radarLabel = trMistake(locale, 'mistakes.btnOpenRadar', null, isFa ? 'مشاهده در رادار ۲بعدی' : 'View on 2D Radar');
           const hlCode = String(highlightedMistake?.code || '').trim().toUpperCase();
           const hlRound = highlightedMistake?.roundNumber != null ? Number(highlightedMistake.roundNumber) : null;
           const isHighlighted = Boolean(
@@ -679,13 +824,18 @@ export function renderMistakesSectionHtml(
             null,
             isFa ? 'پیشنهاد مربی' : 'Coach Focus'
           );
+          const canJumpRadar = m.round_number != null && Number(m.round_number) > 0;
 
           return `
-            <article class="match-mistake-card match-mistake-card--${sev}${isHighlighted ? ' is-highlighted' : ''}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}" data-mistake-round="${esc(m.round_number ?? '')}"${isHighlighted ? ' data-mistake-highlighted="1"' : ''}>
+            <article class="match-mistake-card match-mistake-card--${cardVariant}${isHighlighted ? ' is-highlighted' : ''}" data-mistake-card data-mistake-id="${esc(mid)}" data-mistake-code="${esc(m.code)}" data-mistake-severity="${sev}" data-verdict-polarity="${esc(m.polarity || 'mistake')}" data-verdict-scope="${esc(m.scope || 'player')}"${confVal ? ` data-verdict-confidence="${esc(confVal)}"` : ''} data-mistake-round="${esc(m.round_number ?? '')}"${isHighlighted ? ' data-mistake-highlighted="1"' : ''}>
               <div class="match-mistake-card__top">
                 <div class="match-mistake-card__badges">
-                  <span class="match-mistake-sev match-mistake-sev--${sev}">${esc(sevBadgeLabels[sev])}</span>
+                  <span class="match-mistake-sev match-mistake-sev--${cardVariant}">${esc(primaryBadgeLabel)}</span>
+                  <span class="match-verdict-scope match-verdict-scope--${isTeam ? 'team' : 'player'}">${esc(scopeChipLabel)}</span>
+                  ${confVal ? `<span class="match-verdict-conf match-verdict-conf--${confVal}">${esc(confLabels[confVal])}</span>` : ''}
                   ${catLabel ? `<span class="match-mistake-cat">${esc(catLabel)}</span>` : ''}
+                  ${m.player_name && !isTeam ? `<span class="match-verdict-player dir-ltr">${esc(m.player_name)}</span>` : ''}
+                  ${deckLabel ? `<span class="match-verdict-deck">${esc(deckLabel)}</span>` : ''}
                   ${isHighlighted ? `<span class="match-mistake-focus-badge" data-mistake-focus-badge>${esc(highlightBadgeLabel)}</span>` : ''}
                 </div>
                 <span class="match-mistake-meta">${esc(roundText)} · <span class="dir-ltr">${esc(calloutText)}</span></span>
@@ -694,12 +844,13 @@ export function renderMistakesSectionHtml(
               ${m.detail ? `<p class="match-mistake-card__detail dir-auto">${esc(m.detail)}</p>` : ''}
               ${itemTip ? `<p class="match-mistake-card__tip">${esc(itemTip)}</p>` : ''}
               <div class="match-mistake-card__actions">
-                <button
+                ${canJumpRadar ? `<button type="button" class="btn btn--outline btn--sm" data-mistake-radar="${esc(mid)}">${esc(radarLabel)}</button>` : ''}
+                ${!isGood ? `<button
                   type="button"
                   class="btn btn--outline btn--sm match-mistake-todo-btn${isAdded ? ' is-added' : ''}"
                   data-mistake-todo="${esc(mid)}"
                   ${isAdded || isSaving ? 'disabled' : ''}
-                >${esc(todoLabel)}</button>
+                >${esc(todoLabel)}</button>` : ''}
                 <button
                   type="button"
                   class="btn btn--outline btn--sm match-mistake-strat-btn"
@@ -714,9 +865,57 @@ export function renderMistakesSectionHtml(
             </article>`;
         })
         .join('')
-    : `<p class="text-xs text-muted" data-mistakes-filter-empty>${esc(
-        trMistake(locale, 'mistakes.filterEmpty', null, isFa ? 'در سطح شدت انتخاب‌شده اشتباهی وجود ندارد.' : 'No mistakes match the selected severity filter.')
-      )}</p>`;
+    : hiddenByConfidence > 0
+      ? `<div class="match-verdicts-empty" data-mistakes-filter-empty>
+          <p class="text-xs text-muted">${esc(
+            trMistake(
+              locale,
+              'mistakes.uncertainEmptyHint',
+              { hidden: fmtCount(hiddenByConfidence) },
+              isFa
+                ? `در فیلتر فعلی موردی با اطمینان بالا نیست (${fmtCount(hiddenByConfidence)} مورد متوسط/پایین پنهان است).`
+                : `No high-confidence items match these filters (${fmtCount(hiddenByConfidence)} medium/low hidden).`
+            )
+          )}</p>
+          <button type="button" class="btn btn--outline btn--sm" data-verdict-uncertain-toggle="1">${esc(trMistake(locale, 'mistakes.btnShowUncertain', null, isFa ? 'نمایش موارد متوسط و پایین' : 'Show medium & low items'))}</button>
+        </div>`
+      : `<p class="text-xs text-muted" data-mistakes-filter-empty>${esc(
+          trMistake(locale, 'mistakes.filterEmpty', null, isFa ? 'در سطح شدت انتخاب‌شده اشتباهی وجود ندارد.' : 'No mistakes match the selected severity filter.')
+        )}</p>`;
+
+  const confidenceCounterText = showUncertain
+    ? trMistake(
+        locale,
+        'mistakes.uncertainCounterShown',
+        { total: fmtCount(allVerdicts.length), high: fmtCount(highConfCount), hidden: fmtCount(uncertainCount) },
+        isFa
+          ? `نمایش همهٔ ${fmtCount(allVerdicts.length)} مورد (${fmtCount(highConfCount)} مطمئن · ${fmtCount(uncertainCount)} متوسط/پایین)`
+          : `Showing all ${fmtCount(allVerdicts.length)} items (${fmtCount(highConfCount)} high · ${fmtCount(uncertainCount)} medium/low)`
+      )
+    : trMistake(
+        locale,
+        'mistakes.uncertainCounterHidden',
+        { high: fmtCount(highConfCount), hidden: fmtCount(uncertainCount) },
+        isFa
+          ? `${fmtCount(highConfCount)} مورد مطمئن · ${fmtCount(uncertainCount)} مورد با اطمینان متوسط/پایین پنهان است`
+          : `${fmtCount(highConfCount)} high-confidence · ${fmtCount(uncertainCount)} medium/low hidden`
+      );
+
+  const confidenceBarHtml = hasExplicitConfidence
+    ? `
+      <div class="match-verdicts-confidence-bar" data-verdicts-confidence-bar>
+        <button
+          type="button"
+          class="match-verdicts-toggle${showUncertain ? ' is-active' : ''}"
+          data-verdict-uncertain-toggle
+          aria-pressed="${showUncertain ? 'true' : 'false'}"
+        >
+          <span class="match-verdicts-toggle__dot" aria-hidden="true"></span>
+          <span>${esc(trMistake(locale, 'mistakes.uncertainToggle', null, isFa ? 'نمایش موارد با اطمینان متوسط و پایین' : 'Show medium & low confidence items'))}</span>
+        </button>
+        <span class="match-verdicts-confidence-count" data-verdicts-confidence-count>${esc(confidenceCounterText)}</span>
+      </div>`
+    : '';
 
   return `
     <section class="card stack stack--sm match-mistakes-card" data-mistakes-state="${esc(mistakesState.status)}" dir="${isFa ? 'rtl' : 'ltr'}">
@@ -729,36 +928,64 @@ export function renderMistakesSectionHtml(
       </div>
 
       <div class="match-mistakes-summary">
-        <div class="match-mistakes-stat">
-          <span>${esc(trMistake(locale, 'mistakes.summaryTotal', null, isFa ? 'مجموع اشتباهات' : 'Total Mistakes'))}</span>
-          <b>${esc(fmtCount(countsByFilter.all))}</b>
-        </div>
         <div class="match-mistakes-stat match-mistakes-stat--high">
-          <span>${esc(trMistake(locale, 'mistakes.summaryHigh', null, isFa ? 'شدت زیاد' : 'High Severity'))}</span>
-          <b>${esc(fmtCount(countsByFilter.high))}</b>
+          <span>${esc(trMistake(locale, 'mistakes.summaryIndividual', null, isFa ? 'اشتباهات فردی' : 'Individual Mistakes'))}</span>
+          <b>${esc(fmtCount(individualMistakeCount))}</b>
         </div>
-        <div class="match-mistakes-stat match-mistakes-stat--medium">
-          <span>${esc(trMistake(locale, 'mistakes.summaryMedium', null, isFa ? 'شدت متوسط' : 'Medium Severity'))}</span>
-          <b>${esc(fmtCount(countsByFilter.medium))}</b>
+        <div class="match-mistakes-stat match-mistakes-stat--team">
+          <span>${esc(trMistake(locale, 'mistakes.summaryTeam', null, isFa ? 'اشتباهات تیمی' : 'Team Mistakes'))}</span>
+          <b>${esc(fmtCount(teamMistakeCount))}</b>
         </div>
-        <div class="match-mistakes-stat match-mistakes-stat--low">
-          <span>${esc(trMistake(locale, 'mistakes.summaryLow', null, isFa ? 'شدت کم' : 'Low Severity'))}</span>
-          <b>${esc(fmtCount(countsByFilter.low))}</b>
+        <div class="match-mistakes-stat match-mistakes-stat--good">
+          <span>${esc(trMistake(locale, 'mistakes.summaryGoodPlays', null, isFa ? 'کارهای درست کلیدی' : 'Key Good Plays'))}</span>
+          <b>${esc(fmtCount(goodPlaysCount))}</b>
+        </div>
+        <div class="match-mistakes-stat match-mistakes-stat--conf">
+          <span>${esc(trMistake(locale, 'mistakes.summaryHighConf', null, isFa ? 'مطمئن (High)' : 'High Confidence'))}</span>
+          <b>${esc(fmtCount(highConfCount))}</b>
         </div>
       </div>
 
+      ${legacyBannerHtml}
       ${limitedBanner}
+      ${confidenceBarHtml}
 
-      <div class="match-mistakes-filters" role="group" aria-label="${esc(title)}">
-        ${MISTAKE_SEVERITIES.map((sev) => {
-          const isActive = activeSev === sev;
-          return `<button
-            type="button"
-            class="match-mistake-filter match-mistake-filter--${sev}${isActive ? ' is-active' : ''}"
-            data-mistake-severity="${sev}"
-            aria-pressed="${isActive ? 'true' : 'false'}"
-          >${esc(sevLabels[sev])} (${esc(fmtCount(countsByFilter[sev]))})</button>`;
-        }).join('')}
+      <div class="match-verdicts-filters-wrap">
+        <div class="match-verdicts-filter-row">
+          <div class="match-mistakes-filters" role="group" aria-label="${esc(isFa ? 'تفکیک نوع حکم' : 'Verdict polarity')}">
+            ${VERDICT_POLARITIES.map((pol) => {
+              const isActive = activePolarity === pol;
+              return `<button
+                type="button"
+                class="match-mistake-filter match-mistake-filter--${pol}${isActive ? ' is-active' : ''}"
+                data-verdict-polarity="${pol}"
+                aria-pressed="${isActive ? 'true' : 'false'}"
+              >${esc(polarityLabels[pol])} (${esc(fmtCount(countsByPolarity[pol]))})</button>`;
+            }).join('')}
+          </div>
+          <div class="match-mistakes-filters" role="group" aria-label="${esc(isFa ? 'تفکیک فردی و تیمی' : 'Verdict scope')}">
+            ${VERDICT_SCOPES.map((sc) => {
+              const isActive = activeScope === sc;
+              return `<button
+                type="button"
+                class="match-mistake-filter match-mistake-filter--scope-${sc}${isActive ? ' is-active' : ''}"
+                data-verdict-scope="${sc}"
+                aria-pressed="${isActive ? 'true' : 'false'}"
+              >${esc(scopeFilterLabels[sc])} (${esc(fmtCount(countsByScope[sc]))})</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="match-mistakes-filters" role="group" aria-label="${esc(title)}">
+          ${MISTAKE_SEVERITIES.map((sev) => {
+            const isActive = activeSev === sev;
+            return `<button
+              type="button"
+              class="match-mistake-filter match-mistake-filter--${sev}${isActive ? ' is-active' : ''}"
+              data-mistake-severity="${sev}"
+              aria-pressed="${isActive ? 'true' : 'false'}"
+            >${esc(sevLabels[sev])} (${esc(fmtCount(countsByFilter[sev]))})</button>`;
+          }).join('')}
+        </div>
       </div>
 
       <div class="match-mistakes-list">
@@ -2700,6 +2927,9 @@ export function renderDetailTabBody(localState, match, metrics, locale) {
     return renderMistakesSectionHtml(mistakesState, match, {
       locale,
       severityFilter: localState.mistakeSeverity || 'all',
+      polarityFilter: localState.verdictPolarity || 'all',
+      scopeFilter: localState.verdictScope || 'all',
+      includeUncertain: Boolean(localState.mistakeIncludeUncertain),
       highlightedMistake: localState.highlightedMistake || null,
       addedIds: localState.addedMistakeIds || null,
       savingId: localState.savingMistakeId || '',

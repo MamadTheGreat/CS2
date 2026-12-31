@@ -29519,6 +29519,32 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
   );
 }
 
+// Regression [184]: Actions 5.3.1 & 5.3.2 (v7.0) — Live Anubis + Nuke Verdict & 3D Deck Calibration Suite
+{
+  let ok184 = false;
+  let detail184 = '';
+  try {
+    const { runV7VerdictCalibrationSuite } = await import('./v7_verdict_calibration_test.mjs');
+    const summary184 = runV7VerdictCalibrationSuite({ quiet: true });
+    if (summary184?.skipped) {
+      ok184 = true;
+      detail184 = 'skipped=raw fixtures absent';
+    } else {
+      ok184 = Boolean(summary184?.ok && summary184.passed >= 10 && summary184.passed === summary184.total);
+      detail184 = `passed=${summary184?.passed ?? 0}/${summary184?.total ?? 0}, anubis=${summary184?.anubis?.passed ?? 0}${summary184?.anubis?.skipped ? '(skip)' : ''}, nuke=${summary184?.nuke?.passed ?? 0}${summary184?.nuke?.skipped ? '(skip)' : ''}`;
+    }
+  } catch (err) {
+    ok184 = false;
+    detail184 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok184,
+    'Regression [184]: Actions 5.3.1 & 5.3.2 — demo-extractor/tests/v7_verdict_calibration_test.mjs (Anubis 6-13 & Nuke 2-13 live calibration, 0 deck leaks, 0 expire_as_detonate, map-rule isolation)',
+    detail184,
+    'Actions 5.3.1 & 5.3.2 v7_verdict_calibration_test.mjs PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

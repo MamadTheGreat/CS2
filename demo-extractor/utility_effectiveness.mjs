@@ -417,18 +417,21 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
 
   // Rule 1(b): Confirmed choke/lane denial (halted/retreated/rerouted or >= 2s delay)
   if (halted || retreated || rerouted || delaySec >= 2.0) {
+    const pushedThroughBriefly = pushedThrough && !retreated && !rerouted && delaySec < 2.0;
     if (onChokeOrEntry) pushUnique(tags, 'choke_denied');
     if (blocksSightline) pushUnique(tags, 'sightline_blocked');
     if (isNukeYardChain) pushUnique(tags, 'yard_wall_chain');
+    if (pushedThroughBriefly) pushUnique(tags, 'pushed_through_smoke');
     if (halted) pushUnique(tags, 'enemy_halted');
     if (retreated) pushUnique(tags, 'enemy_retreated');
     if (rerouted) pushUnique(tags, 'enemy_rerouted');
     const delayTag = formatDelayTag(delaySec);
     if (delayTag) pushUnique(tags, delayTag);
 
-    const score = 62 + Math.min(10, delaySec * 1.6) + (blocksSightline ? 5 : 0) + Math.min(5, nearby * 1.5);
+    const rawScore = 62 + Math.min(10, delaySec * 1.6) + (blocksSightline ? 5 : 0) + Math.min(5, nearby * 1.5);
+    const score = pushedThroughBriefly ? Math.min(58, rawScore - 10) : rawScore;
     const cappedScore = Math.min(TACTICAL_DENIAL_SCORE_CAP, clampScore(score));
-    const goodPlayReason = cappedScore >= 75
+    const goodPlayReason = (!pushedThroughBriefly && cappedScore >= 75)
       ? (throwObj?.post_plant === true
         ? 'post_plant_retake_smoke'
         : (isNukeYardChain
@@ -444,7 +447,7 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
       utilityType: 'smokegrenade',
       tier: 'tactical_denial',
       score,
-      confidence: behavior?.confidence === 'high' ? 'high' : 'medium',
+      confidence: (!pushedThroughBriefly && behavior?.confidence === 'high') ? 'high' : 'medium',
       reasonTags: tags,
       goodPlayReason,
       legacyFailed,
@@ -470,9 +473,24 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
 
   // Rule 1(a) & 1(d): Real sightline occlusion with confirmed active unblocked enemy OR Nuke Yard wall chain with active enemies
   if (blocksSightline && ((hasPos && nearby > 0) || snapUnblockedNear)) {
+    const snapLosBlocked = throwObj?.throw_snapshot?.los_blocked_by_wall === true;
+    const farAtDetonate = nearestEnemyM !== null && nearestEnemyM > 12.0;
+    const weakSightlineOnly = !isNukeYardChain && (snapLosBlocked || farAtDetonate);
     pushUnique(tags, 'sightline_blocked');
-    if (onChokeOrEntry) pushUnique(tags, 'choke_denied');
+    if (onChokeOrEntry) pushUnique(tags, weakSightlineOnly ? 'choke_smoke' : 'choke_denied');
     if (isNukeYardChain) pushUnique(tags, 'yard_wall_chain');
+    if (weakSightlineOnly) {
+      pushUnique(tags, 'preventive_cover');
+      return makeResult({
+        utilityType: 'smokegrenade',
+        tier: 'tactical_denial',
+        score: 56,
+        confidence: 'low',
+        reasonTags: tags,
+        legacyFailed,
+        evidence,
+      });
+    }
     const enemyCountBonus = Math.min(8, Math.max(1, nearby) * 3);
     const yardBonus = isNukeYardChain ? 4 : 0;
     const score = 62 + enemyCountBonus + (onChokeOrEntry ? 4 : 0) + yardBonus;
@@ -487,7 +505,7 @@ function evaluateSmoke(throwObj, behavior, spatial, legacyFailed) {
       utilityType: 'smokegrenade',
       tier: 'tactical_denial',
       score,
-      confidence: (hasPos && nearby > 0 && behavior?.confidence === 'high') ? 'high' : 'medium',
+      confidence: (hasPos && nearby > 0 && !farAtDetonate && behavior?.confidence === 'high') ? 'high' : 'medium',
       reasonTags: tags,
       goodPlayReason,
       legacyFailed,

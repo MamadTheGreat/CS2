@@ -11699,6 +11699,10 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
 
       const pickClosestVictimSnap = (rows, killTick) => {
         if (!Array.isArray(rows) || rows.length === 0) return null;
+        let bestAliveWepPre = null;
+        let bestAliveWepPreDiff = Infinity;
+        let bestAlivePre = null;
+        let bestAlivePreDiff = Infinity;
         let bestPre = null;
         let bestPreDiff = Infinity;
         let bestPost = null;
@@ -11708,7 +11712,19 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           if (rTick == null) continue;
           const diff = Math.abs(rTick - killTick);
           if (diff > deathSnapWindowTicks) continue;
+          const aliveRaw = row?.alive ?? row?.is_alive;
+          const isDead = aliveRaw === false || aliveRaw === 0;
+          const rawWep = row?.active_weapon ?? row?.active_weapon_name ?? row?.weapon_id ?? row?.weapon;
+          const hasWep = typeof rawWep === 'string' && rawWep.trim() !== '';
           if (rTick <= killTick) {
+            if (!isDead && hasWep && diff < bestAliveWepPreDiff) {
+              bestAliveWepPreDiff = diff;
+              bestAliveWepPre = row;
+            }
+            if (!isDead && diff < bestAlivePreDiff) {
+              bestAlivePreDiff = diff;
+              bestAlivePre = row;
+            }
             if (diff < bestPreDiff) {
               bestPreDiff = diff;
               bestPre = row;
@@ -11718,7 +11734,7 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
             bestPost = row;
           }
         }
-        return bestPre || bestPost || null;
+        return bestAliveWepPre || bestAlivePre || bestPre || bestPost || null;
       };
 
       const resolveVictimBlindAtKill = (victimId, killTick) => {

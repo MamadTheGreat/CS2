@@ -2584,7 +2584,7 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
     const equipDiff = (loserAvgEq != null && winnerAvgEq != null) ? Math.round(loserAvgEq - winnerAvgEq) : null;
 
     const isKillTradedWithinWindow = (kEv) => {
-      if (kEv.data?.is_trade === true || kEv.is_trade === true) return true;
+      if (kEv.data?.trade_window_status === 'traded') return true;
       const kTick = finiteNum(kEv.tick);
       const killerId = getEventActorId(kEv);
       const victimId = kEv._vicId;
@@ -2828,6 +2828,46 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
           const spanSec = round1((Number(group[group.length - 1].tick) - Number(group[0].tick)) / tickRate);
           if (!bestCluster || uniqueVictims.size > bestCluster.count || (uniqueVictims.size === bestCluster.count && spanSec < bestCluster.spanSec)) {
             bestCluster = { group, count: uniqueVictims.size, spanSec, maxDist: usedProximity ? round1(maxDist) : null };
+          }
+        }
+      }
+
+      // 4K/5K rapid wipe fallback: losing >=4 teammates within <=5.0s & <=750u on same deck is still a cluster even if the lone survivor later kills the attacker.
+      if (!bestCluster && sideKills.length >= 4) {
+        for (let i = 0; i < sideKills.length; i += 1) {
+          const anchor = sideKills[i];
+          const aTick = Number(anchor.tick);
+          const aPos = getKillPos(anchor);
+          const aCallout = getKillCallout(anchor);
+          const group = [];
+          let maxDist = 0;
+          let usedProximity = false;
+          for (let j = i; j < sideKills.length; j += 1) {
+            const cand = sideKills[j];
+            const cTick = Number(cand.tick);
+            if (cTick - aTick > clusterWindowTicks) break;
+            if (!areSameDeck(anchor, cand)) continue;
+            const cPos = getKillPos(cand);
+            const cCallout = getKillCallout(cand);
+            let closeMatch = false;
+            if (aPos && cPos) {
+              const dist = worldDist2D(aPos, cPos);
+              if (dist != null && dist <= V7_VERDICT_THRESHOLDS.multiDeathClusterRadiusUnits) {
+                closeMatch = true;
+                usedProximity = true;
+                if (dist > maxDist) maxDist = dist;
+              }
+            } else if (aCallout && cCallout && aCallout.toLowerCase() === cCallout.toLowerCase()) {
+              closeMatch = true;
+            }
+            if (closeMatch) group.push(cand);
+          }
+          const uniqueVictims = new Set(group.map((g) => g._vicId).filter(Boolean));
+          if (uniqueVictims.size >= 4) {
+            const spanSec = round1((Number(group[group.length - 1].tick) - Number(group[0].tick)) / tickRate);
+            if (!bestCluster || uniqueVictims.size > bestCluster.count || (uniqueVictims.size === bestCluster.count && spanSec < bestCluster.spanSec)) {
+              bestCluster = { group, count: uniqueVictims.size, spanSec, maxDist: usedProximity ? round1(maxDist) : null };
+            }
           }
         }
       }

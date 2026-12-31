@@ -7,6 +7,8 @@ import { formatMapLabel, normalizeMapSlug } from '../../core/maps-meta.js';
 
 export const DETAIL_TABS = ['overview', 'sides', 'radar', 'economy', 'weapons', 'mistakes', 'recap', 'audit'];
 export const MISTAKE_SEVERITIES = ['all', 'high', 'medium', 'low'];
+export const VERDICT_POLARITIES = ['all', 'mistake', 'good_play'];
+export const VERDICT_SCOPES = ['all', 'player', 'team'];
 
 export function normalizeModeKey(rawMode) {
   const m = String(rawMode || '').trim().toLowerCase();
@@ -1216,6 +1218,62 @@ const MISTAKE_FALLBACK_COPY = {
       title: 'نکتهٔ موقعیتی: مرگ تکراری در یک زون',
       suggestion: 'اگر در این زون ثابت بازی می‌کنید، هر چند راند زاویه یا زمان‌بندی دفاع/پیک را متنوع کنید.',
     },
+    UNTRADED_ISOLATED_DEATH: {
+      title: 'مرگ ایزوله در فاز اولیه یا میانی راند بدون هم‌تیمی پشتیبان برای تِرید',
+      suggestion: 'پیش از باز کردن دوئل در ۴۵ ثانیهٔ ابتدایی راند، حضور هم‌تیمی هم‌طبقه در شعاع پشتیبانی را هماهنگ کن.',
+    },
+    MISSED_TRADE_OPPORTUNITY: {
+      title: 'فرصت تِریدِ ازدست‌رفته با وجود حضور هم‌تیمی نزدیک و هم‌طبقه',
+      suggestion: 'وقتی یار پیش‌رو در فاصلهٔ ۱۴ متری درگیر می‌شود، بلافاصله برای ریفرگ هم‌زمان آماده بمان.',
+    },
+    POST_PLANT_OVERPEEK: {
+      title: 'پیک بی‌دلیل پس از پلنت در شرایط برتری یا برابری عددی و باخت راند',
+      suggestion: 'پس از پلنت با برتری عددی و زمان کافی بمب، عقب بکش و با کراس‌فایر دفاع کن نه دوئل تکی.',
+    },
+    DIED_WITH_UNUSED_UTILITY: {
+      title: 'مرگ پس از گذشت زمان کافی از راند با یوتیلیتی خرج‌نشده در اینونتوری',
+      suggestion: 'پیش از باز کردن دوئل در فاز میانی راند، یوتیلیتی کلیدی را برای کنترل فضا یا پشتیبانی مصرف کن.',
+    },
+    TEAM_FLASH_COSTED_DEATH: {
+      title: 'فلش هم‌تیمی که بلافاصله منجر به کور شدن شدید و مرگ او شد',
+      suggestion: 'پیش از پرتاب فلش پشتیبانی هماهنگ کن و از پاپ‌فلش پشت سر هم‌تیمی استفاده کن.',
+    },
+    MAN_ADVANTAGE_THROWN: {
+      title: 'از دست دادن راند پس از رسیدن به برتری عددی تیمی',
+      suggestion: 'پس از گرفتن برتری عددی، دوئل تکی را متوقف کن و با کراس‌فایر و بازی گروهی راند را ببند.',
+    },
+    ANTI_ECO_UPSET_COLLAPSE: {
+      title: 'باخت راند ضد-اکو در شرایط برتری تجهیزاتی واضح نسبت به حریف',
+      suggestion: 'در راند ضد-اکو فاصله را حفظ کن، با یوتیلیتی ورودها را ببند و تکی راش نده.',
+    },
+    MULTI_DEATH_CLUSTER: {
+      title: 'فروپاشی سریع چندنفرهٔ تیم در یک فاصلهٔ نزدیک و هم‌طبقه بدون تِرید',
+      suggestion: 'فاصله‌گذاری تیمی را هنگام ورود یا دفاع رعایت کن و با فلش ضداسپری زوایا را چک کن.',
+    },
+    STALLED_LATE_EXECUTE: {
+      title: 'تأخیر در اجرای حملهٔ تیم T بدون پلنت یا ورود قطعی تا ثانیهٔ ۸۵ راند',
+      suggestion: 'زمانی مشخص برای تصمیم نهایی حمله تعیین کن تا تیم زیر فشار تایمر و ریتیک اجباری گیر نکند.',
+    },
+    KEY_OPENING_IMPACT: {
+      title: 'کیل اول تعیین‌کننده در شرایط برابری خرید یا ضعف تجهیزاتی با برد راند',
+      suggestion: 'همین الگوی زمان‌بندی و زاویه‌گیری ورود اول را در راندهای مشابه حفظ کن.',
+    },
+    CLEAN_TRADE_EXECUTION: {
+      title: 'تِرید سریع ظرف ۳ ثانیه که تعادل یا برتری عددی تیم را برگرداند',
+      suggestion: 'همین فاصلهٔ پشتیبانی و واکنش سریع پس از مرگ هم‌تیمی را ادامه بده.',
+    },
+    CLUTCH_CONVERSION: {
+      title: 'پیروزی در موقعیت کلاچ با حفظ خونسردی و انتخاب دوئل‌های جداگانه',
+      suggestion: 'استفاده از زمان بمب و تفکیک دوئل‌ها در موقعیت کلاچ عالی بود.',
+    },
+    HIGH_IMPACT_UTILITY_PLAY: {
+      title: 'پرتاب یوتیلیتی پربازده با اثر مستقیم تأییدشده در مدل ترکیبی',
+      suggestion: 'این لاین‌آپ و زمان‌بندی را در چرخش‌های مشابه تکرار کن.',
+    },
+    DISCIPLINED_TEAM_CONVERSION: {
+      title: 'بستن منظم و هماهنگ راند در پس‌ازپلنت، ریتیک یا برد اکو',
+      suggestion: 'همین ساختار گروهی و نظم تاکتیکی را در راندهای کلیدی حفظ کنید.',
+    },
   },
   en: {
     CAUGHT_WITH_UTILITY: {
@@ -1249,6 +1307,62 @@ const MISTAKE_FALLBACK_COPY = {
     REPEATED_ZONE_DEATH: {
       title: 'Positional Note: Repeated Deaths in Same Zone',
       suggestion: 'If you anchor this spot, vary your angle or peek timing every few rounds.',
+    },
+    UNTRADED_ISOLATED_DEATH: {
+      title: 'Isolated early or mid-round death with no teammate in trade range',
+      suggestion: 'Coordinate a same-level support teammate before taking duels in the first 45s of the round.',
+    },
+    MISSED_TRADE_OPPORTUNITY: {
+      title: 'Missed trade opportunity despite a close same-deck teammate',
+      suggestion: 'When an entry teammate engages within 14m on the same level, swing immediately for the refrag.',
+    },
+    POST_PLANT_OVERPEEK: {
+      title: 'Unnecessary post-plant overpeek while even or up in numbers before losing the round',
+      suggestion: 'After planting with numbers and >12s left, hold defensive crossfires instead of taking solo peeks.',
+    },
+    DIED_WITH_UNUSED_UTILITY: {
+      title: 'Died well into the round with significant unused utility left in inventory',
+      suggestion: 'Spend key utility to take space or stall pushes before committing to mid-round duels.',
+    },
+    TEAM_FLASH_COSTED_DEATH: {
+      title: 'Teammate flash that blinded a live ally >=1.5s right before their death',
+      suggestion: 'Call support flashes ahead of time and bounce pop-flashes behind your entry teammate.',
+    },
+    MAN_ADVANTAGE_THROWN: {
+      title: 'Round lost after reaching a clear team man advantage',
+      suggestion: 'Once up in numbers, stop taking isolated duels and close out rounds with crossfires.',
+    },
+    ANTI_ECO_UPSET_COLLAPSE: {
+      title: 'Lost an anti-eco round despite a decisive equipment advantage',
+      suggestion: 'Hold long angles in anti-ecos, use utility to slow rushes, and avoid gifting rifles solo.',
+    },
+    MULTI_DEATH_CLUSTER: {
+      title: 'Rapid multi-player untraded death cluster in close same-level proximity',
+      suggestion: 'Keep proper spacing on executes and holds to avoid multi-kills from a single spray or flash.',
+    },
+    STALLED_LATE_EXECUTE: {
+      title: 'T-side execute stalled without a plant or site entry before 85s elapsed',
+      suggestion: 'Set a clear execute deadline so the team avoids late forced hits with <30s remaining.',
+    },
+    KEY_OPENING_IMPACT: {
+      title: 'Decisive opening kill on even or lower buy that swung and won the round',
+      suggestion: 'Repeat this opening timing and angle discipline in comparable gun rounds.',
+    },
+    CLEAN_TRADE_EXECUTION: {
+      title: 'Fast refrag within 3s that restored parity or man advantage for the team',
+      suggestion: 'Keep maintaining tight trade spacing and instant refrag commitment.',
+    },
+    CLUTCH_CONVERSION: {
+      title: 'Converted a clutch situation by isolating duels under pressure',
+      suggestion: 'Great clock management and duel isolation under clutch pressure.',
+    },
+    HIGH_IMPACT_UTILITY_PLAY: {
+      title: 'High-impact utility throw with confirmed direct impact',
+      suggestion: 'Keep reusing this utility timing and lineup in matching setups.',
+    },
+    DISCIPLINED_TEAM_CONVERSION: {
+      title: 'Disciplined team round conversion via post-plant, coordinated retake, or eco upset',
+      suggestion: 'Maintain this coordinated team structure when closing key rounds.',
     },
   },
 };
@@ -1369,19 +1483,74 @@ export function getMistakeContextualCopy(mistake, locale = 'en') {
   return { ...base, variantKey: null };
 }
 
+function normalizeVerdictConfidenceValue(raw) {
+  const c = String(raw ?? '').trim().toLowerCase();
+  if (c === 'high' || c === 'medium' || c === 'low') return c;
+  return null;
+}
+
+function normalizeVerdictPolarityValue(item) {
+  const p = String(item?.polarity ?? '').trim().toLowerCase();
+  if (p === 'good_play' || p === 'mistake') return p;
+  return 'mistake';
+}
+
+function normalizeVerdictScopeValue(item) {
+  const s = String(item?.scope ?? '').trim().toLowerCase();
+  if (s === 'team' || s === 'player') return s;
+  return 'player';
+}
+
+function normalizeVerdictItem(item, fallbackPolarity = null) {
+  if (!item || typeof item !== 'object' || !item.code) return null;
+  const polarity = fallbackPolarity || normalizeVerdictPolarityValue(item);
+  const scope = normalizeVerdictScopeValue(item);
+  const confidence = normalizeVerdictConfidenceValue(item.confidence);
+  const levelRaw = String(item.level || item.evidence?.level || item.radar_position?.level || '').trim().toLowerCase();
+  const level = levelRaw === 'upper' || levelRaw === 'lower' ? levelRaw : null;
+  return {
+    ...item,
+    polarity,
+    scope,
+    ...(confidence ? { confidence } : {}),
+    ...(level ? { level } : {}),
+  };
+}
+
 export function extractMatchMistakesState(mistakesResult = null, focusPlayer = null, overviewDoc = null, deepDoc = null) {
   let rawList = null;
+  let rawGoodPlays = [];
+  let rawVerdicts = null;
   let status = 'unavailable';
   let summary = null;
   let scope = 'player';
   let limitation = null;
+  let verdictEngineVersion = null;
+  let isLegacyDemo = false;
+  let recommendReupload = false;
+  let reuploadReasonCode = null;
+  let capabilities = null;
 
   if (mistakesResult && typeof mistakesResult === 'object') {
     status = String(mistakesResult.status || 'unavailable');
     scope = String(mistakesResult.scope || 'player');
     rawList = Array.isArray(mistakesResult.mistakes) ? mistakesResult.mistakes : [];
+    rawGoodPlays = Array.isArray(mistakesResult.good_plays) ? mistakesResult.good_plays : [];
+    rawVerdicts = Array.isArray(mistakesResult.verdicts) ? mistakesResult.verdicts : null;
     summary = mistakesResult.summary && typeof mistakesResult.summary === 'object' ? mistakesResult.summary : null;
     limitation = summary?.limitation || null;
+    verdictEngineVersion = mistakesResult.verdict_engine_version || null;
+    isLegacyDemo = Boolean(mistakesResult.is_legacy_demo);
+    recommendReupload = Boolean(mistakesResult.recommend_reupload);
+    reuploadReasonCode = mistakesResult.reupload_reason_code || null;
+    capabilities = mistakesResult.capabilities && typeof mistakesResult.capabilities === 'object'
+      ? {
+          hasDeathSnapshots: typeof mistakesResult.capabilities.hasDeathSnapshots === 'boolean' ? mistakesResult.capabilities.hasDeathSnapshots : null,
+          hasThrowSnapshots: typeof mistakesResult.capabilities.hasThrowSnapshots === 'boolean' ? mistakesResult.capabilities.hasThrowSnapshots : null,
+          hasModelCV2: typeof mistakesResult.capabilities.hasModelCV2 === 'boolean' ? mistakesResult.capabilities.hasModelCV2 : null,
+          hasV7Callouts: typeof mistakesResult.capabilities.hasV7Callouts === 'boolean' ? mistakesResult.capabilities.hasV7Callouts : null,
+        }
+      : null;
   } else if (Array.isArray(focusPlayer?.mistakes)) {
     status = 'available';
     scope = 'player';
@@ -1401,16 +1570,67 @@ export function extractMatchMistakesState(mistakesResult = null, focusPlayer = n
       status: 'unavailable',
       scope,
       mistakes: [],
-      summary: { total: null, high: null, medium: null, low: null, by_code: {}, limitation },
+      good_plays: [],
+      verdicts: [],
+      hasExplicitConfidence: false,
+      verdict_engine_version: verdictEngineVersion,
+      is_legacy_demo: isLegacyDemo,
+      recommend_reupload: recommendReupload,
+      reupload_reason_code: reuploadReasonCode,
+      capabilities,
+      summary: {
+        total: null,
+        high: null,
+        medium: null,
+        low: null,
+        individual_mistakes: null,
+        team_mistakes: null,
+        good_plays_total: null,
+        by_confidence: { high: 0, medium: 0, low: 0, unknown: 0 },
+        by_scope: { player: 0, team: 0 },
+        by_polarity: { mistake: 0, good_play: 0 },
+        by_code: {},
+        limitation,
+      },
       limitation,
     };
   }
 
-  const mistakes = rawList.filter((m) => m && typeof m === 'object' && m.code);
+  const mistakes = rawList.map((m) => normalizeVerdictItem(m, 'mistake')).filter(Boolean);
+  const goodPlays = rawGoodPlays.map((g) => normalizeVerdictItem(g, 'good_play')).filter(Boolean);
+  let verdicts = [];
+  if (rawVerdicts && rawVerdicts.length) {
+    verdicts = rawVerdicts.map((v) => normalizeVerdictItem(v)).filter(Boolean);
+  } else {
+    const seen = new Set();
+    for (const item of [...mistakes, ...goodPlays]) {
+      const key = String(item.verdict_id || item.mistake_id || item.id || '');
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      verdicts.push(item);
+    }
+    verdicts.sort((a, b) => {
+      const ra = a.round_number != null ? Number(a.round_number) : 9999;
+      const rb = b.round_number != null ? Number(b.round_number) : 9999;
+      if (ra !== rb) return ra - rb;
+      const ta = a.tick != null ? Number(a.tick) : 99999999;
+      const tb = b.tick != null ? Number(b.tick) : 99999999;
+      return ta - tb;
+    });
+  }
+
   let high = 0;
   let medium = 0;
   let low = 0;
+  let individualMistakes = 0;
+  let teamMistakes = 0;
+  let goodPlaysTotal = 0;
   const byCode = {};
+  const byConfidence = { high: 0, medium: 0, low: 0, unknown: 0 };
+  const byScope = { player: 0, team: 0 };
+  const byPolarity = { mistake: 0, good_play: 0 };
+  let hasExplicitConfidence = false;
+
   for (const m of mistakes) {
     const sev = m.severity === 'high' || m.severity === 'low' ? m.severity : 'medium';
     if (sev === 'high') high += 1;
@@ -1419,15 +1639,47 @@ export function extractMatchMistakesState(mistakesResult = null, focusPlayer = n
     byCode[m.code] = (byCode[m.code] || 0) + 1;
   }
 
+  for (const v of verdicts) {
+    if (v.confidence) {
+      hasExplicitConfidence = true;
+      byConfidence[v.confidence] += 1;
+    } else {
+      byConfidence.unknown += 1;
+    }
+    byScope[v.scope] = (byScope[v.scope] || 0) + 1;
+    byPolarity[v.polarity] = (byPolarity[v.polarity] || 0) + 1;
+    if (v.polarity === 'good_play') {
+      goodPlaysTotal += 1;
+    } else if (v.scope === 'team') {
+      teamMistakes += 1;
+    } else {
+      individualMistakes += 1;
+    }
+  }
+
   return {
     status,
     scope,
     mistakes,
+    good_plays: goodPlays,
+    verdicts,
+    hasExplicitConfidence,
+    verdict_engine_version: verdictEngineVersion,
+    is_legacy_demo: isLegacyDemo,
+    recommend_reupload: recommendReupload,
+    reupload_reason_code: reuploadReasonCode,
+    capabilities,
     summary: {
       total: mistakes.length,
       high,
       medium,
       low,
+      individual_mistakes: individualMistakes,
+      team_mistakes: teamMistakes,
+      good_plays_total: goodPlaysTotal,
+      by_confidence: byConfidence,
+      by_scope: byScope,
+      by_polarity: byPolarity,
       by_code: byCode,
       limitation,
     },
@@ -1435,9 +1687,39 @@ export function extractMatchMistakesState(mistakesResult = null, focusPlayer = n
   };
 }
 
+/**
+ * Pure helper (v7.0 Action 5.1.2): builds the display model for the non-intrusive
+ * legacy (v5/v6) re-upload suggestion banner shown on the Verdicts/Mistakes tab.
+ */
+export function buildLegacyReuploadBannerModel(mistakesState = null) {
+  if (!mistakesState || typeof mistakesState !== 'object') return null;
+  if (!mistakesState.is_legacy_demo && !mistakesState.recommend_reupload) return null;
+
+  const caps = mistakesState.capabilities && typeof mistakesState.capabilities === 'object'
+    ? mistakesState.capabilities
+    : null;
+  const missingSignals = [];
+  if (caps) {
+    if (caps.hasDeathSnapshots === false) missingSignals.push('death_snapshots');
+    if (caps.hasThrowSnapshots === false) missingSignals.push('throw_snapshots');
+    if (caps.hasModelCV2 === false) missingSignals.push('model_c_v2');
+  }
+  if (!missingSignals.length) {
+    missingSignals.push('death_snapshots', 'throw_snapshots', 'model_c_v2');
+  }
+
+  return {
+    reasonCode: mistakesState.reupload_reason_code || 'legacy_v5_v6_partial_signals',
+    recomputedSignals: ['trades', 'man_advantage', 'eco', 'cluster_collapse', 'clutch'],
+    missingSignals,
+    showUploadCta: Boolean(mistakesState.recommend_reupload || mistakesState.is_legacy_demo),
+    uploadHref: '/upload',
+  };
+}
+
 export function getMistakeStableId(mistake, idx = 0) {
   if (!mistake || typeof mistake !== 'object') return `m_${idx}`;
-  return String(mistake.mistake_id || `${mistake.code}_${mistake.round_number ?? 'm'}_${idx}`);
+  return String(mistake.verdict_id || mistake.mistake_id || mistake.id || `${mistake.code}_${mistake.round_number ?? 'm'}_${idx}`);
 }
 
 export function filterMistakesBySeverity(mistakes = [], severity = 'all') {
@@ -1447,13 +1729,56 @@ export function filterMistakesBySeverity(mistakes = [], severity = 'all') {
   return list.filter((m) => (m?.severity === 'high' || m?.severity === 'low' ? m.severity : 'medium') === sev);
 }
 
+export function filterVerdicts(
+  verdicts = [],
+  {
+    polarity = 'all',
+    scope = 'all',
+    severity = 'all',
+    includeUncertain = false,
+    hasExplicitConfidence = false,
+  } = {}
+) {
+  const list = Array.isArray(verdicts) ? verdicts : [];
+  const pol = VERDICT_POLARITIES.includes(String(polarity)) ? String(polarity) : 'all';
+  const sc = VERDICT_SCOPES.includes(String(scope)) ? String(scope) : 'all';
+  const sev = MISTAKE_SEVERITIES.includes(String(severity)) ? String(severity) : 'all';
+
+  return list.filter((v) => {
+    if (!v || typeof v !== 'object') return false;
+    const vPol = normalizeVerdictPolarityValue(v);
+    const vScope = normalizeVerdictScopeValue(v);
+    const vConf = normalizeVerdictConfidenceValue(v.confidence);
+    if (hasExplicitConfidence && !includeUncertain && vConf !== 'high') return false;
+    if (pol !== 'all' && vPol !== pol) return false;
+    if (sc !== 'all' && vScope !== sc) return false;
+    if (sev !== 'all' && vPol === 'mistake') {
+      const vSev = v.severity === 'high' || v.severity === 'low' ? v.severity : 'medium';
+      if (vSev !== sev) return false;
+    } else if (sev !== 'all' && vPol === 'good_play') {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function buildMistakeTodoEntry(mistake, match = null, locale = 'en', translated = null) {
   if (!mistake || typeof mistake !== 'object') return null;
   const isFa = locale === 'fa';
   const mapLabel = formatMapLabel(match?.mapName || '');
   const fallback = getMistakeCopyFallback(mistake.code, locale);
-  const title = (translated?.title || fallback.title || mistake.code).trim();
-  const suggestion = (translated?.suggestion || fallback.suggestion || '').trim();
+  const title = (
+    translated?.title ||
+    (isFa ? mistake.summary_fa : mistake.summary_en) ||
+    fallback.title ||
+    mistake.code
+  ).trim();
+  const suggestion = (
+    translated?.suggestion ||
+    (isFa ? mistake.drill_hint_fa : mistake.drill_hint_en) ||
+    fallback.suggestion ||
+    ''
+  ).trim();
   const where = mistake.area_callout ? `${mistake.area_callout}` : '';
   const when = mistake.round_number != null
     ? (isFa ? `راند ${fmtDigits(mistake.round_number)}` : `R${mistake.round_number}`)
@@ -1474,10 +1799,17 @@ export function buildMistakeTodoEntry(mistake, match = null, locale = 'en', tran
 export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', translated = null) {
   if (!mistake || typeof mistake !== 'object') return '';
   const isFa = locale === 'fa';
+  const isGood = String(mistake.polarity || '').toLowerCase() === 'good_play';
+  const isTeam = String(mistake.scope || '').toLowerCase() === 'team';
   const mapLabel = formatMapLabel(match?.mapName || '');
   const scoreStr = match ? `${match.team1Score ?? 0}:${match.team2Score ?? 0}` : '';
   const fallback = getMistakeCopyFallback(mistake.code, locale);
-  const title = (translated?.title || fallback.title || mistake.code).trim();
+  const title = (
+    translated?.title ||
+    (isFa ? mistake.summary_fa : mistake.summary_en) ||
+    fallback.title ||
+    mistake.code
+  ).trim();
   const callout = mistake.area_callout || (isFa ? 'نامشخص' : 'Unknown');
   const roundPart = mistake.round_number != null
     ? (isFa ? `راند ${mistake.round_number}` : `Round ${mistake.round_number}`)
@@ -1485,7 +1817,31 @@ export function buildMistakeCoachPrompt(mistake, match = null, locale = 'en', tr
   const sevLabel = isFa
     ? (mistake.severity === 'high' ? 'زیاد' : mistake.severity === 'low' ? 'کم' : 'متوسط')
     : String(mistake.severity || 'medium');
+  const scopeLabel = isFa ? (isTeam ? 'تیمی' : 'فردی') : (isTeam ? 'team' : 'individual');
   const detail = mistake.detail ? String(mistake.detail).trim() : '';
+
+  if (isGood) {
+    if (isFa) {
+      return [
+        `این حرکت درست کلیدی در مپ ${mapLabel}${scoreStr ? ` (نتیجه ${scoreStr})` : ''} را تحلیل کن:`,
+        `- نوع حرکت: ${title} (${mistake.code}) · محدوده: ${scopeLabel}`,
+        `- زمان/مکان: ${roundPart} · ${callout}`,
+        detail ? `- جزئیات دمو: ${detail}` : '',
+        'توضیح بده چه تصمیمی باعث موفقیت این صحنه شد و چطور آن را در بازی‌های بعدی تکرار کنم.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+    return [
+      `Analyze this key good play on ${mapLabel}${scoreStr ? ` (${scoreStr})` : ''}:`,
+      `- Play: ${title} (${mistake.code}) · scope: ${scopeLabel}`,
+      `- Context: ${roundPart} · ${callout}`,
+      detail ? `- Demo detail: ${detail}` : '',
+      'Explain what made this play succeed and how I can repeat it consistently.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
 
   if (isFa) {
     return [

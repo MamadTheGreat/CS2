@@ -130,12 +130,18 @@ function formatUtilTypeLabel(rawType, isFa) {
 function formatCriticalKindLabel(kind, isFa) {
   const k = String(kind || '').toLowerCase();
   if (k === 'tactical_denial') return isFa ? 'مهار تاکتیکی' : 'Tactical Denial';
+  if (k === 'good_play') return isFa ? 'کار درست کلیدی' : 'Key Good Play';
   if (k === 'utility_fail') return isFa ? 'یوتیلیتی ناموفق' : 'Low-Impact Utility';
   if (k === 'untraded_death') return isFa ? 'مرگ بدون ترید' : 'Untraded Death';
   if (k === 'clutch') return isFa ? 'کلاچ' : 'Clutch';
   if (k === 'swing') return isFa ? 'چرخش امتیاز راند' : 'Win-Prob Swing';
   if (k === 'mistake') return isFa ? 'خطای تاکتیکی' : 'Tactical Mistake';
   return k || (isFa ? 'لحظهٔ حساس' : 'Critical Moment');
+}
+
+function normAuditEnum(raw, allowed) {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return allowed.includes(v) ? v : null;
 }
 
 export function buildMatchAuditItems({
@@ -147,7 +153,21 @@ export function buildMatchAuditItems({
 } = {}) {
   const isFa = locale === 'fa';
   const rounds = Array.isArray(deepDoc?.rounds) ? deepDoc.rounds : [];
-  if (!rounds.length && !Array.isArray(mistakesResult?.mistakes)) return [];
+  const hasRootCms =
+    (Array.isArray(deepDoc?.critical_moments) && deepDoc.critical_moments.length > 0) ||
+    (Array.isArray(overviewDoc?.critical_moments) && overviewDoc.critical_moments.length > 0);
+  const hasVerdicts =
+    (Array.isArray(mistakesResult?.verdicts) && mistakesResult.verdicts.length > 0) ||
+    (Array.isArray(mistakesResult?.mistakes) && mistakesResult.mistakes.length > 0) ||
+    (Array.isArray(mistakesResult?.good_plays) && mistakesResult.good_plays.length > 0) ||
+    (Array.isArray(deepDoc?.verdicts) && deepDoc.verdicts.length > 0);
+  if (!rounds.length && !hasRootCms && !hasVerdicts) return [];
+
+  const roundMap = new Map();
+  for (const r of rounds) {
+    const rn = Number(r?.round_number || 0);
+    if (rn > 0) roundMap.set(rn, r);
+  }
 
   const tickRate = Number(overviewDoc?.match?.tick_rate || deepDoc?.match?.tick_rate || 64) || 64;
   const lookup = buildPlayerLookup(overviewDoc, deepDoc, focusPlayer);
@@ -176,38 +196,84 @@ export function buildMatchAuditItems({
   const items = [];
   let cIdx = 0;
   let mIdx = 0;
+  let gIdx = 0;
   let uIdx = 0;
 
-  // 1) Critical moments (scoped to focus player or team)
-  for (const r of rounds) {
-    const rNum = Number(r?.round_number || 0);
-    const liveStart = Number(r?.boundaries?.live_start_tick ?? r?.boundaries?.start_tick ?? 0);
-    const cmList = Array.isArray(r?.critical_moments) ? r.critical_moments : [];
-    for (const cm of cmList) {
-      const pid = String(cm?.player_id || cm?.actor_id || cm?.evidence_refs?.player_id || '').trim();
-      const scopeOk = !pid || isPlayerTeam(pid);
-      if (!scopeOk) continue;
-      cIdx += 1;
-      const tick = Number(cm?.tick);
-      const sec = Number.isFinite(Number(cm?.sec))
-        ? Number(cm.sec)
-        : (Number.isFinite(tick) && tick >= liveStart && tickRate > 0 ? (tick - liveStart) / tickRate : 0);
-      const isSelf = isPlayerSelf(pid);
-      const kind = String(cm?.kind || 'mistake').toLowerCase();
-      const callout = String(cm?.callout || cm?.area_callout || '').trim();
-      const rawTags = Array.isArray(cm?.evidence_refs?.reason_tags) ? cm.evidence_refs.reason_tags : [];
-      const tagLabels = rawTags.slice(0, 3).map((tag) => formatUtilityModelCReasonTag(tag, locale)).filter(Boolean);
-      const facts = [];
-      if (callout) facts.push(`${isFa ? 'ناحیه' : 'Zone'}: ${callout}`);
-      if (cm?.side) facts.push(`${isFa ? 'ساید' : 'Side'}: ${cm.side}`);
-      if (cm?.evidence_refs?.utility_type) facts.push(`${isFa ? 'نوع' : 'Type'}: ${formatUtilTypeLabel(cm.evidence_refs.utility_type, isFa)}`);
-      if (cm?.evidence_refs?.utility_score != null) facts.push(`Model C: ${Math.round(Number(cm.evidence_refs.utility_score))}/100`);
-      if (cm?.summary_params?.situation) facts.push(`${isFa ? 'وضعیت' : 'Situation'}: ${cm.summary_params.situation}`);
-      if (cm?.summary_params?.outcome) facts.push(`${isFa ? 'نتیجه' : 'Outcome'}: ${cm.summary_params.outcome}`);
-      if (cm?.summary_params?.delta_pct != null) facts.push(`ΔWin: ${cm.summary_params.delta_pct > 0 ? '+' : ''}${cm.summary_params.delta_pct}%`);
-      if (tagLabels.length) facts.push(tagLabels.join(isFa ? '، ' : ', '));
+  // 1) Critical moments from root deepDoc.critical_moments (fallback: overviewDoc.critical_moments, then legacy per-round)
+  const rootCmSource =
+    Array.isArray(deepDoc?.critical_moments) && deepDoc.critical_moments.length
+      ? deepDoc.critical_moments
+      : Array.isArray(overviewDoc?.critical_moments) && overviewDoc.critical_moments.length
+        ? overviewDoc.critical_moments
+        : null;
 
-      const polarity = kind === 'tactical_denial'
+  const collectedCms = [];
+  const seenCmKeys = new Set();
+  const pushCmCandidate = (cm, fallbackRound = 0) => {
+    if (!cm || typeof cm !== 'object') return;
+    const rNum = Number(cm.round_number ?? fallbackRound ?? 0) || 0;
+    const tickKey = Number.isFinite(Number(cm.tick)) ? Math.round(Number(cm.tick)) : 'na';
+    const kindKey = String(cm.kind || 'mistake').toLowerCase();
+    const pidKey = String(cm.player_id || cm.actor_id || cm.evidence_refs?.player_id || '').trim().toLowerCase();
+    const dedupeKey = cm.id
+      ? `id:${String(cm.id)}`
+      : cm.verdict_id
+        ? `vid:${String(cm.verdict_id)}`
+        : `${rNum}|${tickKey}|${kindKey}|${pidKey}`;
+    if (seenCmKeys.has(dedupeKey)) return;
+    seenCmKeys.add(dedupeKey);
+    collectedCms.push({ cm, rNum });
+  };
+
+  if (rootCmSource) {
+    for (const cm of rootCmSource) {
+      pushCmCandidate(cm, Number(cm?.round_number || 0));
+    }
+  } else {
+    for (const r of rounds) {
+      const rNum = Number(r?.round_number || 0);
+      const cmList = Array.isArray(r?.critical_moments) ? r.critical_moments : [];
+      for (const cm of cmList) {
+        pushCmCandidate(cm, rNum);
+      }
+    }
+  }
+
+  for (const { cm, rNum } of collectedCms) {
+    const rObj = rNum > 0 ? roundMap.get(rNum) || null : null;
+    const liveStart = Number(rObj?.boundaries?.live_start_tick ?? rObj?.boundaries?.start_tick ?? 0);
+    const pid = String(cm?.player_id || cm?.actor_id || cm?.evidence_refs?.player_id || '').trim();
+    const cmScope = normAuditEnum(cm?.scope, ['player', 'team']);
+    const scopeOk = cmScope === 'team' || !pid || isPlayerTeam(pid);
+    if (!scopeOk) continue;
+    cIdx += 1;
+    const tick = Number(cm?.tick);
+    const sec = Number.isFinite(Number(cm?.sec))
+      ? Number(cm.sec)
+      : (Number.isFinite(tick) && tick >= liveStart && tickRate > 0 ? (tick - liveStart) / tickRate : 0);
+    const isSelf = cmScope !== 'team' && isPlayerSelf(pid);
+    const kind = String(cm?.kind || 'mistake').toLowerCase();
+    const cmPolarity = normAuditEnum(cm?.polarity, ['mistake', 'good_play', 'neutral_swing']);
+    const cmConf = normAuditEnum(cm?.confidence, ['high', 'medium', 'low']);
+    const cmLevel = normAuditEnum(cm?.level || cm?.evidence_refs?.level, ['upper', 'lower']);
+    const callout = String(cm?.callout || cm?.area_callout || '').trim();
+    const rawTags = Array.isArray(cm?.evidence_refs?.reason_tags) ? cm.evidence_refs.reason_tags : [];
+    const tagLabels = rawTags.slice(0, 3).map((tag) => formatUtilityModelCReasonTag(tag, locale)).filter(Boolean);
+    const facts = [];
+    if (callout) facts.push(`${isFa ? 'ناحیه' : 'Zone'}: ${callout}`);
+    if (cm?.side) facts.push(`${isFa ? 'ساید' : 'Side'}: ${cm.side}`);
+    if (cmLevel) facts.push(`${isFa ? 'طبقه' : 'Deck'}: ${cmLevel}`);
+    if (cmScope) facts.push(`${isFa ? 'دامنه' : 'Scope'}: ${cmScope === 'team' ? (isFa ? 'تیمی' : 'team') : (isFa ? 'فردی' : 'player')}`);
+    if (cmConf) facts.push(`${isFa ? 'اطمینان' : 'Confidence'}: ${cmConf}`);
+    if (cm?.evidence_refs?.utility_type) facts.push(`${isFa ? 'نوع' : 'Type'}: ${formatUtilTypeLabel(cm.evidence_refs.utility_type, isFa)}`);
+    if (cm?.evidence_refs?.utility_score != null) facts.push(`Model C: ${Math.round(Number(cm.evidence_refs.utility_score))}/100`);
+    if (cm?.summary_params?.situation) facts.push(`${isFa ? 'وضعیت' : 'Situation'}: ${cm.summary_params.situation}`);
+    if (cm?.summary_params?.outcome) facts.push(`${isFa ? 'نتیجه' : 'Outcome'}: ${cm.summary_params.outcome}`);
+    if (cm?.summary_params?.delta_pct != null) facts.push(`ΔWin: ${cm.summary_params.delta_pct > 0 ? '+' : ''}${cm.summary_params.delta_pct}%`);
+    if (tagLabels.length) facts.push(tagLabels.join(isFa ? '، ' : ', '));
+
+    const polarity =
+      kind === 'good_play' || cmPolarity === 'good_play' || kind === 'tactical_denial'
         ? 'positive'
         : kind === 'clutch'
           ? (String(cm?.summary_params?.outcome || '').toLowerCase() === 'lost' ? 'negative' : 'positive')
@@ -215,54 +281,128 @@ export function buildMatchAuditItems({
             ? (Number(cm?.summary_params?.delta_pct ?? 0) >= 0 ? 'positive' : 'negative')
             : 'negative';
 
-      items.push({
-        id: `C${cIdx}`,
-        section: 'critical',
-        sectionLabel: isFa ? 'لحظهٔ حساس' : 'Critical Moment',
-        round: rNum,
-        clock: formatClockSec(sec),
-        code: kind,
-        actor: pid ? actorDisplay(pid) : (isFa ? 'تیم' : 'Team'),
-        isSelf,
-        polarity,
-        title: String(cm?.label || formatCriticalKindLabel(kind, isFa)).trim(),
-        subtitle: `${formatCriticalKindLabel(kind, isFa)}${callout ? ` · ${callout}` : ''}`,
-        facts,
-      });
+    items.push({
+      id: `C${cIdx}`,
+      section: 'critical',
+      sectionLabel: isFa ? 'لحظهٔ حساس' : 'Critical Moment',
+      round: rNum,
+      clock: formatClockSec(sec),
+      code: kind,
+      actor: cmScope === 'team' ? (isFa ? 'تیم' : 'Team') : (pid ? actorDisplay(pid) : (isFa ? 'تیم' : 'Team')),
+      isSelf,
+      polarity,
+      ...(cmScope ? { scope: cmScope } : {}),
+      ...(cmConf ? { confidence: cmConf } : {}),
+      ...(cmLevel ? { level: cmLevel } : {}),
+      title: String(cm?.label || formatCriticalKindLabel(kind, isFa)).trim(),
+      subtitle: `${formatCriticalKindLabel(kind, isFa)}${callout ? ` · ${callout}` : ''}`,
+      facts,
+    });
+  }
+
+  // 2) v7.0 Verdicts (individual mistakes, team mistakes, and key good plays)
+  const rawVerdictCandidates = [];
+  const seenVerdictKeys = new Set();
+  const pushVerdict = (v, fallbackPolarity = 'mistake') => {
+    if (!v || typeof v !== 'object' || !v.code) return;
+    const pol = normAuditEnum(v.polarity, ['mistake', 'good_play']) || fallbackPolarity;
+    const vid = String(v.verdict_id || v.mistake_id || v.id || '').trim();
+    const dedupeKey = vid || `${pol}|${v.code}|${v.round_number ?? 'm'}|${v.tick ?? 'na'}|${String(v.player_id || '').toLowerCase()}`;
+    if (seenVerdictKeys.has(dedupeKey)) return;
+    seenVerdictKeys.add(dedupeKey);
+    rawVerdictCandidates.push({ v, pol });
+  };
+
+  if (Array.isArray(mistakesResult?.verdicts) && mistakesResult.verdicts.length) {
+    for (const v of mistakesResult.verdicts) pushVerdict(v, 'mistake');
+  } else {
+    if (Array.isArray(mistakesResult?.mistakes)) {
+      for (const m of mistakesResult.mistakes) pushVerdict(m, 'mistake');
+    }
+    if (Array.isArray(mistakesResult?.good_plays)) {
+      for (const g of mistakesResult.good_plays) pushVerdict(g, 'good_play');
+    }
+    if (!rawVerdictCandidates.length && Array.isArray(deepDoc?.verdicts)) {
+      for (const v of deepDoc.verdicts) pushVerdict(v, 'mistake');
     }
   }
 
-  // 2) Focus player mistakes
-  const mList = Array.isArray(mistakesResult?.mistakes) ? mistakesResult.mistakes : [];
-  for (const m of mList) {
-    mIdx += 1;
-    const ctxCopy = getMistakeContextualCopy(m, locale);
-    const rNum = m?.round_number != null ? Number(m.round_number) : 0;
-    const rObj = rNum > 0 ? rounds.find((x) => Number(x.round_number) === rNum) : null;
+  for (const { v, pol } of rawVerdictCandidates) {
+    const isGood = pol === 'good_play';
+    const vScope = normAuditEnum(v.scope, ['player', 'team']) || (v.player_id ? 'player' : 'team');
+    const isTeam = vScope === 'team';
+    const pid = String(v.player_id || '').trim();
+    if (isGood && !isTeam && pid && !isPlayerTeam(pid)) continue;
+    if (!isGood && !isTeam && pid && hasFocus && !isPlayerTeam(pid)) continue;
+
+    const rNum = v?.round_number != null ? Number(v.round_number) : 0;
+    const rObj = rNum > 0 ? roundMap.get(rNum) || null : null;
     const liveStart = Number(rObj?.boundaries?.live_start_tick ?? rObj?.boundaries?.start_tick ?? 0);
-    const tick = Number(m?.tick);
-    const sec = Number.isFinite(tick) && tick >= liveStart && tickRate > 0 ? (tick - liveStart) / tickRate : 0;
-    const tags = Array.isArray(m?.round_context?.context_tags) ? m.round_context.context_tags : [];
+    const tick = Number(v?.tick);
+    const sec = Number.isFinite(Number(v?.round_elapsed_sec))
+      ? Number(v.round_elapsed_sec)
+      : (Number.isFinite(tick) && tick >= liveStart && tickRate > 0 ? (tick - liveStart) / tickRate : 0);
+    const vConf = normAuditEnum(v.confidence, ['high', 'medium', 'low']);
+    const vLevel = normAuditEnum(v.level || v.evidence?.level || v.radar_position?.level, ['upper', 'lower']);
+    const ctxCopy = getMistakeContextualCopy(v, locale);
+    const tags = Array.isArray(v?.round_context?.context_tags) ? v.round_context.context_tags : [];
     const facts = [];
-    if (m?.area_callout) facts.push(`${isFa ? 'ناحیه' : 'Zone'}: ${m.area_callout}`);
-    if (m?.severity) facts.push(`${isFa ? 'شدت' : 'Severity'}: ${m.severity}`);
-    if (m?.detail) facts.push(String(m.detail).slice(0, 160));
+    if (v?.area_callout) facts.push(`${isFa ? 'ناحیه' : 'Zone'}: ${v.area_callout}`);
+    if (vLevel) facts.push(`${isFa ? 'طبقه' : 'Deck'}: ${vLevel}`);
+    facts.push(`${isFa ? 'دامنه' : 'Scope'}: ${isTeam ? (isFa ? 'تیمی' : 'team') : (isFa ? 'فردی' : 'player')}`);
+    if (vConf) facts.push(`${isFa ? 'اطمینان' : 'Confidence'}: ${vConf}`);
+    if (!isGood && v?.severity) facts.push(`${isFa ? 'شدت' : 'Severity'}: ${v.severity}`);
+    if (v?.detail) facts.push(String(v.detail).slice(0, 160));
     if (tags.length) facts.push(`${isFa ? 'برچسب‌ها' : 'Tags'}: ${tags.slice(0, 4).join(', ')}`);
 
-    items.push({
-      id: `M${mIdx}`,
-      section: 'mistake',
-      sectionLabel: isFa ? 'اشتباه راندی' : 'Mistake',
-      round: rNum,
-      clock: rNum > 0 ? formatClockSec(sec) : (isFa ? 'کل بازی' : 'Match'),
-      code: String(m?.code || 'MISTAKE'),
-      actor: lookup.focusName ? (isFa ? `خودت (${lookup.focusName})` : `You (${lookup.focusName})`) : (isFa ? 'خودت' : 'You'),
-      isSelf: true,
-      polarity: 'negative',
-      title: ctxCopy.title,
-      subtitle: ctxCopy.suggestion || String(m?.code || ''),
-      facts,
-    });
+    const titleText = (isFa ? v.summary_fa : v.summary_en) || ctxCopy.title || String(v.code || '');
+    const subtitleText = (isFa ? v.drill_hint_fa : v.drill_hint_en) || ctxCopy.suggestion || String(v.code || '');
+    const isSelf = !isTeam && (pid ? isPlayerSelf(pid) : !isGood);
+    const actor = isTeam
+      ? (isFa ? 'تیم' : 'Team')
+      : (pid
+          ? actorDisplay(pid)
+          : (v.player_name ? String(v.player_name) : (lookup.focusName ? (isFa ? `خودت (${lookup.focusName})` : `You (${lookup.focusName})`) : (isFa ? 'خودت' : 'You'))));
+
+    if (isGood) {
+      gIdx += 1;
+      items.push({
+        id: `G${gIdx}`,
+        section: 'good_play',
+        sectionLabel: isFa ? 'کار درست کلیدی' : 'Key Good Play',
+        round: rNum,
+        clock: rNum > 0 ? formatClockSec(sec) : (isFa ? 'کل بازی' : 'Match'),
+        code: String(v?.code || 'GOOD_PLAY'),
+        actor,
+        isSelf,
+        polarity: 'positive',
+        scope: vScope,
+        ...(vConf ? { confidence: vConf } : {}),
+        ...(vLevel ? { level: vLevel } : {}),
+        title: String(titleText),
+        subtitle: String(subtitleText),
+        facts,
+      });
+    } else {
+      mIdx += 1;
+      items.push({
+        id: `M${mIdx}`,
+        section: 'mistake',
+        sectionLabel: isTeam ? (isFa ? 'اشتباه تیمی' : 'Team Mistake') : (isFa ? 'اشتباه راندی' : 'Mistake'),
+        round: rNum,
+        clock: rNum > 0 ? formatClockSec(sec) : (isFa ? 'کل بازی' : 'Match'),
+        code: String(v?.code || 'MISTAKE'),
+        actor,
+        isSelf,
+        polarity: 'negative',
+        scope: vScope,
+        ...(vConf ? { confidence: vConf } : {}),
+        ...(vLevel ? { level: vLevel } : {}),
+        title: String(titleText),
+        subtitle: String(subtitleText),
+        facts,
+      });
+    }
   }
 
   // 3) Utility throws (focus player and team)
@@ -464,7 +604,8 @@ export function renderAuditTabHtml(localState, match, metrics, locale = getLocal
           <select class="input input--sm" data-audit-filter="section" aria-label="${esc(isFa ? 'فیلتر بخش' : 'Filter section')}">
             <option value="all"${sectionFilter === 'all' ? ' selected' : ''}>${esc(isFa ? 'همه بخش‌ها' : 'All Sections')}</option>
             <option value="critical"${sectionFilter === 'critical' ? ' selected' : ''}>${esc(isFa ? 'لحظات حساس' : 'Critical Moments')}</option>
-            <option value="mistake"${sectionFilter === 'mistake' ? ' selected' : ''}>${esc(isFa ? 'اشتباهات راندی' : 'Mistakes')}</option>
+            <option value="mistake"${sectionFilter === 'mistake' ? ' selected' : ''}>${esc(isFa ? 'اشتباهات فردی و تیمی' : 'Mistakes (Solo & Team)')}</option>
+            <option value="good_play"${sectionFilter === 'good_play' ? ' selected' : ''}>${esc(isFa ? 'کارهای درست کلیدی' : 'Key Good Plays')}</option>
             <option value="utility"${sectionFilter === 'utility' ? ' selected' : ''}>${esc(isFa ? 'یوتیلیتی' : 'Utility')}</option>
           </select>
           <select class="input input--sm" data-audit-filter="status" aria-label="${esc(isFa ? 'فیلتر وضعیت' : 'Filter status')}">
