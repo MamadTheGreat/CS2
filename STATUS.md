@@ -1,7 +1,7 @@
 # ردیاب فعال توسعهٔ **`MatchMind CS2 v8.0`** (`STATUS.md`) — بازطراحی هوشمند تخته تاکتیک و مربی تصویری
 
-> **وضعیت فعلی:** 🟡 **در حال اجرا** — **`۳۰ / ۴۷` اقدام اتمی (`۶۴٪`)** *(فاز ۱، فاز ۲ و فاز ۳ تکمیل شدند ✅ · فاز ۴ در حال اجرا 🟡)*
-> **اقدام عملی بعدی:** **`4.1.3`** — بازنگری `wantsDeepDetails` و گیت `allowed_visual_mode` ([`docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md`](./docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md))
+> **وضعیت فعلی:** 🟡 **در حال اجرا** — **`۳۵ / ۴۷` اقدام اتمی (`۷۴٪`)** *(فاز ۱، فاز ۲ و فاز ۳ تکمیل شدند ✅ · فاز ۴ در حال اجرا 🟡)*
+> **اقدام عملی بعدی:** **`4.2.4`** — به‌روزرسانی آزمون طلایی `coach_prompt_golden_test.mjs` (`v8.0.0`) ([`docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md`](./docs/V8_PHASE4_COACH_PIPELINE_AND_PROMPT_SPEC.md))
 > **سرویس‌ورکر مبنا:** **`cs2-lobby-pwa-v209`**
 > **نسخه‌های بایگانی‌شده:** **`v7.1`** (**`۱۱ / ۱۱ ✅`**) · **`v7.0`** (**`۴۲ / ۴۲ ✅`**) · **`v6.0`** (**`۷۲ / ۷۲ ✅`**) · **`v5.0`** (**`۵۹ / ۵۹ ✅`**) · **`v4.0`** (**`۵۶ / ۵۶ ✅`**)
 
@@ -87,9 +87,9 @@
 | **۱** | بنیاد دادهٔ صحنه، موجودی یوتیلیتی و تبدیل مختصات سمت سرور | `3` | `11` | `11` | `100% ✅` |
 | **۲** | اعتبارسنجی فضایی با `Nav-Grid`، مسیریابی `A*` و گارد دارایی | `2` | `7` | `7` | `100% ✅` |
 | **۳** | اسکیمای `v2.1`، ابزار معنادار `draw_strat_diagram` و کامپایلر قطعی | `3` | `10` | `10` | `100% ✅` |
-| **۴** | پایپ‌لاین مربی هوشمند، حلقهٔ خوداصلاحی و مستر پرامپت `v8.0.0` | `2` | `2` | `8` | `25%` |
+| **۴** | پایپ‌لاین مربی هوشمند، حلقهٔ خوداصلاحی و مستر پرامپت `v8.0.0` | `2` | `7` | `8` | `88%` |
 | **۵** | تجربهٔ کاربری توضیحی، انتقال بدون افت، ممیزی میدانی و بستن `v8.0` | `3` | `0` | `11` | `0%` |
-| **جمع** | **`MatchMind CS2 v8.0`** | **`13`** | **`30`** | **`47`** | **`۶۴٪`** |
+| **جمع** | **`MatchMind CS2 v8.0`** | **`13`** | **`35`** | **`47`** | **`۷۴٪`** |
 
 ---
 
@@ -156,13 +156,13 @@
 #### گام `4.1` — اصلاح پایپ‌لاین `/api/ai/chat` و `gemini.js`
 - [x] **`4.1.1`** — افزودن `wantsVisualCoaching`، `maxHops = 4` و بودجهٔ `45000ms` در `ai.routes.js` ✅
 - [x] **`4.1.2`** — راه‌اندازی حلقهٔ خوداصلاحی ۱-باره (`Self-Correction`) در `gemini.js` و اتصال `strat-compiler.js` ✅
-- [ ] **`4.1.3`** — بازنگری `wantsDeepDetails` و گیت `allowed_visual_mode`
-- [ ] **`4.1.4`** — سیاست پویا برای `thinking_level` و انتخاب مدل روی درخواست‌های تصویری
+- [x] **`4.1.3`** — بازنگری `wantsDeepDetails` و گیت `allowed_visual_mode` ✅
+- [x] **`4.1.4`** — سیاست پویا برای `thinking_level` و انتخاب مدل روی درخواست‌های تصویری ✅
 
 #### گام `4.2` — مستر پرامپت `v8.0.0`، تزریق کال‌اوت‌ها و آزمون طلایی
-- [ ] **`4.2.1`** — افزودن پروتکل «مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.0`)» در `coach-master-prompt.js`
-- [ ] **`4.2.2`** — هم‌ترازی دستورالعمل تصویری در `ai.routes.js` (خطوط `1474` و `1551`)
-- [ ] **`4.2.3`** — تزریق فشردهٔ `callout_catalog` نقشهٔ فعال و پالایش `grounding_report`
+- [x] **`4.2.1`** — افزودن پروتکل «مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.0`)» در `coach-master-prompt.js` ✅
+- [x] **`4.2.2`** — هم‌ترازی دستورالعمل تصویری در `ai.routes.js` (خطوط `1474` و `1551`) ✅
+- [x] **`4.2.3`** — تزریق فشردهٔ `callout_catalog` نقشهٔ فعال و پالایش `grounding_report` ✅
 - [ ] **`4.2.4`** — به‌روزرسانی آزمون طلایی `coach_prompt_golden_test.mjs` (`v8.0.0`)
 
 ---
@@ -189,6 +189,31 @@
 ---
 
 ## ۵. لاگ اجرا و تغییرات *(ثبت هر ردیف **صرفاً پس از** اتمام پیاده‌سازی و عبور واقعی تست‌های همان اقدام مجاز است)*
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.2.3` (تزریق فشردهٔ `callout_catalog` نقشهٔ فعال و پالایش `grounding_report` / `coaching_summary` در `ai.routes.js`):**
+  - در [`server/routes/ai.routes.js`](./server/routes/ai.routes.js)، تابع صادراتی **`buildCalloutCatalogPromptInjection`** افزوده و به انتهای `scopeInstruction` متصل شد تا تنها وقتی `wantsVisualCoaching === true` و `allowedVisualMode !== 'text_only'` است و نقشهٔ فعال از `sceneSnapshot` / `coachSceneContext` / `activeScope` / `radarFocus` یا متن پیام مشخص باشد، فهرست فشردهٔ `listMapCalloutsForPrompt(activeMapSlug, activeLevel)` (~`<= 450` کاراکتر، همراه تفکیک دقیق طبقهٔ `upper`/`lower`) تزریق شود؛ هم‌زمان در [`public/js/core/coach-scene-context.js`](./public/js/core/coach-scene-context.js) حفظ فیلد اختیاری `level` (`upper`/`lower`) در `sanitizeCoachSceneContext` برقرار گردید.
+  - در مسیر خروجی `solo_pro` داخل `server/routes/ai.routes.js`، تمام فیلدهای متنی و خلاصه‌های `grounding_report` و `coaching_summary` (چه در ریشهٔ `proposedActions[i]` و چه داخل `compiledBoardDoc`) صریحاً از `scrubClubLeaksInValue` با حفظ enumهای فنی (`schema_version`، `grounding_mode`، `inventory_check`، `confidence`) عبور داده شدند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد و یکپارچهٔ `/api/ai/chat` برای `4.2.2 + 4.2.3` (تزریق کال‌اوت‌های طبقهٔ پایین `de_nuke` بدون نشت `Outside`، صفر نویسهٔ فارسی در پرامپت `en`، و پاک‌سازی کامل نام‌های ایستا و پویای کلاب در `solo_pro` ✅) · `coach_scene_context_test.mjs` (`✅`) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅) · `coach_master_prompt_test.mjs` (`10 / 10` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `v8_strat_compiler_test.mjs` (`9 / 9` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.2.2` (هم‌ترازی دستورالعمل تصویری `draw_strat_diagram` در `server/routes/ai.routes.js`):**
+  - دستورالعمل فارسی و انگلیسی `draw_strat_diagram` در پرامپت سیستم چت درون [`server/routes/ai.routes.js`](./server/routes/ai.routes.js) از قالب قدیمی مختصات خام به پروتکل `Visual Coaching v8.0` (`actions[]` معنادار با کال‌اوت معتبر، `reason` اجباری روی هر اقدام، `sourceAnchor`، `problemSummary`، `correctionSummary` و `expectedOutcome` همراه تزریق `Before`، مسیریابی `A*` و گارد موجودی یوتیلیتی) هم‌تراز شدند؛ نسخهٔ انگلیسی عاری از هر کاراکتر فارسی و نسخهٔ `solo_pro` عاری از هر نشت کلاب ۵v۵ تأیید گردید.
+  - **تست‌های پاس‌شده پیش از ثبت:** بررسی متقارن `fa`/`en` + `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.2.1` (ارتقای مستر پرامپت مربی به `v8.0.0` و تزریق `Visual Coaching Protocol v8.0` در `coach-master-prompt.js`):**
+  - در [`server/services/ai-context/coach-master-prompt.js`](./server/services/ai-context/coach-master-prompt.js)، نسخهٔ `COACH_MASTER_PROMPT_VERSION` به **`8.0.0`** ارتقا یافت و هر ۶ قاعدهٔ متقارن فارسی و انگلیسی «پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.0`)» در بخش انضباط ابزارهای چت افزوده شدند: زمان مجاز رسم (`allowed_visual_mode !== 'text_only'`)، الزام `sourceAnchor` و کال‌اوت‌های معتبر به‌جای حدس مختصات، قانون طلایی صداقت موجودی (`focus_utility_on_hand` و منع تجویز نارنجکِ نداشتنی در `fix_current_moment`)، الزام توضیح دوطرفه (`problemSummary`/`correctionSummary`/`expectedOutcome` + `reason` هر اقدام بدون کد داخلی)، سقف تمرکز (`2..6` اقدام) و مرز ایزولهٔ `solo_pro`.
+  - در [`demo-extractor/tests/coach_master_prompt_test.mjs`](./demo-extractor/tests/coach_master_prompt_test.mjs) آزمون دهم برای پروتکل `v8.0.0` و صفر نویسهٔ فارسی در `en` افزوده شد و نسخهٔ مستر پرامپت در [`demo-extractor/tests/coach_prompt_golden_test.mjs`](./demo-extractor/tests/coach_prompt_golden_test.mjs) به `'8.0.0'` هم‌تراز گردید.
+  - **تست‌های پاس‌شده پیش از ثبت:** `coach_master_prompt_test.mjs` (`10 / 10` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅) · `v8_strat_compiler_test.mjs` (`9 / 9` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.1.4` (سیاست پویا برای `thinking_level` و انتخاب مدل روی درخواست‌های تصویری در `ai.routes.js` — اتمام گام `4.1`):**
+  - در [`server/routes/ai.routes.js`](./server/routes/ai.routes.js)، ثابت‌های `DEFAULT_CHAT_MODEL_ATTEMPTS`، `VISUAL_CHAT_MODEL_ATTEMPTS` و تابع صادراتی **`resolveChatModelAttempts({ visualCoaching })`** پیاده‌سازی و در `/api/ai/chat` متصل شدند.
+  - در چت‌های عادی و غیرتصویری (`visualCoaching === false`)، زنجیرهٔ سبک و ارزان فعلی (`gemini-helium` با `thinking_level: 'minimal'` ← `gemini-3.5-flash-lite`) بدون تغییر حفظ می‌شود؛ در درخواست‌های تاکتیکی تصویری (`visualCoaching === true`)، تلاش اول روی `gemini-helium` با **`thinking_level: 'low'`** و فالبک‌های **`gemini-4-hydrogen`** (`thinking_level: 'low'`) ← `gemini-3.5-flash-lite` درون همان سقف زمانی ایمن `45000ms` و با حفظ کامل منطق کلید چرخشی و رد ایمن خطاهای `BYOK` در [`server/services/gemini.js`](./server/services/gemini.js) فعال می‌شوند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد و یکپارچهٔ مستقیم `4.1.4` (`resolveChatModelAttempts`، عدم تغییر مسیر در پرس‌وجوی آماری عادی، فعال‌شدن `thinking_level: 'low'` و فالبک `gemini-helium → gemini-4-hydrogen` در درخواست تصویری، و توقف سریع با پاک‌سازی راز روی خطای `BYOK` ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `v8_strat_compiler_test.mjs` (`9 / 9` ✅).
+
+- **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.1.3` (بازنگری `wantsDeepDetails`، تفکیک نقشهٔ متن و گیت `allowed_visual_mode` در `ai.routes.js` و `gemini.js`):**
+  - در [`server/routes/ai.routes.js`](./server/routes/ai.routes.js)، توابع صادراتی `extractMentionedMapSlug` (تشخیص ۹ مپ CS2 به فارسی/انگلیسی با مرز واژه تا واژگانی مانند `training` یا `بهترین` به‌اشتباه مپ `train` تشخیص داده نشوند) و **`computeChatDeepAndVisualPolicy`** پیاده‌سازی شدند.
+  - شرط پنهان‌کردن ابزارهای دمو بازنگری شد (`activeDemoToolsEnabled = hasChatTools && (!scopedMatchDemoCoaching || wantsDeepDetails || visualCoaching)`) تا پرس‌وجوهای تصویری بدون واژهٔ `tick` (مانند «این اشتباه راند ۴ رو روی تخته نشون بده») همچنان ابزارهای دمو را در اختیار داشته باشند، در حالی که پرس‌وجوی صرفاً آماری با دمو پیش‌بارگذاری‌شده سبک می‌ماند؛ هم‌زمان اگر هیچ نقشه یا صحنهٔ دمو مشخص نباشد (`allowed_visual_mode === 'text_only'`) دستور صریح متنی افزوده و `draw_strat_diagram` غیرفعال می‌شود، و اگر کاربر فایل دمو شخصی بدون توکن Drive متصل داشته باشد اجبار `mode: 'next_round_template'` و برچسب «بر اساس اطلاعات عمومی نقشه — بدون اسنپ‌شات واقعی دمو» اعمال می‌گردد.
+  - در [`server/services/gemini.js`](./server/services/gemini.js)، پارامتر `allowStratDiagram` به `buildCoachToolDeclarations` و گیت‌های `allowedVisualMode === 'text_only'` (`VISUAL_MODE_TEXT_ONLY`) و `requireNextRoundTemplate` (همراه `groundingNotice` و درج ایمن برچسب در `compiledBoardDoc.notes`) به `processCoachToolCallBatch` و `buildProposedActionRecord` افزوده شدند.
+  - **تست‌های پاس‌شده پیش از ثبت:** آزمون واحد مستقیم `4.1.3` (مرزبندی `extractMentionedMapSlug`، فعال‌ماندن ابزارهای دمو در پرس‌وجوی «این اشتباه راند ۴ رو روی تخته نشون بده»، مسدودسازی `VISUAL_MODE_TEXT_ONLY` در نبود نقشه/دمو، و اجبار `next_round_template` + برچسب در درایو متصل‌نشده ✅) · `npm run i18n:check` (`✅`) · `npm run build` / `npm run lint` (`✅`) · `smoke_contract_test.mjs --strict` (`254 / 254` ✅) · `security_redteam_test.mjs --strict` (`43 / 43` ✅) · `coach_prompt_golden_test.mjs` (`9 / 9` ✅) · `v8_strat_compiler_test.mjs` (`9 / 9` ✅).
 
 - **۳۱ دسامبر ۲۰۲۶ — تکمیل اقدام `4.1.2` (حلقهٔ خوداصلاحی ۱-باره `Self-Correction` در `gemini.js` و اتصال `strat-compiler.js` در `ai.routes.js`):**
   - در [`server/services/ai-tools/callout-catalog.js`](./server/services/ai-tools/callout-catalog.js)، تابع خالص `suggestNearestCallouts` افزوده شد تا هنگام رد مختصات یا کال‌اوت نامعتبر، نزدیک‌ترین نام‌های مجاز نقشه در طبقهٔ مرتبط پیشنهاد شوند.

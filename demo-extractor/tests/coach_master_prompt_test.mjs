@@ -25,13 +25,13 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
 
   // 1. Barrel exports & constants
   check(
-    COACH_MASTER_PROMPT_VERSION === '7.0.0'
+    COACH_MASTER_PROMPT_VERSION === '8.0.0'
       && MAX_COACH_TOOL_CALLS_PER_TURN === 3
       && COACH_RESPONSE_SECTIONS.length === 5
       && ALLOWLISTED_COACH_TOOL_NAMES.length === 6
       && typeof buildCoachMasterPromptSections === 'function'
       && typeof buildCoachMasterPromptBlock === 'function',
-    'ai-context barrel re-exports Coach Master Prompt v7.0.0 constants & builders'
+    'ai-context barrel re-exports Coach Master Prompt v8.0.0 constants & builders'
   );
 
   // 2. Bilingual null / neutral_insufficient / tactical_denial rules
@@ -140,6 +140,30 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
       && enChat.includes('confidence: "low"')
       && enChat.includes('good_plays'),
     'v7.0.0 FA/EN prompts enforce verified_verdicts, player/team/unfaulted distinction, economy parity & map isolation'
+  );
+
+  // 10. v8.0.0 Visual Coaching Protocol (FA & EN symmetry, zero Persian in EN, inventory/sourceAnchor/reasons)
+  const hasPersianRe = /[\u0600-\u06FF]/;
+  check(
+    !hasPersianRe.test(enChat)
+      && !hasPersianRe.test(enPa)
+      && faChat.includes('Visual Coaching Protocol v8.0')
+      && faChat.includes('sourceAnchor')
+      && faChat.includes('focus_utility_on_hand')
+      && faChat.includes('fix_current_moment')
+      && faChat.includes('next_round_template')
+      && faChat.includes('problemSummary')
+      && faChat.includes('expectedOutcome')
+      && faChat.includes('reason')
+      && enChat.includes('VISUAL COACHING PROTOCOL v8.0')
+      && enChat.includes('sourceAnchor')
+      && enChat.includes('focus_utility_on_hand')
+      && enChat.includes('fix_current_moment')
+      && enChat.includes('next_round_template')
+      && enChat.includes('problemSummary')
+      && enChat.includes('expectedOutcome')
+      && enChat.includes('reason'),
+    'v8.0.0 FA/EN prompts encode Visual Coaching Protocol v8.0 with zero Persian chars in EN'
   );
 
   const passed = results.filter((r) => r.ok).length;

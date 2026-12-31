@@ -272,7 +272,7 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
   const paFa = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'deep' });
   const paEn = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'balanced' });
   check(
-    COACH_MASTER_PROMPT_VERSION === '7.0.0'
+    COACH_MASTER_PROMPT_VERSION === '8.0.0'
       && paFa.includes('roleSummary') && paFa.includes('drillPlan')
       && paEn.includes('roleSummary') && paEn.includes('drillPlan')
       && assertNoSoloClubLeak(`${paFa}\n${paEn}`, { dynamicClubTerms: ['DynamicLeagueClub'] }).ok,

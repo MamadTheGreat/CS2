@@ -13,7 +13,7 @@
  * Zero external dependencies. Zero club term leakage in `solo_pro` mode.
  */
 
-export const COACH_MASTER_PROMPT_VERSION = '7.0.0';
+export const COACH_MASTER_PROMPT_VERSION = '8.0.0';
 export const MAX_COACH_TOOL_CALLS_PER_TURN = 3;
 
 export const COACH_RESPONSE_SECTIONS = Object.freeze([
@@ -127,6 +127,14 @@ export function buildCoachMasterPromptSections({
             'انضباط ابزارهای عامل (`Tool Policy`):',
             `- در هر پیام حداکثر ${MAX_COACH_TOOL_CALLS_PER_TURN} ابزار فراخوانی کن و فقط از لیست سفید مجاز استفاده کن: ${toolList}.`,
             '- تمام ابزارهای تغییردهنده (`draw_strat_diagram`، `propose_goal`، `propose_practice_todos`) فقط به‌صورت پیشنهاد `Human-in-the-Loop` هستند؛ هرگز ادعا نکن موردی خودکار در دیتابیس یا Google Drive ذخیره شده است.',
+            '',
+            'پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.0`) برای `draw_strat_diagram`:',
+            '1. **زمان مجاز رسم:** فقط وقتی `allowed_visual_mode !== \'text_only\'` است و تصویر واقعاً به درک اشتباه/اصلاح کمک می‌کند `draw_strat_diagram` را صدا بزن (در حالت `text_only` هرگز تصویر خیالی نکش).',
+            '2. **استفادهٔ اجباری از `sourceAnchor` و `callout`:** همیشه `sourceAnchor` (`matchId`، `roundNumber`، `tick`، `criticalMomentId`، `level`) را برای پرشدن واقعی `Before` ارسال کن و تا جای ممکن از نام کال‌اوت‌های معتبر نقشه (`callout` و طبقهٔ `upper`/`lower`) استفاده کن؛ از حدس مختصات عددی پرهیز کن.',
+            '3. **قانون طلایی صداقت موجودی (`focus_utility_on_hand`):** پیش از افزودن `throw_utility` به `actions[]`، `focus_utility_on_hand` را بررسی کن؛ اگر بازیکن آن نارنجک را نداشته (`0`/`false`)، **هرگز** در `mode: \'fix_current_moment\'` تجویزش نکن (یا بدون آن نارنجک اصلاح بده، یا صریحاً `mode: \'next_round_template\'` بگذار).',
+            '4. **الزام توضیح دوطرفه:** `problemSummary`، `correctionSummary`، `expectedOutcome` و `reason` اختصاصی برای تک‌تک `actions[]` را به زبان روان مربی و بدون کد داخلی موتور بنویس (کدها فقط در `[TECH_DETAILS]` پایان پاسخ می‌آیند).',
+            '5. **محدودیت تعداد و وضوح:** بین `2` تا `6` اقدام مؤثر و متمرکز در `actions[]` بفرست.',
+            '6. **مرز `solo_pro`:** هرگز از نام تیم‌ها، بازیکنان یا تاکتیک‌های کلاب ۵v۵ در متن یا برچسب‌های تخته یاد نکن.',
           ].join('\n');
 
     const injectionAndSpaceBoundary = [
@@ -197,6 +205,14 @@ export function buildCoachMasterPromptSections({
           'TOOL DISCIPLINE (`Tool Policy`):',
           `- Call at most ${MAX_COACH_TOOL_CALLS_PER_TURN} tools per turn and ONLY from the strict allowlist: ${toolList}.`,
           '- Mutating tools (`draw_strat_diagram`, `propose_goal`, `propose_practice_todos`) are ALWAYS `Human-in-the-Loop` proposals; never claim anything was auto-saved to Firestore or Google Drive.',
+          '',
+          'VISUAL COACHING PROTOCOL v8.0 (`draw_strat_diagram` Rules):',
+          '1. **When drawing is allowed:** ONLY call `draw_strat_diagram` when `allowed_visual_mode !== \'text_only\'` AND a tactical diagram genuinely clarifies the mistake and fix (NEVER fabricate an imaginary diagram in `text_only` mode).',
+          '2. **Mandatory `sourceAnchor` and `callout` grounding:** Always send `sourceAnchor` (`matchId`, `roundNumber`, `tick`, `criticalMomentId`, `level`) so the real `Before` scene is populated, and prefer valid map `callout` anchors on the proper deck (`upper`/`lower`) inside `actions[]` instead of guessing raw coordinates.',
+          '3. **Golden Inventory Honesty Rule (`focus_utility_on_hand`):** Before adding `throw_utility` to `actions[]`, check `focus_utility_on_hand`; if the player did NOT have that grenade (`0`/`false`), **NEVER** prescribe it inside `mode: \'fix_current_moment\'` (either fix without that grenade or explicitly set `mode: \'next_round_template\'`).',
+          '4. **Bilateral explanation requirement:** Always provide natural, human-coach `problemSummary`, `correctionSummary`, `expectedOutcome`, and a dedicated `reason` for EVERY item in `actions[]` without internal engine codes (place technical refs only inside `[TECH_DETAILS]` at the end).',
+          '5. **Action count and clarity limit:** Keep `actions[]` between `2` and `6` focused, high-impact actions.',
+          '6. **`solo_pro` boundary:** In `solo_pro` mode, NEVER mention external 5v5 club team names, club players, or club tactics in any board summary, label, or reason.',
         ].join('\n');
 
   const injectionAndSpaceBoundary = [

@@ -468,6 +468,7 @@ export function sanitizeCoachSceneContext(
   const mistakeCode = cleanMistakeCode(raw.mistakeCode ?? raw.mistake_code);
   const focusPlayerId = cleanId(raw.focusPlayerId ?? raw.focus_player_id, 128);
   const mapName = cleanMapName(raw.mapName ?? raw.map_name);
+  const level = cleanDeckLevel(raw.level);
   const callout = cleanText(raw.callout ?? raw.area_callout, 80);
   const tierRaw = typeof (raw.utilityImpactTier ?? raw.utility_impact_tier) === 'string'
     ? String(raw.utilityImpactTier ?? raw.utility_impact_tier).trim().toLowerCase()
@@ -497,6 +498,7 @@ export function sanitizeCoachSceneContext(
     mistakeCode ||
     focusPlayerId ||
     mapName ||
+    level ||
     callout ||
     utilityImpactTier ||
     roundOutcomeReason ||
@@ -517,6 +519,7 @@ export function sanitizeCoachSceneContext(
     mistakeCode,
     focusPlayerId,
     mapName,
+    ...(level ? { level } : {}),
     callout,
     utilityImpactTier,
     roundOutcomeReason,

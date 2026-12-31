@@ -454,6 +454,7 @@ export function buildCoachToolDeclarations({
   includeDemoTools = [],
   allowMutatingProposals = true,
   includeCoachActions = true,
+  allowStratDiagram = true,
 } = {}) {
   const seen = new Set();
   const tools = [];
@@ -480,6 +481,7 @@ export function buildCoachToolDeclarations({
     const coachDecls = getCoachGeminiFunctionDeclarations({ allowMutatingProposals });
     for (const decl of coachDecls) {
       if (!decl || typeof decl !== 'object' || typeof decl.name !== 'string') continue;
+      if (!allowStratDiagram && decl.name === 'draw_strat_diagram') continue;
       if (seen.has(decl.name)) continue;
       seen.add(decl.name);
       coachToolNames.push(decl.name);
@@ -601,7 +603,13 @@ function buildStratCorrectionPayload(validated, compiled) {
 export function buildProposedActionRecord(
   validatedCall,
   index = 0,
-  { dataSource = 'personal', coachingMode = 'solo_pro', storageMeta = null, compiledStrat = null } = {}
+  {
+    dataSource = 'personal',
+    coachingMode = 'solo_pro',
+    storageMeta = null,
+    compiledStrat = null,
+    groundingNotice = '',
+  } = {}
 ) {
   const scope = coachingMode === 'solo_pro'
     ? 'personal'
@@ -650,6 +658,7 @@ export function buildProposedActionRecord(
     ...(Array.isArray(compiledStrat?.warnings) && compiledStrat.warnings.length > 0
       ? { compilerWarnings: compiledStrat.warnings }
       : {}),
+    ...(groundingNotice ? { groundingNotice } : {}),
   };
 }
 
@@ -671,6 +680,9 @@ export function processCoachToolCallBatch(
     resolveDocsForMatch = null,
     stratCorrectionCount = 0,
     maxStratCorrections = MAX_STRAT_SELF_CORRECTIONS,
+    allowedVisualMode = null,
+    requireNextRoundTemplate = false,
+    templateDisclaimer = '',
   } = {}
 ) {
   const internalSet = new Set(Array.isArray(internalToolNames) ? internalToolNames.map((n) => String(n || '').trim()) : []);
@@ -751,25 +763,59 @@ export function processCoachToolCallBatch(
       }
 
       let compiledStrat = null;
+      let effectiveValidated = validated;
+      let groundingNotice = '';
       if (validated.toolName === 'draw_strat_diagram') {
+        if (allowedVisualMode === 'text_only') {
+          const rej = {
+            index: j,
+            ok: false,
+            needsCorrection: false,
+            errorCode: 'VISUAL_MODE_TEXT_ONLY',
+            reason: 'draw_strat_diagram is disabled when allowed_visual_mode is text_only (no verified map/demo context).',
+            toolName: validated.toolName,
+          };
+          rejectedCalls.push(rej);
+          outcomesByCallIndex.set(origIdx, { ok: false, rejected: rej });
+          continue;
+        }
+
+        if (requireNextRoundTemplate) {
+          const noticeText = String(templateDisclaimer || '').trim();
+          const forcedArgs = {
+            ...validated.args,
+            mode: 'next_round_template',
+          };
+          effectiveValidated = { ...validated, args: forcedArgs };
+          groundingNotice = noticeText;
+        }
+
         const anchorMatchId =
-          validated.args?.sourceAnchor?.matchId ||
-          validated.args?.sourceContext?.matchId ||
+          effectiveValidated.args?.sourceAnchor?.matchId ||
+          effectiveValidated.args?.sourceContext?.matchId ||
           '';
         const resolvedDocs = typeof resolveDocsForMatch === 'function'
           ? (resolveDocsForMatch({ matchId: anchorMatchId }) || {})
           : {};
         compiledStrat = compileStratDiagramToolCall({
-          toolArgs: validated.args,
+          toolArgs: effectiveValidated.args,
           deepDoc: resolvedDocs.deepDoc ?? deepDoc ?? null,
           overviewDoc: resolvedDocs.overviewDoc ?? overviewDoc ?? null,
           coachSceneContext,
           scope: coachingMode === 'lobby_5v5' && dataSource === 'group' ? 'club' : 'solo',
         });
 
+        if (requireNextRoundTemplate && compiledStrat?.compiledBoardDoc && groundingNotice) {
+          const prevNotes = String(compiledStrat.compiledBoardDoc.notes || '').trim();
+          if (!prevNotes.includes(groundingNotice)) {
+            const combined = prevNotes ? `${groundingNotice} — ${prevNotes}` : groundingNotice;
+            compiledStrat.compiledBoardDoc.notes = combined.slice(0, 600);
+          }
+        }
+
         const hardEval = evaluateCompiledStratHardErrors(compiledStrat);
         if (hardEval.hasHardError) {
-          const corrDetails = buildStratCorrectionPayload(validated, compiledStrat);
+          const corrDetails = buildStratCorrectionPayload(effectiveValidated, compiledStrat);
           const corrUsedSoFar = priorCorrUsed + stratCorrectionRequestedCount;
           if (corrUsedSoFar < corrBudget) {
             stratCorrectionRequestedCount += 1;
@@ -779,7 +825,7 @@ export function processCoachToolCallBatch(
               needsCorrection: true,
               errorCode: 'STRAT_NEEDS_CORRECTION',
               reason: corrDetails.summaryReason,
-              toolName: validated.toolName,
+              toolName: effectiveValidated.toolName,
               rejectedItems: corrDetails.rejectedItems,
               focusInventory: corrDetails.focusInventory,
               suggestedCallouts: corrDetails.suggestedCallouts,
@@ -798,7 +844,7 @@ export function processCoachToolCallBatch(
             needsCorrection: false,
             errorCode: 'STRAT_CORRECTION_EXHAUSTED',
             reason: corrDetails.summaryReason,
-            toolName: validated.toolName,
+            toolName: effectiveValidated.toolName,
             rejectedItems: corrDetails.rejectedItems,
             focusInventory: corrDetails.focusInventory,
             retriesRemaining: 0,
@@ -809,14 +855,15 @@ export function processCoachToolCallBatch(
         }
       }
 
-      const actionRecord = buildProposedActionRecord(validated, usedSoFar + proposedActions.length, {
+      const actionRecord = buildProposedActionRecord(effectiveValidated, usedSoFar + proposedActions.length, {
         dataSource,
         coachingMode,
         storageMeta: guardCheck.storageMeta || null,
         compiledStrat,
+        groundingNotice,
       });
       proposedActions.push(actionRecord);
-      outcomesByCallIndex.set(origIdx, { ok: true, validated, proposedAction: actionRecord });
+      outcomesByCallIndex.set(origIdx, { ok: true, validated: effectiveValidated, proposedAction: actionRecord });
     }
   }
 
