@@ -1,26 +1,27 @@
 # ردیاب فعال توسعهٔ **`MatchMind CS2`** (`STATUS.md`)
 
-> **وضعیت فعلی:** ✅ نقشهٔ راه **`MatchMind CS2 v7.0`** (**`۴۲ / ۴۲ ✅ — ۱۰۰٪`**) به‌طور کامل بسته و در [`docs/archive/STATUS_V7.md`](./docs/archive/STATUS_V7.md) بایگانی شده است.  
-> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v201`**  
-> **اقدام عملی بعدی:** **ندارد** — منتظر تعریف نقشهٔ راه یا بستهٔ توسعهٔ بعدی (مانند `v8.0`).
+> **وضعیت فعلی:** 🟡 زیرسند فعال **`MatchMind CS2 v7.1`** (**`۱ / ۱۱ ✅`** — فاز ۰ `de_nuke` تکمیل‌شده در [`docs/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./docs/V7_1_SPATIAL_NAV_GRID_SPEC.md)) · نقشهٔ راه پایهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅ — ۱۰۰٪`**) در [`docs/archive/STATUS_V7.md`](./docs/archive/STATUS_V7.md) بایگانی شده است.  
+> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v209`**  
+> **اقدام عملی بعدی:** ارتقای کامپایلر `scripts/build-nav-grid.mjs` و اجرای فاز ۱ (`de_mirage`, `de_inferno`, `de_dust2`, `de_ancient`, `de_anubis`) و فاز ۲ (`de_overpass`, `de_train`, `de_vertigo`) طبق [`docs/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./docs/V7_1_SPATIAL_NAV_GRID_SPEC.md).
 
 ---
 
-## وضعیت فنی مبنای فعلی (تأییدشده در بستن `v7.0`)
+## وضعیت فنی مبنای فعلی (`v7.0` + فاز ۰ `v7.1`)
 
 | گیت / شاخص | نتیجهٔ تأییدشده |
 | :--- | :--- |
-| **`npm run i18n:check`** | ✅ PASSED (`fa=3490, en=3490` در `57` namespace · `HTML t() refs=534` · سرور `fa=214, en=214`) |
+| **`npm run i18n:check`** | ✅ PASSED (`fa=3500, en=3500` در `57` namespace · `HTML t() refs=534` · سرور `fa=214, en=214`) |
 | **`npm run build` / `npm run lint`** | ✅ PASSED (`144` فایل JS + `eslint firestore.rules`) |
 | **`smoke_contract_test.mjs --strict`** | ✅ **`253 / 253`** (شامل رگرسیون `[183]` نسخه‌بندی کش و رگرسیون `[184]` کالیبراسیون واقعی `Anubis` و `Nuke`) |
 | **`security_redteam_test.mjs --strict`** | ✅ **`43 / 43`** (`0` یافته در `RT-1..RT-10`) |
+| **`tactical_nav_test.mjs`** | ✅ **`5 / 5`** (`de_nuke` ۲طبقه + سقوط `Heaven` + انسداد `Lobby<->Yard` + ادغام `tactical_behavior.mjs`) |
 | **`v7_verdict_calibration_test.mjs`** | ✅ **`11 / 11`** (`Anubis: 6/6`, `Nuke: 5/5`) |
 | **`v5_schema_contract_test.mjs`** | ✅ **`13 / 13`** (`overview $defs=62`, `deep $defs=50`) |
 | **`utility_model_c_test.mjs`** | ✅ **`22 / 22`** (`Model C v2.0.0`) |
 | **`win_prob_calibration_test.mjs`** | ✅ **`8 / 8`** |
 | **`metrics_reconciliation_test.mjs`** | ✅ **`7 / 7`** |
 | **`coach_prompt_golden_test.mjs`** | ✅ **`9 / 9`** (`Coach Master Prompt v7.0.0`) |
-| **`strat_phase5_security_contract_test.mjs`** | ✅ **`6 / 6`** (`SW v201`) |
+| **`strat_phase5_security_contract_test.mjs`** | ✅ **`6 / 6`** |
 | **`critical_moments_test.mjs`** | ✅ **`12 / 12`** |
 | **`bun test firestore.rules.test.ts`** | ✅ **`14 / 14`** (**`257 expect()`**) |
 

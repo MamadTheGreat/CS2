@@ -1,9 +1,9 @@
 # نقشهٔ جامع معماری پروژهٔ `MatchMind CS2` (`PROJECT_MAP.md`)
 
-> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅` — بایگانی‌شده در [`STATUS_V7.md`](./archive/STATUS_V7.md)**)  
+> **وضعیت سند:** 🟢 فعال — همگام با معماری تکمیل‌شدهٔ **`v7.0`** (**`۴۲ / ۴۲ ✅`**) + فاز ۰ زیرسند فعال **`v7.1`** ([`V7_1_SPATIAL_NAV_GRID_SPEC.md`](./V7_1_SPATIAL_NAV_GRID_SPEC.md))  
 > **زبان محصول:** دوزبانه (`fa` راست‌به‌چپ / `en` چپ‌به‌راست)  
-> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v201` (`/public/sw.js`)  
-> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
+> **سرویس‌ورکر فعال:** `cs2-lobby-pwa-v209` (`/public/sw.js`)  
+> **مستندات مکمل:** [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/STATUS.md`](../STATUS.md) · [`/docs/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./V7_1_SPATIAL_NAV_GRID_SPEC.md) · [`/docs/archive/STATUS_V7.md`](./archive/STATUS_V7.md) · [`/docs/archive/STATUS_V6.md`](./archive/STATUS_V6.md) · [`/docs/archive/STATUS_V5.md`](./archive/STATUS_V5.md) · [`/docs/AUDIT_NUKE_ANUBIS.md`](./AUDIT_NUKE_ANUBIS.md) · [`/docs/guides/SELF_HOSTING_GUIDE.md`](./guides/SELF_HOSTING_GUIDE.md) · [`/docs/guides/OAUTH_PRODUCTION_GUIDE.md`](./guides/OAUTH_PRODUCTION_GUIDE.md) · [`/docs/guides/I18N_CONTRIBUTING.md`](./guides/I18N_CONTRIBUTING.md)
 
 ---
 
@@ -101,6 +101,7 @@
 │   └── Caddyfile                          # پراکسی معکوس HTTPS خودکار
 │
 ├── scripts/
+│   ├── build-nav-grid.mjs                 # کامپایلر گرید پیاده‌روی 256×256 RLE از SVG/PNG رادارها (v7.1)
 │   ├── check-syntax.mjs                   # بررسی سینتکس تمام فایل‌های JS پروژه (۱۴۴ فایل)
 │   ├── fetch-test-demos.mjs               # دریافت دموهای خام تست از GitHub Release به fixtures/raw
 │   └── validate-i18n.mjs                  # ممیزی تطابق دوزبانه fa/en (کلاینت، HTML، سرور، صفر فارسی در EN)
@@ -108,6 +109,7 @@
 ├── docs/
 │   ├── DOCS_INDEX.md                      # فهرست جامع مستندات و قوانین نگهداری
 │   ├── PROJECT_MAP.md                     # همین سند
+│   ├── V7_1_SPATIAL_NAV_GRID_SPEC.md      # 🟡 زیرسند فعال v7.1 (گراف پیاده‌روی Nav-Grid + A* برای هر ۹ مپ)
 │   ├── CODING_CONVENTIONS.md              # استانداردهای کدنویسی، route-policy و ۳ دستورالعمل گام‌به‌گام
 │   ├── AUDIT_NUKE_ANUBIS.md               # ممیزی میدانی Nuke و Anubis (Golden Set کالیبراسیون v7.0)
 │   ├── guides/                            # راهنماهای عملیاتی فعال
@@ -195,7 +197,8 @@
     ├── win_prob_table.mjs                 # موتور احتمال برد v6.0 (زمان/C4/HP/کیت/اقتصاد/مپ)
     ├── replay_codec.mjs                   # انکودر/دیکدر باینری MMR1 برای replay.bin.gz
     ├── tactical_geometry.mjs              # هندسهٔ فضایی مپ، گارد بتن بین طبقات و height_band
-    ├── tactical_behavior.mjs              # تحلیل پنجرهٔ رفتاری 5–8s، سرعت ریتیک و support_teammate_ids
+    ├── tactical_nav.mjs                   # 🆕 (v7.1) موتور گراف پیاده‌روی 256×256 و مسیریابی A* ضدبرش گوشه + پورتال ارتفاع
+    ├── tactical_behavior.mjs              # تحلیل پنجرهٔ رفتاری 5–8s، سرعت ریتیک، support_teammate_ids و مسیر واقعی ترید
     ├── utility_effectiveness.mjs          # مدل ترکیبی Model C v2.0.0 (سقف tactical_denial + good_play_reason)
     ├── critical_moments.mjs               # استخراج سهمیه‌بندی‌شدهٔ لحظات حساس (شامل good_play و verdicts)
     ├── tactical_fact_sheet.mjs            # برگهٔ حقایق تاکتیکی فشرده همراه verified_verdicts برای مربی هوشمند
@@ -204,12 +207,13 @@
     ├── web_pipeline.py · extractor.py · fast_bz2.py · ai_export_builder.py · dossier_builder.py
     ├── data/
     │   ├── map_tactics/                   # ۹ فایل کالیبرهٔ دانش فضایی (۹۴ دیوار انسداد) + map_tactics.schema.json
+    │   ├── nav_grids/                     # 🆕 گریدهای پیاده‌روی 256×256 (de_nuke.json فعال؛ ۸ مپ دیگر در v7.1)
     │   └── strat_board/strat.schema.v2.json
     ├── Schema for AI/
     │   ├── AI_MASTER_PROMPT.md · cs2-ai-overview.schema.json · cs2-ai-deep.schema.json
-    └── tests/                             # ۵۶ فایل آزمون .mjs + fixtures/
+    └── tests/                             # ۵۷ فایل آزمون .mjs + fixtures/
         ├── smoke_contract_test.mjs (۲۵۳ بررسی) · security_redteam_test.mjs (۴۳ بررسی RT-1..RT-10)
-        ├── v7_verdict_calibration_test.mjs (🆕 ۱۱ تست زنده روی Anubis و Nuke — رگرسیون [184])
+        ├── tactical_nav_test.mjs (🆕 ۵/۵ تست گراف پیاده‌روی و ارتفاع Nuke) · v7_verdict_calibration_test.mjs (۱۱/۱۱)
         ├── win_prob_calibration_test.mjs · metrics_reconciliation_test.mjs · utility_model_c_test.mjs (۲۲)
         ├── coach_prompt_golden_test.mjs (۹) · strat_phase5_security_contract_test.mjs (۶) · v5_schema_contract_test.mjs (۱۳)
         └── critical_moments_test.mjs (۱۲) · verdict_* · death_snapshot_test.mjs · calibration_audit_test.mjs
