@@ -144,21 +144,22 @@ export function buildResponseStyleInstruction(responseStyle, locale = 'fa') {
     if (style === 'concise') {
       return [
         'DEPTH & TERMINOLOGY MODE = CONCISE (خلاصه):',
-        '- Keep explanations crisp, direct, and beginner-friendly in natural Persian. Avoid heavy jargon and raw formulas unless briefly translated.',
+        '- Explain clearly and directly in natural Persian, keeping widely used CS2 terms in English (`Mid`, `Trade`, `Refrag`, `Flash`, `Eco`, `5v4`, `ADR`, `KAST`). Never include internal pipeline/verdict codes in main prose.',
         '- Prioritize brevity: deliver only the top 1–3 highest-impact takeaways with exact numbers. No padding, no extra paragraphs.',
       ].join('\n');
     }
     if (style === 'deep') {
       return [
-        'DEPTH & TERMINOLOGY MODE = DEEP (عمیق و حرفه‌ای در سطح کادر فنی Tier-1):',
-        '- Produce a comprehensive, pro-staff tactical dossier in authoritative technical Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, spacing, map callout) with exact denominators, deltas, and sample sizes.',
-        '- Go markedly deeper than balanced/concise modes: diagnose root causes behind every metric gap (why it happens in-round, which side/phase leaks most, and what decision habit causes it), connect interdependent metrics (e.g. early death % -> 4v5 deficit -> KAST & ADR drop), and give step-by-step actionable protocols with measurable pass/fail thresholds.',
-        '- Never repeat the same point across sections and never pad with generic fluff — every extra sentence must carry verified data, tactical cause-effect, or a concrete execution rule.',
+        'DEPTH & TERMINOLOGY MODE = DEEP (عمیق و تحلیلی در سطح سرمربی Tier-1):',
+        '- Write an authentic, pro-staff tactical analysis in fluent Persian while naturally keeping standard CS2 terms in English (`Mid`, `Palace`, `Opening Duel`, `Trade Window`, `Refrag`, `Anti-Eco`, `Post-Plant`, `CT/T`, `Half-Buy`, `Full-Buy`, `ADR`, `KAST`, `HS%`).',
+        '- Depth means **sharper tactical insight, causal chains, round context, and counterplay** — NOT printing raw schema codes, verdict IDs, `scope=team`, `confidence: high`, `swing_score=...`, or `tick=...` inside your main prose! Place optional technical references ONLY inside `[TECH_DETAILS]...[/TECH_DETAILS]` at the very end.',
+        '- Go markedly deeper than balanced/concise: diagnose why each leak happened in-round (flash-assist vs isolated duel, actual equipment gap, trade spacing, phase timing), connect interdependent metrics, and give concrete execution protocols with measurable targets.',
+        '- Never repeat the same point across sections and never pad with generic fluff — every extra sentence must carry verified insight, causal tactical reasoning, or an actionable rule.',
       ].join('\n');
     }
     return [
       'DEPTH & TERMINOLOGY MODE = BALANCED / COACH (متعادل / تخصصی):',
-      '- Use crisp, technical CS2 coaching Persian (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, map callout) with exact numbers and sample sizes when present.',
+      '- Write in crisp, natural CS2 coaching Persian, keeping standard CS2 terms in English (`Mid`, `Trade`, `Refrag`, `Opening Duel`, `Anti-Eco`, `Post-Plant`, `CT/T`, `ADR`, `KAST`). Keep internal engine codes out of the main prose (optional `[TECH_DETAILS]...[/TECH_DETAILS]` at the very end).',
       '- Provide clear, actionable insight with balanced length — neither overly brief nor exhaustive.',
     ].join('\n');
   }
@@ -166,21 +167,22 @@ export function buildResponseStyleInstruction(responseStyle, locale = 'fa') {
   if (style === 'concise') {
     return [
       `DEPTH & TERMINOLOGY MODE = CONCISE (${langMeta.languageName}):`,
-      `- Use clear, approachable ${langMeta.languageName}. Avoid heavy jargon and raw formulas unless briefly translated in plain words.`,
+      `- Use clear, natural ${langMeta.languageName} CS2 coaching language. Keep internal pipeline/schema codes out of the main prose.`,
       '- Prioritize brevity: deliver only the top 1–3 highest-impact takeaways with exact numbers. Zero padding.',
     ].join('\n');
   }
   if (style === 'deep') {
     return [
-      `DEPTH & TERMINOLOGY MODE = DEEP (Tier-1 Pro-Staff Tactical Dossier in ${langMeta.languageName}):`,
-      `- Write a comprehensive, authoritative tactical breakdown in technical ${langMeta.languageName} (KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, buy tier, spacing, map callout) citing exact denominators, signed deltas, and sample sizes.`,
-      '- Go substantially deeper than balanced/concise: explain root-cause mechanisms behind each metric gap (in-round trigger, side/phase leak, decision error), link connected metrics (e.g. early death% -> 4v5 rounds -> ADR/KAST dip), and deliver step-by-step protocols with measurable pass/fail targets.',
-      '- Zero fluff and zero repetition across sections — every extra sentence must add verified evidence, causal tactical insight, or a concrete execution rule.',
+      `DEPTH & TERMINOLOGY MODE = DEEP (Tier-1 Pro-Staff Tactical Analysis in ${langMeta.languageName}):`,
+      `- Write a sharp, authoritative CS2 head-coach analysis in natural ${langMeta.languageName}. Depth means **richer tactical reasoning, causal mechanisms, round psychology, and counterplay** — NOT dumping raw pipeline codes, verdict IDs, \`scope=team\`, \`confidence: high\`, \`swing_score\`, or \`tick=\` into the main prose.`,
+      '- If optional technical references add value, put ONLY that compact block inside `[TECH_DETAILS]...[/TECH_DETAILS]` at the very end.',
+      '- Go substantially deeper than balanced/concise: explain why each leak happened in-round (flash-assisted duel vs truly isolated death, real equipment parity, trade spacing, side/phase timing), connect interdependent metrics, and deliver concrete execution rules with measurable targets.',
+      '- Zero fluff and zero repetition across sections — every extra sentence must add verified evidence, causal tactical insight, or an actionable rule.',
     ].join('\n');
   }
   return [
     `DEPTH & TERMINOLOGY MODE = BALANCED / COACH (${langMeta.languageName}):`,
-    `- Use crisp, technical CS2 coaching ${langMeta.languageName} (exact terms like KAST, opening duel, trade window, anti-eco, post-plant, CT/T side split, map callout) and exact denominators/sample sizes when present.`,
+    `- Use crisp, natural CS2 coaching ${langMeta.languageName} with exact numbers and sample sizes when present. Keep internal schema/verdict codes out of the main prose (optional \`[TECH_DETAILS]...[/TECH_DETAILS]\` at the very end).`,
     '- Deliver clear, actionable insight at balanced depth — concise enough to scan, thorough enough to execute.',
   ].join('\n');
 }

@@ -115,11 +115,82 @@ function stripLeakedCoachJson(raw) {
   return text;
 }
 
+function formatInlineMarkdownSafe(escapedText) {
+  return escapedText
+    .replace(/\*\*([^*\n]{1,160})\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`\n]{1,120})`/g, '<code class="chat-md-code dir-ltr">$1</code>');
+}
+
+function formatMarkdownBodySafe(rawBody) {
+  let text = String(rawBody || '').trim();
+  if (!text) return '';
+  // Separate accidental glued markdown headings (e.g. "### دلیل تاکتیکی در بستر راندبر اساس..." or "### TitleText")
+  text = text.replace(/([^\n])[ \t]*(#{1,4}\s+)/g, '$1\n\n$2');
+  // Ensure line break after known heading endings stuck to prose without newline
+  text = text.replace(/(#{1,4}\s+[^\n:]{2,64}?)([ \t]*[:：][ \t]*)/g, '$1:\n');
+
+  const escaped = esc(text);
+  const lines = escaped.split('\n');
+  const out = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      closeList();
+      out.push(`<div class="chat-md-heading">${formatInlineMarkdownSafe(headingMatch[1].trim())}</div>`);
+      continue;
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        out.push('<ul class="chat-md-list">');
+        inList = true;
+      }
+      out.push(`<li>${formatInlineMarkdownSafe(bulletMatch[1].trim())}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p class="chat-md-para">${formatInlineMarkdownSafe(line)}</p>`);
+  }
+  closeList();
+  return out.join('');
+}
+
 function formatSafeReplyText(raw) {
-  const safe = esc(stripLeakedCoachJson(raw));
-  return safe
-    .replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>')
-    .replace(/\n/g, '<br>');
+  const cleaned = stripLeakedCoachJson(raw);
+  const techParts = [];
+  const mainBody = cleaned
+    .replace(/\[TECH_DETAILS\]([\s\S]*?)\[\/TECH_DETAILS\]/gi, (_, inner) => {
+      const trimmed = String(inner || '').trim();
+      if (trimmed) techParts.push(trimmed);
+      return '';
+    })
+    .trim();
+
+  const mainHtml = formatMarkdownBodySafe(mainBody);
+  if (!techParts.length) return mainHtml;
+
+  const isFa = getLocale() === 'fa';
+  const summaryLabel = isFa
+    ? t('chat.techDetailsTitle', {}, 'جزئیات فنی و ارجاعات دمو')
+    : t('chat.techDetailsTitle', {}, 'Technical details & demo refs');
+  const techBodyHtml = techParts
+    .map((part) => formatInlineMarkdownSafe(esc(part)).replace(/\n/g, '<br>'))
+    .join('<hr class="chat-tech-details__sep">');
+
+  return `${mainHtml}<details class="chat-tech-details"><summary class="chat-tech-details__summary">${esc(summaryLabel)}</summary><div class="chat-tech-details__body dir-ltr">${techBodyHtml}</div></details>`;
 }
 
 export function formatRadarFocusChipText(rf) {

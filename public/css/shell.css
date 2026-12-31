@@ -2171,6 +2171,102 @@ body.is-modal-open {
   color: var(--ink-primary);
 }
 
+.chat-md-para {
+  margin: 0;
+  margin-block-end: 0.45rem;
+}
+
+.chat-md-para:last-child {
+  margin-block-end: 0;
+}
+
+.chat-md-heading {
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  color: var(--ink-primary);
+  margin-block-start: 0.7rem;
+  margin-block-end: 0.3rem;
+}
+
+.chat-md-heading:first-child {
+  margin-block-start: 0;
+}
+
+.chat-md-list {
+  margin: 0;
+  margin-block-end: 0.45rem;
+  padding-inline-start: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.chat-md-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  padding-inline: 4px;
+  padding-block: 1px;
+  border-radius: 4px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid var(--border-subtle);
+}
+
+.chat-tech-details {
+  margin-block-start: 0.65rem;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-1);
+  overflow: hidden;
+}
+
+.chat-tech-details__summary {
+  cursor: pointer;
+  padding-block: 6px;
+  padding-inline: 10px;
+  font-size: var(--fs-2xs, 0.75rem);
+  font-weight: 600;
+  color: var(--ink-muted);
+  user-select: none;
+  list-style: none;
+}
+
+.chat-tech-details__summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-tech-details__summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-inline-end: 6px;
+  transition: transform 0.15s ease;
+}
+
+.chat-tech-details[open] > .chat-tech-details__summary::before {
+  transform: rotate(90deg);
+}
+
+.chat-tech-details[open] > .chat-tech-details__summary {
+  color: var(--ink-secondary);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.chat-tech-details__body {
+  padding-block: 8px;
+  padding-inline: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.chat-tech-details__sep {
+  border: 0;
+  border-block-start: 1px solid var(--border-subtle);
+  margin-block: 6px;
+}
+
 .chat-chips {
   display: flex;
   flex-wrap: wrap;

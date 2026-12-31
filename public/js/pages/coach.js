@@ -990,7 +990,24 @@ export function renderCoachPageHtml(localState, locale = getLocale()) {
             </div>`
           : ''
       }
-      ${analysis.dataSourcesNote ? `<p class="text-2xs text-muted">${esc(analysis.dataSourcesNote)}</p>` : ''}`
+      ${(() => {
+        const rawSources = String(analysis.dataSourcesNote || '');
+        const inlineTech = [];
+        const cleanSources = rawSources
+          .replace(/\[TECH_DETAILS\]([\s\S]*?)\[\/TECH_DETAILS\]/gi, (_, inner) => {
+            const tr = String(inner || '').trim();
+            if (tr) inlineTech.push(tr);
+            return '';
+          })
+          .trim();
+        const extraTech = String(analysis.technicalDetails || '').trim();
+        const allTech = [extraTech, ...inlineTech].filter(Boolean).join('\n');
+        return `${cleanSources ? `<p class="text-2xs text-muted">${esc(cleanSources)}</p>` : ''}${
+          allTech
+            ? `<details class="chat-tech-details coach-tech-details"><summary class="chat-tech-details__summary">${esc(isFa ? 'جزئیات فنی و ارجاعات دمو' : 'Technical details & demo refs')}</summary><div class="chat-tech-details__body dir-ltr">${esc(allTech).replace(/\n/g, '<br>')}</div></details>`
+            : ''
+        }`;
+      })()}`
     : '';
 
   const starters = isFa

@@ -40,24 +40,27 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
   check(
     faChat.includes('neutral_insufficient')
       && faChat.includes('tactical_denial')
-      && faChat.includes('round_number')
+      && faChat.includes('callout')
       && faChat.includes('null')
+      && faChat.includes('flash_assisted')
       && enChat.includes('neutral_insufficient')
       && enChat.includes('tactical_denial')
-      && enChat.includes('round_number')
+      && enChat.includes('callout')
+      && enChat.includes('flash_assisted')
       && enChat.includes('NEVER treat them as `0`'),
-    'FA and EN blocks enforce citation grounding, null!=0, neutral_insufficient!=failed & tactical_denial'
+    'FA and EN blocks enforce citation grounding, per-death flash/zone precision, null!=0, neutral_insufficient!=failed & tactical_denial'
   );
 
-  // 3. 5-part response structure in both chat & player_analysis
+  // 3. Flexible human coaching flow & collapsible [TECH_DETAILS] across chat & player_analysis
   const faPa = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'concise' });
   const enPa = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'balanced' });
   check(
-    faChat.includes('۱)') && faChat.includes('۵)')
-      && enChat.includes('1)') && enChat.includes('5)')
+    faChat.includes('[TECH_DETAILS]') && faChat.includes('[/TECH_DETAILS]')
+      && enChat.includes('[TECH_DETAILS]') && enChat.includes('[/TECH_DETAILS]')
+      && faChat.includes('open_radar_replay') && enChat.includes('open_radar_replay')
       && faPa.includes('roleSummary') && faPa.includes('drillPlan')
       && enPa.includes('roleSummary') && enPa.includes('drillPlan'),
-    '5-part structure encoded cleanly across chat and player_analysis routes in FA & EN'
+    'flexible human coaching flow & collapsible [TECH_DETAILS] encoded cleanly across chat and player_analysis routes in FA & EN'
   );
 
   // 4. Tool discipline & allowlist
@@ -114,26 +117,29 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
     'unknown options normalize safely to solo_pro / chat / balanced without throwing'
   );
 
-  // 9. v7.0.0 verified_verdicts, individual vs team vs unfaulted-loss & map separation
+  // 9. v7.0.0 verified_verdicts, individual vs team vs unfaulted-loss, buy parity & map separation
   check(
     faChat.includes('verified_verdicts')
-      && faChat.includes('scope=player')
-      && faChat.includes('scope=team')
+      && faChat.includes('خطای فردی بازیکن')
+      && faChat.includes('خطا یا فروپاشی تیمی')
+      && faChat.includes('باخت بدون خطای واضح')
+      && faChat.includes('avg_equip_diff')
       && faChat.includes('de_nuke')
       && faChat.includes('de_anubis')
       && faChat.includes('confidence: "high"')
       && faChat.includes('confidence: "low"')
       && faChat.includes('good_plays')
       && enChat.includes('verified_verdicts')
-      && enChat.includes('scope=player')
-      && enChat.includes('scope=team')
+      && enChat.includes('individual player mistake')
+      && enChat.includes('team mistake or tactical collapse')
       && enChat.includes('unfaulted loss')
+      && enChat.includes('avg_equip_diff')
       && enChat.includes('de_nuke')
       && enChat.includes('de_anubis')
       && enChat.includes('confidence: "high"')
       && enChat.includes('confidence: "low"')
       && enChat.includes('good_plays'),
-    'v7.0.0 FA/EN prompts enforce verified_verdicts, scope=player/team/unfaulted distinction & map isolation'
+    'v7.0.0 FA/EN prompts enforce verified_verdicts, player/team/unfaulted distinction, economy parity & map isolation'
   );
 
   const passed = results.filter((r) => r.ok).length;

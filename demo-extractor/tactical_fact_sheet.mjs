@@ -237,8 +237,41 @@ function extractRoundFact(dr, ovRound) {
 
   const hasWinProb = winProbStart !== null || winProbEnd !== null || topSwingDelta !== null;
   const econBySide = dr?.economy?.by_side || ovRound?.economy_by_side || null;
-  const ctBuyTier = nonEmptyStr(econBySide?.CT?.buy_category ?? econBySide?.CT?.category ?? dr?.economy?.ct_category);
-  const tBuyTier = nonEmptyStr(econBySide?.T?.buy_category ?? econBySide?.T?.category ?? dr?.economy?.t_category);
+  const sideByTeam = dr?.side_by_team && typeof dr.side_by_team === 'object' ? dr.side_by_team : null;
+  const resolveSideEquip = (sideKey) => {
+    const direct = toFinite(econBySide?.[sideKey]?.avg_equipment_value ?? econBySide?.[sideKey]?.avg_equip_value ?? dr?.economy?.[`${sideKey.toLowerCase()}_avg_equipment_value`]);
+    if (direct !== null) return Math.round(direct);
+    if (sideByTeam && dr?.economy?.team_avg_equipment_values) {
+      for (const [tid, s] of Object.entries(sideByTeam)) {
+        if (String(s || '').toUpperCase() === sideKey) {
+          const val = toFinite(dr.economy.team_avg_equipment_values[tid]);
+          if (val !== null) return Math.round(val);
+        }
+      }
+    }
+    return null;
+  };
+  const resolveSideBuyCat = (sideKey) => {
+    const direct = nonEmptyStr(econBySide?.[sideKey]?.buy_category ?? econBySide?.[sideKey]?.category ?? dr?.economy?.[`${sideKey.toLowerCase()}_category`]);
+    if (direct) return direct;
+    if (sideByTeam && dr?.economy?.team_buy_categories) {
+      for (const [tid, s] of Object.entries(sideByTeam)) {
+        if (String(s || '').toUpperCase() === sideKey) {
+          const cat = nonEmptyStr(dr.economy.team_buy_categories[tid]);
+          if (cat) return cat;
+        }
+      }
+    }
+    return null;
+  };
+  const ctBuyTier = resolveSideBuyCat('CT');
+  const tBuyTier = resolveSideBuyCat('T');
+  const ctAvgEquip = resolveSideEquip('CT');
+  const tAvgEquip = resolveSideEquip('T');
+  const rawSpecialTags = Array.isArray(dr?.economy?.special_tags)
+    ? dr.economy.special_tags
+    : (Array.isArray(ovRound?.economy_special_tags) ? ovRound.economy_special_tags : []);
+  const econSpecialTags = rawSpecialTags.map((x) => nonEmptyStr(x)).filter(Boolean).slice(0, 4);
 
   return {
     round_number: Math.round(rn),
@@ -246,6 +279,9 @@ function extractRoundFact(dr, ovRound) {
     round_outcome_reason: outcomeReason,
     ct_buy_tier: ctBuyTier,
     t_buy_tier: tBuyTier,
+    ct_avg_equip: ctAvgEquip,
+    t_avg_equip: tAvgEquip,
+    ...(econSpecialTags.length ? { economy_special_tags: econSpecialTags } : {}),
     first_kill_side: fkSide,
     post_plant: typeof dr?.tactical_summary?.post_plant_occurred === 'boolean'
       ? dr.tactical_summary.post_plant_occurred
@@ -317,13 +353,35 @@ function projectVerifiedVerdict(v, forcedPolarity = null) {
   const manState = nonEmptyStr(v.man_state ?? ev.man_state ?? rc.man_state)
     || (toFinite(rc.man_diff) !== null ? `man_diff:${Math.round(toFinite(rc.man_diff))}` : null);
   const teammateNearestM = round1(v.teammate_nearest_m ?? ev.teammate_nearest_m);
+  const victimName = nonEmptyStr(v.victim_name ?? ev.victim_name ?? v.player_name);
+  const flashAssisted = ev.flash_assisted === true || v.flash_assisted === true ? true : null;
+  let untradedSeqSummary = null;
+  if (Array.isArray(ev.untraded_deaths_sequence) && ev.untraded_deaths_sequence.length > 0) {
+    untradedSeqSummary = ev.untraded_deaths_sequence.slice(0, 5).map((s) => {
+      const z = nonEmptyStr(s?.callout) || 'unknown';
+      const secPart = toFinite(s?.elapsed_sec) !== null ? `@${round1(s.elapsed_sec)}s` : '';
+      const flags = [];
+      if (s?.flash_assisted === true) flags.push('flash');
+      if (toFinite(s?.teammate_nearest_m) !== null && Number(s.teammate_nearest_m) > 14) {
+        flags.push(`${round1(s.teammate_nearest_m)}m-iso`);
+      }
+      return `${z}${secPart}${flags.length ? `(${flags.join(',')})` : ''}`;
+    }).join('->').slice(0, 140);
+  }
   const extraEv = sanitizeScalars({
     buy_tier: nonEmptyStr(v.buy_tier ?? ev.buy_tier ?? rc.buy_tier),
+    loser_buy_tier: nonEmptyStr(ev.loser_buy_tier),
+    winner_buy_tier: nonEmptyStr(ev.winner_buy_tier),
+    avg_equip_diff: toFinite(ev.avg_equip_diff),
+    peak_scoreline: nonEmptyStr(ev.peak_scoreline),
     utility_type: nonEmptyStr(v.utility_type ?? ev.utility_type),
     utility_impact_tier: nonEmptyStr(v.utility_impact_tier ?? ev.utility_impact_tier),
     outcome: nonEmptyStr(v.outcome ?? ev.outcome),
     delta_pct: toFinite(ev.delta_pct ?? ev.swing_pct),
     blind_sec: toFinite(ev.blind_sec ?? ev.team_blind_duration_sec),
+    flash_assisted: flashAssisted,
+    victim_name: victimName,
+    untraded_seq_summary: untradedSeqSummary,
   });
   return {
     id: nonEmptyStr(v.id) || `${polarity}_${code}_r${roundNumber ?? 0}_${tick ?? 0}`,
@@ -744,9 +802,14 @@ function formatVerifiedVerdictLine(tag, v) {
   if (v.callout) parts.push(`@${v.callout}${v.level ? `(${v.level})` : ''}`);
   else if (v.level) parts.push(`level=${v.level}`);
   const ev = v.evidence && typeof v.evidence === 'object' ? v.evidence : {};
+  if (ev.victim_name) parts.push(`victim=${ev.victim_name}`);
   if (ev.victim_active_weapon) parts.push(`wpn=${ev.victim_active_weapon}`);
   if (ev.man_state) parts.push(`man=${ev.man_state}`);
+  if (ev.peak_scoreline) parts.push(`peak=${ev.peak_scoreline}`);
   if (ev.teammate_nearest_m !== null && ev.teammate_nearest_m !== undefined) parts.push(`mate=${ev.teammate_nearest_m}m`);
+  if (ev.flash_assisted === true) parts.push('flash_assisted=true');
+  if (ev.untraded_seq_summary) parts.push(`seq=[${ev.untraded_seq_summary}]`);
+  if (ev.avg_equip_diff !== null && ev.avg_equip_diff !== undefined) parts.push(`equip_diff=${ev.avg_equip_diff}`);
   parts.push(`conf=${v.confidence}`);
   return parts.join(' ');
 }
@@ -808,6 +871,14 @@ export function formatTacticalFactSheetForPrompt(sheet, { maxChars = DEFAULT_MAX
     const parts = [`R${rf.round_number}`];
     if (rf.winner_side) parts.push(`win=${rf.winner_side}`);
     if (rf.round_outcome_reason) parts.push(`reason=${rf.round_outcome_reason}`);
+    if (rf.ct_buy_tier || rf.t_buy_tier) {
+      const ctPart = `${rf.ct_buy_tier || '?'}${rf.ct_avg_equip !== null && rf.ct_avg_equip !== undefined ? `($${rf.ct_avg_equip})` : ''}`;
+      const tPart = `${rf.t_buy_tier || '?'}${rf.t_avg_equip !== null && rf.t_avg_equip !== undefined ? `($${rf.t_avg_equip})` : ''}`;
+      parts.push(`buy=CT:${ctPart}/T:${tPart}`);
+    }
+    if (Array.isArray(rf.economy_special_tags) && rf.economy_special_tags.length > 0) {
+      parts.push(`tags=${rf.economy_special_tags.join(',')}`);
+    }
     if (rf.top_swing_delta_pct !== null) parts.push(`swing=${rf.top_swing_delta_pct}%`);
     if (rf.clutch_situation) parts.push(`clutch=${rf.clutch_situation}:${rf.clutch_outcome || 'unknown'}`);
     parts.push(`conf=${rf.confidence}`);

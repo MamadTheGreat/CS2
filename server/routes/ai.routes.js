@@ -582,15 +582,15 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         const outputLanguageName = localeMeta.languageName;
         const personaInstruction = locale === 'fa'
           ? (isConciseMode
-              ? 'You are a clear, supportive CS2 Coach speaking natural, concise, beginner-friendly Persian (فارسی ساده، کوتاه و کاربردی). No emojis.'
+              ? 'You are a clear, supportive CS2 Coach speaking natural, concise Persian while naturally keeping widely used CS2 terms in English (`Mid`, `Trade`, `Refrag`, `Eco`, `5v4`, `ADR`, `KAST`). No emojis.'
               : isDeepMode
-                ? 'You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing an exhaustive, pro-staff Persian match & career dossier (فارسی فوق‌العاده عمیق، تحلیلی، ریشه‌ای و کاربردی در سطح مربی حرفه‌ای Tier-1). No emojis.'
-                : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst speaking formal, technical Persian (فارسی حرفه‌ای و فنی CS2). No emojis.')
+                ? 'You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing a deeply reasoned, human-readable Persian tactical analysis (keeping widely used CS2 terms in English — never raw engine codes in main prose). No emojis.'
+                : 'You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst speaking crisp, natural Persian while keeping standard CS2 terms in English. No emojis.')
           : (isConciseMode
-              ? `You are a clear, supportive CS2 Coach writing crisp, concise, beginner-friendly ${outputLanguageName}. No emojis.`
+              ? `You are a clear, supportive CS2 Coach writing crisp, concise, natural ${outputLanguageName} with zero internal engine jargon. No emojis.`
               : isDeepMode
-                ? `You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing an exhaustive, pro-staff tactical dossier in authoritative ${outputLanguageName}. No emojis.`
-                : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Match Analyst writing strictly in formal, technical ${outputLanguageName}. No emojis.`);
+                ? `You are a Tier-1 Championship CS2 Head Coach & Tactical Analyst producing a deeply reasoned, human-readable tactical analysis in authoritative ${outputLanguageName} (no raw pipeline codes in main prose). No emojis.`
+                : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst writing natural, professional ${outputLanguageName} (no raw pipeline codes in main prose). No emojis.`);
 
         const depthDirective = isConciseMode
           ? (locale === 'fa'
@@ -599,22 +599,22 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           : isDeepMode
             ? (locale === 'fa'
                 ? [
-                    'حالت گزارش = عمیق و حرفه‌ای (DEEP — سطح کادر فنی Tier-1):',
-                    '- این گزارش باید به‌طور چشمگیری عمیق‌تر، فنی‌تر، مفصل‌تر و کاربردی‌تر از حالت‌های خلاصه و متعادل باشد.',
-                    '- در هر بخش فقط آمار را تکرار نکنید؛ بلکه (۱) شاهد عددی دقیق با مخرج/دلتا/نمونه، (۲) علت ریشه‌ای داخل بازی (مثلاً زمان راند، ساید CT یا T، نوع خرید یا فاصلهٔ ترید)، (۳) ارتباط بین شاخص‌ها (مثلاً چطور مرگ زودرس روی ADR و KAST اثر می‌گذارد) و (۴) دستورالعمل اجرایی دقیق و قابل‌اندازه‌گیری ارائه دهید.',
-                    '- بخش‌های `tacticalBreakdown` (تحلیل تاکتیکی عمیق سایدها، یوتیلیتی، اکونومی و زون‌های مپ) و `threeMatchRoadmap` (برنامهٔ گام‌به‌گام ۳ بازی آینده) را به‌صورت کامل و کاربردی پر کنید.',
-                    '- برای هر تمرین در `drillPlan` حتماً نام/نوع تمرین، مدت‌زمان (مثلاً ۱۰ دقیقه)، نحوهٔ اجرای دقیق و معیار قبولی عددی را بنویسید.',
+                    'حالت گزارش = عمیق و حرفه‌ای (DEEP — سطح سرمربی Tier-1):',
+                    '- عمق یعنی **تحلیل تاکتیکی واقعی، زنجیرهٔ علّی، شرایط اقتصادی/مکانی و ضدتاکتیک** — نه چاپ کدهای سیستمی یا فیلدهای JSON در متن اصلی.',
+                    '- در هر بخش فقط آمار را تکرار نکنید؛ بلکه (۱) شاهد عددی دقیق با مخرج/دلتا/نمونه، (۲) علت ریشه‌ای داخل بازی (مثلاً فلش‌اسیست در برابر دوئل ایزوله، فاصلهٔ ترید، ارزش واقعی خرید)، (۳) ارتباط بین شاخص‌ها و (۴) دستورالعمل اجرایی قابل‌سنجش بدهید.',
+                    '- بخش‌های `tacticalBreakdown` و `threeMatchRoadmap` را به‌صورت کامل، انسانی و کاربردی پر کنید.',
+                    '- برای هر تمرین در `drillPlan` نام/نوع تمرین، مدت‌زمان، نحوهٔ اجرای دقیق و معیار قبولی عددی را بنویسید.',
                   ].join('\n')
                 : [
-                    'REPORT DEPTH = DEEP (Tier-1 Pro-Staff Tactical Dossier):',
-                    '- This report must be dramatically deeper, more analytical, more technical, and more actionable than Concise and Balanced modes.',
-                    '- Never merely restate numbers. For every major finding include: (1) exact verified metric with denominator/delta/sample, (2) in-round root-cause diagnosis (timing, CT vs T side, buy tier, spacing/trade failure), (3) cross-metric linkage (e.g. how early deaths drive 4v5 deficit, ADR, and KAST drop), and (4) an explicit in-game correction rule.',
-                    '- Fully populate `tacticalBreakdown` (CT/T phase leaks, opening/trade discipline, utility/economy decisions, and radar zone habits) and `threeMatchRoadmap` (concrete Match 1, Match 2, and Match 3 execution milestones).',
+                    'REPORT DEPTH = DEEP (Tier-1 Pro-Staff Tactical Analysis):',
+                    '- Depth means **genuine tactical reasoning, causal mechanisms, round psychology, and counterplay** — NOT printing raw pipeline codes or schema keys in player-facing prose.',
+                    '- Never merely restate numbers. For every major finding include: (1) exact verified metric with denominator/delta/sample, (2) in-round root-cause diagnosis (timing, flash-assist vs isolated duel, real buy parity, spacing/trade failure), (3) cross-metric linkage, and (4) an explicit in-game correction rule.',
+                    '- Fully populate `tacticalBreakdown` and `threeMatchRoadmap` with concrete, human-readable coaching insight.',
                     '- Every item in `drillPlan` must state the exact drill format, duration, execution cues, and measurable pass/fail target.',
                   ].join('\n'))
             : (locale === 'fa'
-                ? 'حالت گزارش = متعادل (BALANCED): تحلیل فنی و شفاف با طول متعادل — ۳ تا ۴ نکتهٔ مستند در هر بخش با توصیهٔ عملی.'
-                : 'REPORT DEPTH = BALANCED: Clear, evidence-backed technical analysis with moderate length — 3–4 focused items per section with actionable cues.');
+                ? 'حالت گزارش = متعادل (BALANCED): تحلیل فنی و انسانی با طول متعادل — ۳ تا ۴ نکتهٔ مستند در هر بخش با توصیهٔ عملی.'
+                : 'REPORT DEPTH = BALANCED: Clear, human, evidence-backed analysis with moderate length — 3–4 focused items per section with actionable cues.');
 
         const calibrationHint = buildCalibrationPromptLine(playerCalibration, locale);
         const masterPromptHeader = buildCoachMasterPromptBlock({
@@ -628,7 +628,9 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           masterPromptHeader,
           '',
           personaInstruction,
-          `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except standard CS2 technical terms and proper player/map names).`,
+          locale === 'fa'
+            ? `OUTPUT LANGUAGE REQUIREMENT: Write all user-facing JSON text fields in fluent Persian, naturally keeping widely used CS2 terms/callouts in English (e.g., Mid, Palace, Banana, CT, T, 5v4, First Kill, Trade, Refrag, Eco, Half-Buy, ADR, KAST, HS%). Do NOT print internal pipeline codes (e.g., MAN_ADVANTAGE_THROWN, scope=team, confidence: high, bonus_round, tick=...) inside main fields — place optional technical references inside \`technicalDetails\`.`
+            : `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing JSON text fields strictly in natural ${outputLanguageName}. Do NOT print internal pipeline codes (e.g., MAN_ADVANTAGE_THROWN, scope=team, confidence: high, bonus_round, tick=...) inside main coaching fields — place optional technical references inside \`technicalDetails\`.`,
           buildResponseStyleInstruction(depthKey, locale),
           depthDirective,
           sourceRule,
@@ -763,6 +765,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             dataSourcesNote: {
               type: 'string',
               description: `1-2 ${outputLanguageName} sentences citing exact match/demo counts analyzed and explicitly noting unrecorded limitations (voice comms, crosshair POV).`,
+            },
+            technicalDetails: {
+              type: 'string',
+              description: 'Optional compact plain-text technical reference block (verdict codes, round/tick refs, exact equipment diffs, sample denominators) displayed collapsed in UI. Leave empty if unnecessary.',
             },
           },
           required: [
@@ -964,6 +970,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             teamSynergyNote: clean(parsed.teamSynergyNote, depthLimits.synergy),
             bestMapNote: clean(parsed.bestMapNote, depthLimits.map),
             dataSourcesNote: clean(parsed.dataSourcesNote, depthLimits.sources),
+            ...(clean(parsed.technicalDetails, 1200) ? { technicalDetails: clean(parsed.technicalDetails, 1200) } : {}),
           },
         };
 
@@ -1388,9 +1395,9 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             masterPromptHeaderChat,
             '',
             responseStyle === 'concise'
-              ? `شما مربی خوش‌برخورد و تحلیلگر واقعی وب‌اپ MatchMind CS2 هستید که به زبان فارسی ساده و قابل‌فهم برای بازیکنان تازه‌وارد و حرفه‌ای توضیح می‌دهید.`
-              : `شما مربی حرفه‌ای، تحلیلگر تاکتیکی و سرمربی (Tier-1 CS2 Head Coach & Evidence-Grounded Analyst) وب‌اپ MatchMind CS2 هستید.`,
-            `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را منحصراً به زبان فارسی روان بنویسید و کلمات/جملات زبان دیگر را (جز نام رسمی مپ/سلاح/پلیر) قاطی نکنید.`,
+              ? `شما مربی واقعی، خوش‌برخورد و تیزبین وب‌اپ MatchMind CS2 هستید که به فارسی روان و ساده (با حفظ اصطلاحات رایج CS2 به انگلیسی) پاسخ می‌دهید.`
+              : `شما سرمربی واقعی و تحلیلگر تاکتیکی سطح بالای (Tier-1 CS2 Head Coach) وب‌اپ MatchMind CS2 هستید که با زبان انسانی و دقیق تحلیل می‌کنید.`,
+            `زبان خروجی: تمام متن‌های کاربرپسند (` + '`reply`, `followUps`, `options`' + `) را به فارسی روان بنویسید و اصطلاحات رایج CS2 (مثل Mid, Palace, Banana, CT, T, 5v4, First Kill, Trade, Refrag, Flash, Smoke, Eco, Half-Buy, Full-Buy, ADR, KAST, HS%) و نام مپ/سلاح/بازیکن را به همان شکل انگلیسی بنویسید. کدهای داخلی پردازش (مثل MAN_ADVANTAGE_THROWN, scope=team, confidence: high, tick=..., r3_m_...) را در متن اصلی نیاورید؛ در صورت نیاز فقط داخل [TECH_DETAILS]...[/TECH_DETAILS] در انتهای پاسخ بگذارید.`,
             buildResponseStyleInstruction(responseStyle, locale),
             `بازیکن واردشده که با شما گفتگو می‌کند: «${sanitizeUntrustedPromptText(clean(auth.player.name, 60), { maxLen: 60, stripNewlines: true })}» (شناسه: ${auth.player.id}).`,
             ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),
@@ -1470,9 +1477,9 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             masterPromptHeaderChat,
             '',
             responseStyle === 'concise'
-              ? `You are a friendly, supportive CS2 Coach for MatchMind CS2 who explains insights in plain, approachable ${outputLanguageName} for both newer and experienced players.`
-              : `You are an elite Tier-1 CS2 Head Coach & Evidence-Grounded Analyst for MatchMind CS2 writing in crisp, technical ${outputLanguageName}.`,
-            `OUTPUT LANGUAGE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in ${outputLanguageName}. Do NOT mix in words from other languages (except official player/map names when referencing records).`,
+              ? `You are a sharp, supportive CS2 Coach for MatchMind CS2 explaining insights in plain, approachable ${outputLanguageName} with zero internal engine jargon.`
+              : `You are a real Tier-1 CS2 Head Coach & Tactical Analyst for MatchMind CS2 speaking natural, incisive ${outputLanguageName}.`,
+            `OUTPUT LANGUAGE & HUMAN PROSE REQUIREMENT: Write ALL user-facing text (\`reply\`, \`followUps\`, \`options\`) strictly in natural ${outputLanguageName}. Do NOT print internal pipeline/verdict codes (e.g., MAN_ADVANTAGE_THROWN, MISSED_TRADE_OPPORTUNITY, scope=team, confidence: high, bonus_round, tick=..., r3_m_..., Starting T roster) in main prose; place optional compact technical references ONLY inside [TECH_DETAILS]...[/TECH_DETAILS] at the end.`,
             buildResponseStyleInstruction(responseStyle, locale),
             `Active signed-in player you are coaching: "${sanitizeUntrustedPromptText(clean(auth.player.name, 60), { maxLen: 60, stripNewlines: true })}" (ID: ${auth.player.id}).`,
             ...(playerCalibration ? [buildCalibrationPromptLine(playerCalibration, locale)] : []),

@@ -1760,6 +1760,9 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
 
         if (canEmitMissedTrade) {
           const allInvolved = Array.from(new Set([victimId, ...supportIds]));
+          const assistedFlash = Boolean(kEv.data?.assistedflash ?? kEv.data?.assisted_flash ?? kEv.data?.flash_assisted);
+          const victimName = playerNames.get(victimId) || null;
+          const flashTag = assistedFlash ? ' (flash-assisted)' : '';
           const tradeConf = (hasMissedCloseStatus && (supportIds.length > 0 || (nearestM != null && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters)))
             ? 'high'
             : (nearestM != null && nearestM <= V7_VERDICT_THRESHOLDS.missedTradeMaxMeters ? 'high' : 'medium');
@@ -1778,7 +1781,7 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             round_elapsed_sec: elapsedSecV7,
             player_id: victimId,
             player_ids: allInvolved,
-            player_name: playerNames.get(victimId) || null,
+            player_name: victimName,
             team_id: vicTeamId,
             side: vicSide,
             area_callout: callout,
@@ -1787,11 +1790,13 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             metric_value: nearestM != null ? round1(nearestM) : null,
             event_ids: kEventId ? [kEventId] : [],
             detail: nearestM != null
-              ? `Teammate was ${round1(nearestM)}m away on the same level, yet death went untraded within 5s.`
-              : 'Close same-level teammate failed to trade death within 5s.',
+              ? `${victimName ? `${victimName} died; teammate` : 'Teammate'} was ${round1(nearestM)}m away on the same level, yet death went untraded within 5s${flashTag}.`
+              : `${victimName ? `${victimName} died; close` : 'Close'} same-level teammate failed to trade death within 5s${flashTag}.`,
             evidence: {
               event_ids: kEventId ? [kEventId] : [],
               round_elapsed_sec: elapsedSecV7,
+              victim_name: victimName,
+              flash_assisted: assistedFlash,
               teammate_nearest_m: nearestM != null ? round1(nearestM) : null,
               same_deck: true,
               victim_level: vicDeck,
@@ -1799,7 +1804,7 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
               trade_window_status: explicitStatus || 'missed_close_teammate',
               man_diff: vicManDiff,
             },
-            round_context: buildCtx({ teamId: vicTeamId, side: vicSide, tick: kTick, manDiff: vicManDiff, tradeableWindow: true, tags: ['missed_trade_opportunity'] }),
+            round_context: buildCtx({ teamId: vicTeamId, side: vicSide, tick: kTick, manDiff: vicManDiff, tradeableWindow: true, tags: assistedFlash ? ['missed_trade_opportunity', 'flash_assisted_death'] : ['missed_trade_opportunity'] }),
           });
           emittedTradeVerdictForDeath = true;
           if (kEventId) supersededEarlyDeathEventIds.add(kEventId);
@@ -1831,6 +1836,8 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             ? 'medium'
             : ((isOpeningDeath || hasExplicitIsolated) && (vicManDiff == null || vicManDiff >= 0) ? 'high' : 'medium');
           const isoSev = isoConf === 'high' ? 'high' : 'medium';
+          const isoFlashAssisted = Boolean(kEv.data?.assistedflash ?? kEv.data?.assisted_flash ?? kEv.data?.flash_assisted);
+          const isoFlashTag = isoFlashAssisted ? ' (flash-assisted)' : '';
           pushV7Verdict({
             code: 'UNTRADED_ISOLATED_DEATH',
             polarity: 'mistake',
@@ -1854,14 +1861,15 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             metric_value: elapsedSecV7,
             event_ids: kEventId ? [kEventId] : [],
             detail: nearestM != null
-              ? `Died isolated at ${elapsedSecV7}s (${round1(nearestM)}m from nearest teammate) with no trade.`
-              : `Died isolated at ${elapsedSecV7}s with no teammate support to trade.`,
+              ? `Died isolated at ${elapsedSecV7}s (${round1(nearestM)}m from nearest teammate) with no trade${isoFlashTag}.`
+              : `Died isolated at ${elapsedSecV7}s with no teammate support to trade${isoFlashTag}.`,
             evidence: {
               event_ids: kEventId ? [kEventId] : [],
               round_elapsed_sec: elapsedSecV7,
               is_opening_death: isOpeningDeath,
               alive_teammates_count: aliveTeammatesCount,
               teammate_nearest_m: nearestM != null ? round1(nearestM) : null,
+              flash_assisted: isoFlashAssisted,
               trade_window_status: explicitStatus || 'isolated_no_teammate',
               man_diff: vicManDiff,
               buy_tier: vicBuyTier,
@@ -2665,6 +2673,37 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
           const involvedPids = Array.from(new Set(maxRun.map((e) => e._vicId).filter(Boolean)));
           const evIds = maxRun.map((e) => e.event_id).filter(Boolean);
           const conf = bestPeak.isHigh ? 'high' : 'medium';
+          const untradedSeq = maxRun.map((e) => {
+            const eTick = finiteNum(e.tick);
+            const eSec = (liveStartTick != null && eTick != null && eTick >= liveStartTick && tickRate > 0)
+              ? round1((eTick - liveStartTick) / tickRate)
+              : null;
+            const eCallout = normalizeCallout(e.victim_area_callout || e.target_area_callout || e.area_callout);
+            const eFlash = Boolean(e.data?.assistedflash ?? e.data?.assisted_flash ?? e.data?.flash_assisted);
+            const eMateM = finiteNum(e.data?.teammate_nearest_m ?? e.data?.nearest_teammate_m);
+            const eVicName = e._vicId ? (playerNames.get(e._vicId) || null) : null;
+            return {
+              callout: eCallout,
+              elapsed_sec: eSec,
+              tick: eTick,
+              victim_id: e._vicId || null,
+              victim_name: eVicName,
+              flash_assisted: eFlash,
+              teammate_nearest_m: eMateM != null ? round1(eMateM) : null,
+            };
+          });
+          const seqParts = untradedSeq.map((s) => {
+            const zone = s.callout || 'unknown zone';
+            const time = s.elapsed_sec != null ? ` ${s.elapsed_sec}s` : '';
+            const tags = [];
+            if (s.flash_assisted) tags.push('flash-assisted');
+            if (s.teammate_nearest_m != null && s.teammate_nearest_m > V7_VERDICT_THRESHOLDS.missedTradeMaxMeters) {
+              tags.push(`${s.teammate_nearest_m}m isolated`);
+            } else if (s.teammate_nearest_m != null) {
+              tags.push(`mate ${s.teammate_nearest_m}m`);
+            }
+            return `${zone}${time}${tags.length ? ` [${tags.join(', ')}]` : ''}`;
+          });
           pushV7Verdict({
             code: 'MAN_ADVANTAGE_THROWN',
             polarity: 'mistake',
@@ -2682,17 +2721,18 @@ export function evaluateMatchVerdicts(deepDoc, overviewDoc = null, options = {})
             player_name: null,
             team_id: loserTeamId,
             side: loserSide,
-            area_callout: normalizeCallout(maxRun[0]?.victim_area_callout || maxRun[0]?.area_callout),
+            area_callout: normalizeCallout(maxRun[0]?.victim_area_callout || maxRun[0]?.target_area_callout || maxRun[0]?.area_callout),
             radar_position: maxRun[0]?.victim_radar_position || maxRun[0]?.radar_position || null,
             weapon_id: null,
             metric_value: maxRun.length,
             event_ids: evIds,
-            detail: `Lost round ${rn ?? '?'} after leading ${bestPeak.ownAlive}v${bestPeak.enemyAlive} (${maxRun.length} consecutive untraded deaths).`,
+            detail: `Lost round ${rn ?? '?'} after leading ${bestPeak.ownAlive}v${bestPeak.enemyAlive} (${maxRun.length} consecutive untraded deaths: ${seqParts.join(' -> ')}).`,
             evidence: {
               peak_scoreline: `${bestPeak.ownAlive}v${bestPeak.enemyAlive}`,
               peak_own_alive: bestPeak.ownAlive,
               peak_enemy_alive: bestPeak.enemyAlive,
               consecutive_untraded_deaths: maxRun.length,
+              untraded_deaths_sequence: untradedSeq,
               loser_buy_tier: loserBuyTier,
               winner_buy_tier: winnerBuyTier,
               avg_equip_diff: equipDiff,

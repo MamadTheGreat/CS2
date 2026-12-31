@@ -210,6 +210,14 @@ export function renderQuotaCardHtml(quota, byok = null, { showByokHint = true } 
   const snap = normalizeQuotaSnapshot(quota, byok);
   const resetDisplay = fmtDigits(snap.resetTime);
 
+  const isFa = getLocale() === 'fa';
+  const bonusTitleFallback = isFa
+    ? 'آپلودهای جایزه (بازرسی رویدادهای بازی)'
+    : 'Bonus Demo Uploads (Event Audit)';
+  const bonusHintFallback = isFa
+    ? 'آپلودهای دائمی اضافه کسب‌شده از بازرسی دقیق رویدادهای بازی'
+    : 'Permanent extra demo uploads earned from Match Event Audit';
+
   const rowsHtml = QUOTA_KINDS.map((kind) => {
     const b = snap.buckets[kind];
     const fillClass = b.unlimited
@@ -245,11 +253,11 @@ export function renderQuotaCardHtml(quota, byok = null, { showByokHint = true } 
   }).join('') + `
       <div class="quota-row quota-row--bonus" data-quota-bucket="bonusDemoParses">
         <div class="quota-row__head">
-          <span class="quota-row__label">${esc(t('quota.bonusUploadsTitle', {}, 'Bonus Demo Uploads'))}</span>
+          <span class="quota-row__label">${esc(t('quota.bonusUploadsTitle', {}, bonusTitleFallback))}</span>
           <span class="quota-row__value num dir-ltr quota-bonus-gold">${esc(snap.bonusDemoParses > 0 ? `+${fmtNum(snap.bonusDemoParses)}` : fmtNum(0))}</span>
         </div>
         <div class="quota-row__foot">
-          <span class="text-xs text-muted">${esc(t('quota.bonusUploadsHint', {}, 'Permanent bonus uploads earned from Match Event Audit'))}</span>
+          <span class="text-xs text-muted">${esc(t('quota.bonusUploadsHint', {}, bonusHintFallback))}</span>
         </div>
       </div>`;
 

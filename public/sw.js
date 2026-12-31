@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v203';
+const CACHE_NAME = 'cs2-lobby-pwa-v205';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -167,10 +167,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for modular JS/CSS so deployments apply immediately while keeping offline fallback.
+  // Network-first for modular JS/CSS/i18n so deployments apply immediately while keeping offline fallback.
   if (
     url.pathname.startsWith('/css/') ||
     url.pathname.startsWith('/js/') ||
+    url.pathname.startsWith('/i18n/') ||
     url.pathname === '/radar-map.js' ||
     url.pathname === '/personal-map-advice.js' ||
     url.pathname === '/firebase-client.js'
@@ -189,11 +190,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static images, icons, manifest, SEO assets, curated lineups, and i18n bundles.
+  // Stale-while-revalidate for static images, icons, manifest, SEO assets, and curated lineups.
   if (
     /\.(?:png|jpg|jpeg|webp|ico|webmanifest|svg)$/i.test(url.pathname) ||
     url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/i18n/') ||
     url.pathname.startsWith('/data/lineups/')
   ) {
     event.respondWith(
