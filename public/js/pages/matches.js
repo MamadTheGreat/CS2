@@ -578,6 +578,8 @@ export async function mount(ctx) {
           sourcePage,
           title: extraOpts.title || rawDraft?.title || draftDoc?.title || '',
           notes: extraOpts.notes || rawDraft?.summary || draftDoc?.notes || '',
+          includeAllPlayersSightlines: true,
+          includeUtilityVectors: true,
         }
       );
       if (seeded) {
@@ -605,6 +607,20 @@ export async function mount(ctx) {
             ) {
               finalDoc.layers.actual = draftDoc.beforeItems;
             }
+          }
+          if (Array.isArray(draftDoc.utilityItems) && draftDoc.utilityItems.length && finalDoc?.layers) {
+            const seenUv = new Set((finalDoc.layers.utility || []).map((u) => u.id));
+            finalDoc.layers.utility = [
+              ...(finalDoc.layers.utility || []),
+              ...draftDoc.utilityItems.filter((u) => u?.id && !seenUv.has(u.id)),
+            ];
+          }
+          if (Array.isArray(draftDoc.sightlineItems) && draftDoc.sightlineItems.length && finalDoc?.layers) {
+            const seenSl = new Set((finalDoc.layers.sightlines || []).map((s) => s.id));
+            finalDoc.layers.sightlines = [
+              ...(finalDoc.layers.sightlines || []),
+              ...draftDoc.sightlineItems.filter((s) => s?.id && !seenSl.has(s.id)),
+            ];
           }
         }
       }
@@ -694,6 +710,23 @@ export async function mount(ctx) {
           const compGroundedTokens = compV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
           const baseTokens = baseV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
           const useCompiledActual = compGroundedTokens > 0 && compGroundedTokens >= baseTokens;
+          const mergeById = (primary = [], secondary = []) => {
+            const out = [...primary];
+            const seen = new Set(primary.map((it) => it?.id).filter(Boolean));
+            for (const item of secondary) {
+              if (!item || (item.id && seen.has(item.id))) continue;
+              if (item.id) seen.add(item.id);
+              out.push(item);
+            }
+            return out;
+          };
+          const compSugTokens = compV2.layers?.suggested?.filter((el) => el.kind === 'token').length || 0;
+          const baseSugTokens = baseV2.layers?.suggested?.filter((el) => el.kind === 'token').length || 0;
+          const mergedSuggested = compSugTokens > 0 || compV2.layers?.suggested?.length
+            ? (baseSugTokens > compSugTokens
+                ? mergeById(compV2.layers?.suggested || [], (baseV2.layers?.suggested || []).filter((el) => el.kind === 'token' && !(compV2.layers?.suggested || []).some((c) => c.kind === 'token' && c.label === el.label)))
+                : (compV2.layers?.suggested || []))
+            : (baseV2.layers?.suggested || []);
           const mergedDoc = {
             ...baseV2,
             ...compV2,
@@ -701,12 +734,9 @@ export async function mount(ctx) {
             layers: {
               ...compV2.layers,
               actual: useCompiledActual ? compV2.layers.actual : baseV2.layers.actual,
-              utility: useCompiledActual
-                ? compV2.layers.utility
-                : (compV2.layers.utility?.length ? compV2.layers.utility : baseV2.layers.utility),
-              sightlines: useCompiledActual
-                ? compV2.layers.sightlines
-                : (compV2.layers.sightlines?.length ? compV2.layers.sightlines : baseV2.layers.sightlines),
+              suggested: mergedSuggested,
+              utility: mergeById(compV2.layers?.utility || [], baseV2.layers?.utility || []),
+              sightlines: mergeById(compV2.layers?.sightlines || [], baseV2.layers?.sightlines || []),
             },
             ...(compV2.coaching_summary ? { coaching_summary: compV2.coaching_summary } : {}),
             ...(compV2.grounding_report ? { grounding_report: compV2.grounding_report } : {}),

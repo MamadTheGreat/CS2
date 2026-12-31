@@ -27,6 +27,7 @@ const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 import {
   renderStratBoardHtml,
+  renderStratBoardSvgMarkup,
   mountStratBoard,
 } from '../../public/js/components/strat-board.js';
 
@@ -184,7 +185,49 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
   assert.ok(fsHtmlFa.includes('data-sb-fs-stage') && fsHtmlFa.includes('data-sb-fs-viewport'), 'Fullscreen stage must include pan/zoom viewport');
   assert.ok(fsHtmlFa.includes('data-sb-action="zoom-in"') && fsHtmlFa.includes('data-sb-action="zoom-out"') && fsHtmlFa.includes('data-sb-action="zoom-reset"'), 'Fullscreen topbar must include zoom controls');
   assert.ok(fsHtmlFa.includes('data-sb-action="toggle-fs-sidebar"'), 'Fullscreen UI must include mobile coach drawer toggle');
-  pass('Collapsed preservation, SVG icon rail, pan/zoom stage & Left/Right geometry verified');
+  assert.ok(fsHtmlFa.includes('data-sb-fs-left-controls'), 'Fullscreen pan/zoom stage must render left controls wrapper');
+  const leftCtrlIdx = fsHtmlFa.indexOf('data-sb-fs-left-controls');
+  const coachBtnIdx = fsHtmlFa.indexOf('data-sb-action="toggle-fs-sidebar"', leftCtrlIdx);
+  const stepsBtnIdx = fsHtmlFa.indexOf('data-sb-action="toggle-fs-steps"', leftCtrlIdx);
+  assert.ok(coachBtnIdx > leftCtrlIdx && stepsBtnIdx > coachBtnIdx, 'toggle-fs-steps must sit directly underneath toggle-fs-sidebar inside .sb-fs-left-controls');
+  assert.ok(!fsHtmlFa.includes('cs2-sb-step-badge'), 'Map SVG must NOT render circular step-number badges on canvas');
+  assert.ok(fsHtmlFa.includes('data-sb-step-order="1"'), 'Map SVG items must preserve data-sb-step-order for step highlighting');
+  pass('Collapsed preservation, SVG icon rail, pan/zoom stage, zero map step badges & Left/Right geometry verified');
+
+  // 1b. Full Scene Reconstruction: multi-player yaw_deg, C4 carrier, Before vs After FOV & utility separation
+  const fullSceneDoc = {
+    slug: 'mirage',
+    side: 'T',
+    isCoachDraft: true,
+    beforeItems: [
+      { id: 'b_t1', kind: 'token', label: 'T1', side: 'T', x: 320, y: 640, yaw_deg: -45, is_bomb_carrier: true, level: 'upper' },
+      { id: 'b_ct1', kind: 'token', label: 'CT1', side: 'CT', x: 460, y: 410, yaw_deg: 135, level: 'upper' },
+    ],
+    items: [
+      { id: 'a_t1', kind: 'token', label: 'T1', side: 'T', x: 350, y: 600, yaw_deg: -30, is_bomb_carrier: true, level: 'upper', step_order: 1, reason: 'Hold A Main with C4' },
+      { id: 'a_ct1', kind: 'token', label: 'CT1', side: 'CT', x: 460, y: 410, yaw_deg: 135, level: 'upper' },
+      { id: 'a_smoke', kind: 'smoke', x: 430, y: 450, radius: 34, level: 'upper', step_order: 2, reason: 'Smoke Stairs' },
+    ],
+    sightlineItems: [
+      { id: 'act_fov_t1', kind: 'sightline_cone', position: { x: 320, y: 640 }, angle_deg: -45, fov_deg: 65, length_px: 120, opacity: 0.16, level: 'upper', side: 'T' },
+      { id: 'sug_fov_t1', kind: 'sightline_cone', position: { x: 350, y: 600 }, angle_deg: -30, fov_deg: 65, length_px: 130, opacity: 0.24, level: 'upper', side: 'T', step_order: 1 },
+    ],
+    utilityItems: [
+      { id: 'act_uvec_1', kind: 'utility_vector', grenade: 'flash', origin: { x: 310, y: 650 }, landing: { x: 390, y: 550 }, radius: 22, level: 'upper' },
+      { id: 'sug_uvec_1', kind: 'utility_vector', grenade: 'smoke', origin: { x: 350, y: 600 }, landing: { x: 430, y: 450 }, radius: 34, level: 'upper', step_order: 2 },
+    ],
+  };
+  const svgOverlay = renderStratBoardSvgMarkup(fullSceneDoc, { compareMode: 'overlay' });
+  const svgBefore = renderStratBoardSvgMarkup(fullSceneDoc, { compareMode: 'before', layerVisibility: { actual: true, suggested: false, utility: true, sightlines: true, timing: true } });
+  const svgAfter = renderStratBoardSvgMarkup(fullSceneDoc, { compareMode: 'after', layerVisibility: { actual: false, suggested: true, utility: true, sightlines: true, timing: true } });
+  assert.ok(svgOverlay.includes('cs2-sb-token-yaw'), 'Tokens with yaw_deg must render facing chevron');
+  assert.ok(svgOverlay.includes('cs2-sb-token-c4'), 'Bomb carrier token must render C4 badge');
+  assert.ok(!svgOverlay.includes('cs2-sb-step-badge'), 'Multi-step scene SVG must have zero circular number badges');
+  assert.ok(svgBefore.includes('act_fov_t1') && svgBefore.includes('act_uvec_1'), 'Before mode must show actual FOV cone & actual utility');
+  assert.ok(!svgBefore.includes('sug_fov_t1') && !svgBefore.includes('sug_uvec_1'), 'Before mode must hide Coach suggested FOV cone & suggested utility');
+  assert.ok(svgAfter.includes('sug_fov_t1') && svgAfter.includes('sug_uvec_1'), 'After mode must show Coach suggested FOV cone & suggested utility');
+  assert.ok(!svgAfter.includes('act_fov_t1') && !svgAfter.includes('act_uvec_1'), 'After mode must hide actual FOV cone & actual utility');
+  pass('Full scene reconstruction (yaw_deg, C4, Before vs After FOV/utility separation, zero number badges) verified');
 }
 
 // 2. Interactive mountStratBoard: tap/click expand, pan/zoom, pinch, popovers, mobile drawer & Escape hierarchy
@@ -229,7 +272,10 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
         slug: 'mirage',
         side: 'T',
         isCoachDraft: true,
-        items: [{ id: 's1', kind: 'smoke', x: 420, y: 580, level: 'upper' }],
+        items: [
+          { id: 's1', kind: 'smoke', x: 420, y: 580, level: 'upper', step_order: 1, reason: 'Smoke Window first' },
+          { id: 's2', kind: 'flash', x: 460, y: 540, level: 'upper', step_order: 2, reason: 'Pop flash Mid' },
+        ],
         coaching_summary: {
           grounding_mode: 'demo_snapshot',
           problem_summary: 'Exposed Mid peek',
@@ -249,7 +295,7 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
     host.dispatchEvent({ type: 'pointerup', pointerId: 1, clientX: 340, clientY: 220, target: stageTarget });
     host.dispatchEvent({ type: 'click', target: stageTarget });
     assert.equal(ctrl.isFullscreen(), false, 'Dragging an arrow on collapsed board must not open fullscreen');
-    assert.equal(ctrl.getDocument().items.length, 2, 'Dragged arrow should be committed');
+    assert.equal(ctrl.getDocument().items.length, 3, 'Dragged arrow should be committed');
 
     // Touch tap in collapsed mode (mobile!) must open fullscreen directly on pointerup without needing synthetic click
     host.dispatchEvent({ type: 'pointerdown', button: 0, pointerType: 'touch', pointerId: 10, clientX: 410, clientY: 570, preventDefault: () => {}, target: stageTarget });
@@ -300,7 +346,13 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
     host.dispatchEvent({ type: 'click', target: makeTargetWithAttr('data-sb-action', 'toggle-fs-sidebar') });
     assert.ok(host.innerHTML.includes('is-fs-sidebar-open'), 'toggle-fs-sidebar must open mobile coach drawer');
 
-    // Re-open popover + text prompt, verify strict Escape order: textPrompt -> fsPopover -> fsSidebarOpen -> isFullscreen
+    // Left-side ordered Steps panel toggles cleanly and obeys Escape before fsSidebarOpen
+    host.dispatchEvent({ type: 'click', target: makeTargetWithAttr('data-sb-action', 'toggle-fs-steps') });
+    assert.ok(host.innerHTML.includes('data-sb-fs-steps-panel'), 'toggle-fs-steps must open ordered steps panel');
+    assert.ok(host.innerHTML.includes('class="sb-fs-step-num num"'), 'Steps panel must render sequential numbered badges inside the left panel');
+    assert.ok(!host.innerHTML.includes('cs2-sb-step-badge'), 'Map must remain free of number badges even while steps panel is open');
+
+    // Re-open popover + text prompt, verify strict Escape order: textPrompt -> fsPopover -> fsStepsOpen -> fsSidebarOpen -> isFullscreen
     host.dispatchEvent({ type: 'click', target: makeTargetWithAttr('data-sb-fs-popover', 'colors') });
     assert.ok(host.innerHTML.includes('data-sb-fs-popover-panel'));
     host.dispatchEvent({ type: 'click', target: makeTargetWithAttr('data-sb-tool', 'text') });
@@ -315,14 +367,18 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
     assert.ok(host.innerHTML.includes('data-sb-fs-popover-panel'));
     keyHandlers.forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
     assert.ok(!host.innerHTML.includes('data-sb-fs-popover-panel'), '2nd Escape closes rail popover');
-    assert.ok(host.innerHTML.includes('is-fs-sidebar-open'), 'Closing popover must keep coach drawer open');
+    assert.ok(host.innerHTML.includes('data-sb-fs-steps-panel'), 'Closing popover must keep steps panel open');
 
     keyHandlers.forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
-    assert.ok(!host.innerHTML.includes('is-fs-sidebar-open'), '3rd Escape closes mobile coach drawer');
+    assert.ok(!host.innerHTML.includes('data-sb-fs-steps-panel'), '3rd Escape closes steps panel before coach drawer');
+    assert.ok(host.innerHTML.includes('is-fs-sidebar-open'), 'Closing steps panel must keep coach drawer open');
+
+    keyHandlers.forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
+    assert.ok(!host.innerHTML.includes('is-fs-sidebar-open'), '4th Escape closes mobile coach drawer');
     assert.equal(ctrl.isFullscreen(), true, 'Closing mobile drawer keeps fullscreen open');
 
     keyHandlers.forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
-    assert.equal(ctrl.isFullscreen(), false, '4th Escape exits fullscreen');
+    assert.equal(ctrl.isFullscreen(), false, '5th Escape exits fullscreen');
     assert.equal(bodyEl.classList.contains('is-sb-fullscreen-open'), false);
 
     // Toggle button inside map box opens fullscreen, close-fs-sidebar works & unmount cleans up
@@ -375,13 +431,21 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
     'panZoomHint',
     'toggleCoachPanel',
     'closeCoachPanel',
+    'toggleStepsPanel',
+    'closeStepsPanel',
+    'stepsPanelTitle',
+    'stepsEmpty',
   ]) {
     assert.ok(i18nSrc.includes(`${k}:`), `i18n.js missing ${k}`);
+  }
+  for (const css of [lineupsCss, lobbyCss]) {
+    assert.match(css, /\.sb-fs-left-controls\b/);
+    assert.match(css, /\.sb-fs-steps-panel\b/);
   }
 
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
   const swVer = Number(swSrc.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
-  assert.ok(swVer >= 213, `sw.js CACHE_NAME must be >= v213 (got v${swVer})`);
+  assert.ok(swVer >= 214, `sw.js CACHE_NAME must be >= v214 (got v${swVer})`);
   pass(`CSS logical rules, i18n symmetry & sw.js v${swVer} verified`);
 }
 

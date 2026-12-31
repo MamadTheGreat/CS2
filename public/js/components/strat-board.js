@@ -130,26 +130,19 @@ export function computeStratPngFooterHeight(doc) {
   return hasCoachFooterSummary(doc) ? STRAT_PNG_FOOTER_H + STRAT_PNG_COACH_FOOTER_EXTRA_H : STRAT_PNG_FOOTER_H;
 }
 
-function drawStepBadge2D(ctx, stepOrder, x, y, color = '#c8f36b', size = STRAT_CANVAS_SIZE) {
-  const n = Math.round(Number(stepOrder));
-  const glyph = formatStratStepBadgeGlyph(n);
-  if (!glyph) return;
-  const cx = Math.max(22, Math.min(size - 22, Number(x) || 0));
-  const cy = Math.max(22, Math.min(size - 22, Number(y) || 0));
-  ctx.save();
-  ctx.fillStyle = 'rgba(9, 13, 17, 0.94)';
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 13.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(glyph, cx, cy + 0.5);
-  ctx.restore();
+function isBeforeSightlineItem(s) {
+  return /^(sl_|bg_sight_|act_fov_|act_sight_)/i.test(String(s?.id || ''));
+}
+
+function isBeforeUtilityItem(u) {
+  return /^(bg_uvec_|act_uvec_|uvec_raw_)/i.test(String(u?.id || ''));
+}
+
+function isSuggestedLayerItem(item) {
+  const id = String(item?.id || '');
+  if (/^(sug_|ai_|mistake_|coach_)|_after_(uvec|fov)_/i.test(id)) return true;
+  const ord = Number(item?.step_order);
+  return Number.isInteger(ord) && ord >= 1;
 }
 
 function truncateCanvasText(ctx, text, maxWidth) {
@@ -470,11 +463,18 @@ export function sanitizeStratItem(raw) {
       y: clampCoord(raw.y),
       level,
     };
+    if (raw.radius !== undefined && Number.isFinite(Number(raw.radius))) {
+      item.radius = Math.max(6, Math.min(120, Math.round(Number(raw.radius) * 100) / 100));
+    }
     const roleRaw = String(raw.role || '').trim().toLowerCase();
     if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
     if (STRAT_TIMING_PHASES.includes(raw.phase)) item.phase = raw.phase;
     if (raw.offset_sec !== undefined && Number.isFinite(Number(raw.offset_sec))) {
       item.offset_sec = Math.max(0, Math.min(120, Math.round(Number(raw.offset_sec) * 10) / 10));
+    }
+    if (typeof raw.label === 'string') {
+      const lbl = cleanCoachDiagramText(raw.label, 40);
+      if (lbl) item.label = lbl;
     }
     return attachV2StepMeta(item, raw);
   }
@@ -494,6 +494,16 @@ export function sanitizeStratItem(raw) {
       level,
     };
     if (STRAT_CLUB_ROLES.includes(roleRaw)) item.role = roleRaw;
+    if (raw.yaw_deg !== undefined && raw.yaw_deg !== null && raw.yaw_deg !== '' && Number.isFinite(Number(raw.yaw_deg))) {
+      item.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(raw.yaw_deg) * 10) / 10));
+    }
+    if (typeof raw.player_label === 'string') {
+      const pLbl = cleanCoachDiagramText(raw.player_label, 24);
+      if (pLbl) item.player_label = pLbl;
+    }
+    if (typeof raw.is_bomb_carrier === 'boolean') {
+      item.is_bomb_carrier = raw.is_bomb_carrier;
+    }
     return attachV2StepMeta(item, raw);
   }
 
@@ -725,6 +735,7 @@ function convertStratElementsToItems(
     multiLevel = true,
     rejected = null,
     utilityOut = null,
+    sightlinesOut = null,
   } = {}
 ) {
   const list = Array.isArray(rawElements) ? rawElements : [];
@@ -795,15 +806,56 @@ function convertStratElementsToItems(
           ? grenadeRaw
           : 'smoke';
         const cleanLbl = cleanCoachDiagramText(el.label || '', 36);
-        utilityOut.push({
-          id: `${safeElId}_${layerTag}_uvec_${i + 1}`,
+        const uId = isBefore
+          ? (isBeforeUtilityItem({ id: el.id }) ? String(el.id).slice(0, 64) : `act_uvec_${safeElId}_${i + 1}`)
+          : `${safeElId}_${layerTag}_uvec_${i + 1}`;
+        const vecObj = {
+          id: uId,
           kind: 'utility_vector',
           grenade,
           origin: { x: ox, y: oy },
           landing: { x: lx, y: ly },
           level: elLevel,
+          ...(Number.isFinite(Number(el.radius)) ? { radius: Math.max(6, Math.min(120, Number(el.radius))) } : {}),
+          ...(el.side === 'CT' || el.side === 'T' ? { side: el.side } : {}),
           ...(cleanLbl ? { label: cleanLbl } : {}),
-        });
+        };
+        utilityOut.push(attachV2StepMeta(vecObj, el));
+      }
+      continue;
+    }
+
+    if (type === 'sightline_cone') {
+      const rawPos = el.position && typeof el.position === 'object' ? el.position : el;
+      const cx = parseStrictAiRadarCoord(rawPos.x);
+      const cy = parseStrictAiRadarCoord(rawPos.y);
+      if (cx === null || cy === null) {
+        pushRejected(
+          i,
+          'sightline_cone',
+          'Sightline cone coordinates x/y must be finite numbers within [0..1024]',
+          el.label
+        );
+        continue;
+      }
+      if (Array.isArray(sightlinesOut)) {
+        const coneId = isBefore
+          ? (isBeforeSightlineItem({ id: el.id }) ? String(el.id).slice(0, 64) : `act_fov_${safeElId}_${i + 1}`)
+          : `${safeElId}_${layerTag}_fov_${i + 1}`;
+        const coneObj = {
+          id: coneId,
+          kind: 'sightline_cone',
+          position: { x: cx, y: cy },
+          angle_deg: Number.isFinite(Number(el.angle_deg)) ? Math.max(-360, Math.min(360, Number(el.angle_deg))) : 0,
+          fov_deg: Number.isFinite(Number(el.fov_deg)) ? Math.max(5, Math.min(140, Number(el.fov_deg))) : 38,
+          length_px: Number.isFinite(Number(el.length_px)) ? Math.max(20, Math.min(420, Number(el.length_px))) : 150,
+          opacity: Number.isFinite(Number(el.opacity)) ? Math.max(0.05, Math.min(0.9, Number(el.opacity))) : 0.24,
+          level: elLevel,
+          ...(el.side === 'CT' || el.side === 'T' ? { side: el.side } : {}),
+          ...(/^#[0-9a-fA-F]{6}$/.test(String(el.color || '')) ? { color: String(el.color) } : {}),
+          ...(el.label ? { label: cleanCoachDiagramText(el.label, 36) } : {}),
+        };
+        sightlinesOut.push(attachV2StepMeta(coneObj, el));
       }
       continue;
     }
@@ -816,6 +868,26 @@ function convertStratElementsToItems(
         type || 'element',
         'Coordinates x/y must be finite numbers within [0..1024]',
         el.label
+      );
+      continue;
+    }
+
+    if (type === 'bomb') {
+      const bombState = ['carried', 'dropped', 'planted'].includes(String(el.state || '').trim().toLowerCase())
+        ? String(el.state).trim().toLowerCase()
+        : 'dropped';
+      items.push(
+        attachV2StepMeta(
+          {
+            id: `${safeElId}_${layerTag}_bomb_${i + 1}`,
+            kind: 'bomb',
+            x,
+            y,
+            state: bombState,
+            level: elLevel,
+          },
+          el
+        )
       );
       continue;
     }
@@ -836,16 +908,21 @@ function convertStratElementsToItems(
       const explicitColor = /^#[0-9a-fA-F]{6}$/.test(String(el.color || '').trim())
         ? String(el.color).trim()
         : defaultArrowColor;
-      items.push({
-        id: `${safeElId}_${layerTag}_arr_${i + 1}`,
-        kind: 'arrow',
-        points: [
-          { x, y },
-          { x: x2, y: y2 },
-        ],
-        color: explicitColor,
-        level: elLevel,
-      });
+      items.push(
+        attachV2StepMeta(
+          {
+            id: `${safeElId}_${layerTag}_arr_${i + 1}`,
+            kind: 'arrow',
+            points: [
+              { x, y },
+              { x: x2, y: y2 },
+            ],
+            color: explicitColor,
+            level: elLevel,
+          },
+          el
+        )
+      );
       const lbl = cleanCoachDiagramText(el.label || '', 24);
       if (lbl) {
         items.push({
@@ -862,15 +939,18 @@ function convertStratElementsToItems(
     }
 
     if (type === 'smoke' || type === 'flash' || type === 'molotov' || type === 'he') {
-      items.push({
+      const utilItem = {
         id: `${safeElId}_${layerTag}_${type}_${i + 1}`,
         kind: type,
         x,
         y,
         level: elLevel,
-      });
+        ...(Number.isFinite(Number(el.radius)) ? { radius: Math.max(6, Math.min(120, Number(el.radius))) } : {}),
+      };
       const lbl = cleanCoachDiagramText(el.label || '', 24);
-      if (lbl) {
+      if (lbl) utilItem.label = lbl;
+      items.push(attachV2StepMeta(utilItem, el));
+      if (lbl && !el.hideTextLabel) {
         items.push({
           id: `${safeElId}_${layerTag}_ulbl_${i + 1}`,
           kind: 'text',
@@ -901,7 +981,7 @@ function convertStratElementsToItems(
         if (rawLbl && !STRAT_TOKEN_ROSTER.includes(upperLbl)) extraText = rawLbl.slice(0, 24);
       }
       const tokenSide = explicitSide || (tokenLabel.startsWith('CT') ? 'CT' : 'T');
-      items.push({
+      const tokenItem = {
         id: `${safeElId}_${layerTag}_tok_${i + 1}`,
         kind: 'token',
         label: tokenLabel,
@@ -909,8 +989,15 @@ function convertStratElementsToItems(
         x,
         y,
         level: elLevel,
-      });
-      if (extraText) {
+      };
+      if (el.yaw_deg !== undefined && el.yaw_deg !== null && el.yaw_deg !== '' && Number.isFinite(Number(el.yaw_deg))) {
+        tokenItem.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
+      }
+      const pLbl = cleanCoachDiagramText(el.player_label || extraText || '', 24);
+      if (pLbl) tokenItem.player_label = pLbl;
+      if (typeof el.is_bomb_carrier === 'boolean') tokenItem.is_bomb_carrier = el.is_bomb_carrier;
+      items.push(attachV2StepMeta(tokenItem, el));
+      if (extraText && !el.player_label) {
         items.push({
           id: `${safeElId}_${layerTag}_plbl_${i + 1}`,
           kind: 'text',
@@ -967,6 +1054,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
 
   const rejected = [];
   const utilityOut = [];
+  const sightlinesOut = [];
 
   const items = convertStratElementsToItems(src.elements, {
     side,
@@ -976,6 +1064,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
     multiLevel,
     rejected,
     utilityOut,
+    sightlinesOut,
   });
   const beforeItems = beforeRaw.length
     ? convertStratElementsToItems(beforeRaw, {
@@ -986,6 +1075,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
         multiLevel,
         rejected,
         utilityOut,
+        sightlinesOut,
       })
     : [];
 
@@ -1018,6 +1108,33 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
       level: multiLevel ? (parseExplicitStratLevel(u.level) || docLevel) : 'upper',
       origin: { x: ox, y: oy },
       landing: { x: lx, y: ly },
+    });
+  }
+
+  const rawSightlineList = Array.isArray(src.sightlineItems)
+    ? src.sightlineItems
+    : Array.isArray(src.sightlines)
+      ? src.sightlines
+      : [];
+  for (let i = 0; i < rawSightlineList.length && sightlinesOut.length < STRAT_LIMITS.maxSightlines; i += 1) {
+    const s = rawSightlineList[i];
+    if (!s || typeof s !== 'object') continue;
+    const sx = parseStrictAiRadarCoord(s.position?.x ?? s.x);
+    const sy = parseStrictAiRadarCoord(s.position?.y ?? s.y);
+    if (sx === null || sy === null) {
+      rejected.push({
+        index: i,
+        layer: 'sightlines',
+        type: 'sightline_cone',
+        errorCode: 'OUT_OF_MAP_BOUNDS',
+        reason: 'Sightline cone position must be finite numbers within [0..1024]',
+      });
+      continue;
+    }
+    sightlinesOut.push({
+      ...s,
+      level: multiLevel ? (parseExplicitStratLevel(s.level) || docLevel) : 'upper',
+      position: { x: sx, y: sy },
     });
   }
 
@@ -1054,6 +1171,7 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
     items,
     ...(beforeItems.length ? { beforeItems, compareMode } : {}),
     ...(utilityOut.length ? { utilityItems: utilityOut } : {}),
+    ...(sightlinesOut.length ? { sightlineItems: sightlinesOut } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(opts.isCoachDraft || src.isCoachDraft ? { isCoachDraft: true } : {}),
     grounding_report: groundingReport,
@@ -1269,16 +1387,28 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       <text x="${x.toFixed(1)}" y="${(y + 3.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="800" fill="${esc(col)}">${esc(lbl)}</text>
     </g>`;
   };
-  const renderStepBadgeSvg = (stepOrder, x, y, { color = '#c8f36b' } = {}) => {
-    const n = Math.round(Number(stepOrder));
-    const glyph = formatStratStepBadgeGlyph(n);
-    if (!glyph) return '';
-    const cx = Math.max(22, Math.min(STRAT_CANVAS_SIZE - 22, Number(x) || 0));
-    const cy = Math.max(22, Math.min(STRAT_CANVAS_SIZE - 22, Number(y) || 0));
-    return `<g class="cs2-sb-step-badge" data-sb-step-badge="${esc(String(n))}" style="pointer-events:none">
-      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13.5" fill="rgba(9, 13, 17, 0.94)" stroke="${esc(color)}" stroke-width="1.8"></circle>
-      <text x="${cx.toFixed(1)}" y="${(cy + 4.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="14" font-weight="900" fill="${esc(color)}">${esc(glyph)}</text>
-    </g>`;
+  const renderTokenYawAndBombSvg = (it, { isBefore = false, fill = '#f59e0b' } = {}) => {
+    let extras = '';
+    if (it.yaw_deg !== undefined && Number.isFinite(Number(it.yaw_deg))) {
+      const rad = (Number(it.yaw_deg) * Math.PI) / 180;
+      const tipDist = isBefore ? 23 : 24;
+      const baseDist = isBefore ? 14 : 15;
+      const wing = 0.42;
+      const tx = it.x + Math.cos(rad) * tipDist;
+      const ty = it.y + Math.sin(rad) * tipDist;
+      const lx = it.x + Math.cos(rad - wing) * baseDist;
+      const ly = it.y + Math.sin(rad - wing) * baseDist;
+      const rx = it.x + Math.cos(rad + wing) * baseDist;
+      const ry = it.y + Math.sin(rad + wing) * baseDist;
+      extras += `<polygon class="cs2-sb-token-yaw" points="${tx.toFixed(1)},${ty.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}" fill="${isBefore ? '#fda4af' : esc(fill)}" stroke="#090d11" stroke-width="1.6" stroke-linejoin="round" style="pointer-events:none"></polygon>`;
+    }
+    if (it.is_bomb_carrier) {
+      extras += `<g class="cs2-sb-token-c4" style="pointer-events:none">
+        <rect x="${(it.x + 6).toFixed(1)}" y="${(it.y + 7).toFixed(1)}" width="17" height="12" rx="3.5" fill="#f59e0b" stroke="#090d11" stroke-width="1.5"></rect>
+        <text x="${(it.x + 14.5).toFixed(1)}" y="${(it.y + 15.6).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="7.5" font-weight="900" fill="#090d11">C4</text>
+      </g>`;
+    }
+    return extras;
   };
 
   const renderArrowMarkup = (arrow, isSelected = false, isDraft = false, isBefore = false, isHl = false) => {
@@ -1296,15 +1426,11 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     const phaseSvg = hasPhase
       ? renderPhaseBadgeSvg(arrow.phase, arrow.offset_sec, startPt.x, startPt.y - 18)
       : '';
-    const stepSvg = !isBefore && !isDraft && arrow.step_order && startPt
-      ? renderStepBadgeSvg(arrow.step_order, hasPhase ? startPt.x - 30 : startPt.x - 16, startPt.y - 18, { color: col })
-      : '';
     return `<g class="cs2-sb-item cs2-sb-arrow${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(arrow.id || 'draft')}"${!isBefore && arrow.step_order ? ` data-sb-step-order="${esc(String(arrow.step_order))}"` : ''}>
       <path d="${d}" fill="none" stroke="rgba(7, 12, 17, 0.88)" stroke-width="${isSelected ? 10 : isBefore ? 7.5 : 8.5}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
       <path d="${d}" fill="none" stroke="${esc(col)}" stroke-width="${isSelected ? 5.5 : isBefore ? 3.8 : 4.2}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}></path>
       ${polyPts ? `<polygon points="${polyPts}" fill="${isBefore ? 'rgba(251, 113, 133, 0.82)' : esc(col)}" stroke="rgba(7, 12, 17, 0.9)" stroke-width="2" stroke-linejoin="round"></polygon>` : ''}
       ${phaseSvg}
-      ${stepSvg}
     </g>`;
   };
 
@@ -1315,31 +1441,31 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
 
     if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
       const st = UTILITY_STYLE[it.kind];
+      const rad = Number.isFinite(Number(it.radius)) ? Math.max(12, Math.min(60, Number(it.radius))) : st.r;
       if (isBefore) {
         return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)} is-before" data-sb-item-id="${esc(it.id)}">
-          <circle cx="${it.x}" cy="${it.y}" r="${st.r + 3}" fill="rgba(251, 113, 133, 0.14)" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="5 4"></circle>
+          <circle cx="${it.x}" cy="${it.y}" r="${rad + 2}" fill="rgba(251, 113, 133, 0.14)" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="5 4"></circle>
           <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#fecdd3" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${st.glyph}</text>
         </g>`;
       }
-      const stepSvg = it.step_order ? renderStepBadgeSvg(it.step_order, it.x + st.r * 0.78, it.y - st.r * 0.78, { color: st.stroke }) : '';
       return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
-        ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${st.r + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
-        <circle cx="${it.x}" cy="${it.y}" r="${st.r}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
+        ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${rad + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        <circle cx="${it.x}" cy="${it.y}" r="${rad}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
-        ${stepSvg}
       </g>`;
     }
 
     if (it.kind === 'token') {
       const isCt = it.side === 'CT';
+      const fill = isCt ? '#0ea5e9' : '#f59e0b';
       if (isBefore) {
         return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'} is-before" data-sb-item-id="${esc(it.id)}">
+          ${renderTokenYawAndBombSvg(it, { isBefore: true, fill })}
           <circle cx="${it.x}" cy="${it.y}" r="19" fill="none" stroke="#fb7185" stroke-width="2.2" stroke-dasharray="4 3"></circle>
           <circle cx="${it.x}" cy="${it.y}" r="15" fill="rgba(15, 23, 42, 0.88)" stroke="#fda4af" stroke-width="2.2"></circle>
           <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11.5" font-weight="800" fill="#fecdd3">${esc(it.label)}</text>
         </g>`;
       }
-      const fill = isCt ? '#0ea5e9' : '#f59e0b';
       const ink = isCt ? '#031521' : '#1b1002';
       const roleMeta = (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
       const roleBadgeSvg = roleMeta
@@ -1348,13 +1474,12 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
             <text x="${it.x}" y="${(it.y + 26.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8.6" font-weight="900" fill="${esc(roleMeta.color)}">${esc(roleMeta.badge)}</text>
           </g>`
         : '';
-      const stepSvg = it.step_order ? renderStepBadgeSvg(it.step_order, it.x + 19, it.y - 19, { color: fill }) : '';
       return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        ${renderTokenYawAndBombSvg(it, { isBefore: false, fill })}
         <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
         ${roleBadgeSvg}
-        ${stepSvg}
       </g>`;
     }
 
@@ -1365,20 +1490,16 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
         : isSel
           ? '#c8f36b'
           : 'rgba(255,255,255,0.28)';
-      const stepSvg = !isBefore && it.step_order ? renderStepBadgeSvg(it.step_order, it.x - estW / 2 - 6, it.y - 16, { color: it.color || '#c8f36b' }) : '';
       return `<g class="cs2-sb-item cs2-sb-text${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         <rect x="${(it.x - estW / 2).toFixed(1)}" y="${(it.y - 15).toFixed(1)}" width="${estW.toFixed(1)}" height="30" rx="8" fill="rgba(9, 13, 17, 0.88)" stroke="${stroke}" stroke-width="${isSel ? 2.4 : 1.5}" ${isBefore ? 'stroke-dasharray="4 3"' : ''}></rect>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="700" fill="${esc(isBefore ? '#fecdd3' : (it.color || '#edf2f5'))}">${esc(it.text)}</text>
-        ${stepSvg}
       </g>`;
     }
     if (it.kind === 'bomb') {
       const fill = it.state === 'planted' ? '#ef4444' : '#f59e0b';
-      const stepSvg = !isBefore && it.step_order ? renderStepBadgeSvg(it.step_order, it.x + 16, it.y - 16, { color: fill }) : '';
       return `<g class="cs2-sb-item cs2-sb-bomb${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         <rect x="${(it.x - 11).toFixed(1)}" y="${(it.y - 11).toFixed(1)}" width="22" height="22" rx="5" fill="${fill}" stroke="#090d11" stroke-width="2.2"></rect>
         <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="#090d11">C4</text>
-        ${stepSvg}
       </g>`;
     }
     return '';
@@ -1396,68 +1517,82 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     : '';
 
   const selectedUtilityId = String(opts.selectedUtilityId || '');
-  const renderUtilityVectorSvg = (u, { isSelected = false, isDraft = false } = {}) => {
+  const renderUtilityVectorSvg = (u, { isSelected = false, isDraft = false, isBeforeVec = false } = {}) => {
     const st = UTILITY_STYLE[u.grenade] || UTILITY_STYLE.smoke;
-    const strokeCol = isSelected ? '#ffffff' : st.stroke;
-    const phaseSvg = u.phase || u.offset_sec !== undefined
+    const strokeCol = isSelected ? '#ffffff' : isBeforeVec && compareMode === 'overlay' ? '#fb7185' : st.stroke;
+    const vecOpacity = isBeforeVec && compareMode === 'overlay' ? '0.68' : '0.94';
+    const phaseSvg = !isBeforeVec && (u.phase || u.offset_sec !== undefined)
       ? renderPhaseBadgeSvg(u.phase, u.offset_sec, u.landing.x, u.landing.y - u.radius - 13)
       : '';
-    const stepSvg = !isDraft && u.step_order ? renderStepBadgeSvg(u.step_order, u.origin.x - 16, u.origin.y - 16, { color: st.stroke }) : '';
-    const isHl = !isDraft && isItemHl(u);
-    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}"${!isDraft && u.step_order ? ` data-sb-step-order="${esc(String(u.step_order))}"` : ''}>
+    const isHl = !isDraft && !isBeforeVec && isItemHl(u);
+    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBeforeVec ? ' is-before' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}"${!isDraft && !isBeforeVec && u.step_order ? ` data-sb-step-order="${esc(String(u.step_order))}"` : ''} opacity="${vecOpacity}">
       <line x1="${u.origin.x}" y1="${u.origin.y}" x2="${u.landing.x}" y2="${u.landing.y}" stroke="${esc(strokeCol)}" stroke-width="${isSelected ? 3.2 : 2.4}" stroke-dasharray="6 5" opacity="0.9"></line>
       <circle cx="${u.origin.x}" cy="${u.origin.y}" r="${isSelected || isDraft ? 7 : 5.5}" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2"></circle>
       ${isSelected ? `<circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius + 6}" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 3"></circle>` : ''}
       <circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius}" fill="${st.fill}" stroke="${esc(strokeCol)}" stroke-width="2.4" stroke-dasharray="${u.grenade === 'smoke' ? '7 4' : 'none'}"></circle>
       <text x="${u.landing.x}" y="${(u.landing.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${esc(st.glyph)}</text>
       ${phaseSvg}
-      ${stepSvg}
     </g>`;
   };
 
-  const showAfterLayersInPreview = !opts.preview || !hasBefore || compareMode !== 'before';
-  const utilitySvg = layerVis.utility && showAfterLayersInPreview && Array.isArray(norm.utilityItems)
+  const utilitySvg = layerVis.utility && Array.isArray(norm.utilityItems)
     ? norm.utilityItems
-        .filter((u) => !u.level || u.level === levelFilter)
-        .map((u) => renderUtilityVectorSvg(u, { isSelected: Boolean(selectedUtilityId && u.id === selectedUtilityId) }))
+        .filter((u) => {
+          if (u.level && u.level !== levelFilter) return false;
+          if (!hasBefore) return !opts.preview || layerVis.utility;
+          if (isBeforeUtilityItem(u)) return showBefore;
+          if (isSuggestedLayerItem(u)) return showAfter;
+          return true;
+        })
+        .map((u) => renderUtilityVectorSvg(u, {
+          isSelected: Boolean(selectedUtilityId && u.id === selectedUtilityId),
+          isBeforeVec: hasBefore && isBeforeUtilityItem(u),
+        }))
         .join('')
     : '';
   const draftUtilityMarkup = opts.draftUtilityVector ? renderUtilityVectorSvg(opts.draftUtilityVector, { isDraft: true }) : '';
 
   const selectedSightlineId = String(opts.selectedSightlineId || '');
-  const renderSightlineSvg = (s, { isSelected = false, isDraft = false } = {}) => {
+  const renderSightlineSvg = (s, { isSelected = false, isDraft = false, isBeforeCone = false } = {}) => {
     const g = computeSightlineConeGeometry(s);
-    const strokeDash = isDraft ? ' stroke-dasharray="6 4"' : '';
+    const dimOverlayBefore = isBeforeCone && compareMode === 'overlay';
+    const strokeDash = isDraft || dimOverlayBefore ? ' stroke-dasharray="6 4"' : '';
     const strokeWidth = isSelected ? 2.6 : 1.8;
     const strokeCol = isSelected ? '#ffffff' : g.color;
-    const stepSvg = !isDraft && s.step_order ? renderStepBadgeSvg(s.step_order, g.cx - 18, g.cy - 18, { color: g.color }) : '';
-    const isHl = !isDraft && isItemHl(s);
-    return `<g class="cs2-sb-item cs2-sb-cone${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}" data-sb-item-id="${esc(s.id || 'draft-cone')}"${!isDraft && s.step_order ? ` data-sb-step-order="${esc(String(s.step_order))}"` : ''}>
-      <path d="${g.d}" fill="${esc(g.color)}" fill-opacity="${g.opacity}" stroke="${esc(strokeCol)}" stroke-opacity="${isSelected ? '0.95' : '0.72'}" stroke-width="${strokeWidth}"${strokeDash}></path>
+    const fillOpacity = dimOverlayBefore ? Math.max(0.08, Math.round(g.opacity * 62) / 100) : g.opacity;
+    const isHl = !isDraft && !isBeforeCone && isItemHl(s);
+    return `<g class="cs2-sb-item cs2-sb-cone${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBeforeCone ? ' is-before' : ''}" data-sb-item-id="${esc(s.id || 'draft-cone')}"${!isDraft && !isBeforeCone && s.step_order ? ` data-sb-step-order="${esc(String(s.step_order))}"` : ''}>
+      <path d="${g.d}" fill="${esc(g.color)}" fill-opacity="${fillOpacity}" stroke="${esc(strokeCol)}" stroke-opacity="${isSelected ? '0.95' : dimOverlayBefore ? '0.46' : '0.72'}" stroke-width="${strokeWidth}"${strokeDash}></path>
       ${isSelected || isDraft ? `<line x1="${g.cx.toFixed(1)}" y1="${g.cy.toFixed(1)}" x2="${g.tipX.toFixed(1)}" y2="${g.tipY.toFixed(1)}" stroke="${esc(strokeCol)}" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.9"></line>` : ''}
       ${isSelected || isDraft ? `<circle cx="${g.cx.toFixed(1)}" cy="${g.cy.toFixed(1)}" r="7" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2.2"></circle>` : ''}
-      ${stepSvg}
     </g>`;
   };
 
-  const sightlinesSvg = layerVis.sightlines && showAfterLayersInPreview && Array.isArray(norm.sightlineItems)
+  const sightlinesSvg = layerVis.sightlines && Array.isArray(norm.sightlineItems)
     ? norm.sightlineItems
-        .filter((s) => !s.level || s.level === levelFilter)
-        .map((s) => renderSightlineSvg(s, { isSelected: Boolean(selectedSightlineId && s.id === selectedSightlineId) }))
+        .filter((s) => {
+          if (s.level && s.level !== levelFilter) return false;
+          if (!hasBefore) return !opts.preview || layerVis.sightlines;
+          if (isBeforeSightlineItem(s)) return showBefore;
+          if (isSuggestedLayerItem(s)) return showAfter;
+          return true;
+        })
+        .map((s) => renderSightlineSvg(s, {
+          isSelected: Boolean(selectedSightlineId && s.id === selectedSightlineId),
+          isBeforeCone: hasBefore && isBeforeSightlineItem(s),
+        }))
         .join('')
     : '';
   const draftSightlineMarkup = opts.draftSightline ? renderSightlineSvg(opts.draftSightline, { isDraft: true }) : '';
 
-  const timingSvg = layerVis.timing && showAfterLayersInPreview && Array.isArray(norm.timingItems)
+  const timingSvg = layerVis.timing && (!hasBefore || showAfter) && Array.isArray(norm.timingItems)
     ? norm.timingItems
         .filter((tm) => !tm.level || tm.level === levelFilter)
         .map((tm) => {
           const tagW = Math.max(54, String(tm.label || '').length * 8 + 18);
-          const stepSvg = tm.step_order ? renderStepBadgeSvg(tm.step_order, tm.position.x + tagW / 2 + 6, tm.position.y - 12, { color: '#c8f36b' }) : '';
           return `<g class="cs2-sb-item cs2-sb-timing${isItemHl(tm) ? ' is-highlighted' : ''}" data-sb-item-id="${esc(tm.id)}"${tm.step_order ? ` data-sb-step-order="${esc(String(tm.step_order))}"` : ''}>
             <rect x="${(tm.position.x - tagW / 2).toFixed(1)}" y="${(tm.position.y - 12).toFixed(1)}" width="${tagW.toFixed(1)}" height="24" rx="6" fill="rgba(15, 23, 42, 0.92)" stroke="#c8f36b" stroke-width="1.5"></rect>
             <text x="${tm.position.x}" y="${(tm.position.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11" font-weight="800" fill="#c8f36b">${esc(tm.label)}</text>
-            ${stepSvg}
           </g>`;
         })
         .join('')
@@ -1593,17 +1728,14 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
             ctx.fillText(pLbl, bx, by);
           }
         }
-        if (!isBefore && it.step_order && it.points[0]) {
-          const hasPh = Boolean(it.phase || it.offset_sec !== undefined);
-          drawStepBadge2D(ctx, it.step_order, hasPh ? it.points[0].x - 30 : it.points[0].x - 16, it.points[0].y - 18, it.color || '#c8f36b', size);
-        }
         ctx.restore();
       } else if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
         const st = UTILITY_STYLE[it.kind];
+        const rad = Number.isFinite(Number(it.radius)) ? Math.max(12, Math.min(60, Number(it.radius))) : st.r;
         ctx.save();
         if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
         ctx.beginPath();
-        ctx.arc(it.x, it.y, isBefore ? st.r + 3 : st.r, 0, Math.PI * 2);
+        ctx.arc(it.x, it.y, isBefore ? rad + 2 : rad, 0, Math.PI * 2);
         ctx.fillStyle = isBefore ? 'rgba(251, 113, 133, 0.14)' : st.fill;
         ctx.fill();
         if (isBefore || it.kind === 'smoke') ctx.setLineDash?.(isBefore ? [5, 4] : [7, 4]);
@@ -1619,15 +1751,29 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.strokeText(st.glyph, it.x, it.y);
         ctx.fillStyle = isBefore ? '#fecdd3' : '#f8fafc';
         ctx.fillText(st.glyph, it.x, it.y);
-        if (!isBefore && it.step_order) {
-          drawStepBadge2D(ctx, it.step_order, it.x + st.r * 0.78, it.y - st.r * 0.78, st.stroke, size);
-        }
         ctx.restore();
       } else if (it.kind === 'token') {
         const isCt = it.side === 'CT';
+        const tokFill = isCt ? '#0ea5e9' : '#f59e0b';
         ctx.save();
+        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        if (it.yaw_deg !== undefined && Number.isFinite(Number(it.yaw_deg))) {
+          const rad = (Number(it.yaw_deg) * Math.PI) / 180;
+          const tipDist = isBefore ? 23 : 24;
+          const baseDist = isBefore ? 14 : 15;
+          const wing = 0.42;
+          ctx.beginPath();
+          ctx.moveTo(it.x + Math.cos(rad) * tipDist, it.y + Math.sin(rad) * tipDist);
+          ctx.lineTo(it.x + Math.cos(rad - wing) * baseDist, it.y + Math.sin(rad - wing) * baseDist);
+          ctx.lineTo(it.x + Math.cos(rad + wing) * baseDist, it.y + Math.sin(rad + wing) * baseDist);
+          ctx.closePath();
+          ctx.fillStyle = isBefore ? '#fda4af' : tokFill;
+          ctx.strokeStyle = '#090d11';
+          ctx.lineWidth = 1.6;
+          ctx.fill();
+          ctx.stroke();
+        }
         if (isBefore) {
-          ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
           ctx.beginPath();
           ctx.arc(it.x, it.y, 19, 0, Math.PI * 2);
           ctx.setLineDash?.([4, 3]);
@@ -1638,7 +1784,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         }
         ctx.beginPath();
         ctx.arc(it.x, it.y, isBefore ? 15 : 16, 0, Math.PI * 2);
-        ctx.fillStyle = isBefore ? 'rgba(15, 23, 42, 0.88)' : (isCt ? '#0ea5e9' : '#f59e0b');
+        ctx.fillStyle = isBefore ? 'rgba(15, 23, 42, 0.88)' : tokFill;
         ctx.fill();
         ctx.strokeStyle = isBefore ? '#fda4af' : '#090d11';
         ctx.lineWidth = isBefore ? 2.2 : 3;
@@ -1648,6 +1794,19 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.label, it.x, it.y);
+        if (it.is_bomb_carrier) {
+          ctx.fillStyle = '#f59e0b';
+          ctx.strokeStyle = '#090d11';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect?.(it.x + 6, it.y + 7, 17, 12, 3.5);
+          if (!ctx.roundRect) ctx.rect(it.x + 6, it.y + 7, 17, 12);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#090d11';
+          ctx.font = 'bold 7.5px sans-serif';
+          ctx.fillText('C4', it.x + 14.5, it.y + 13.2);
+        }
         const roleMeta = !isBefore && (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
         if (roleMeta) {
           ctx.fillStyle = '#090d11';
@@ -1661,9 +1820,6 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.fillStyle = roleMeta.color;
           ctx.font = 'bold 8.6px sans-serif';
           ctx.fillText(roleMeta.badge, it.x, it.y + 23.2);
-        }
-        if (!isBefore && it.step_order) {
-          drawStepBadge2D(ctx, it.step_order, it.x + 19, it.y - 19, it.side === 'CT' ? '#67e8f9' : '#fbbf24', size);
         }
         ctx.restore();
       } else if (it.kind === 'text') {
@@ -1685,9 +1841,6 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(it.text, it.x, it.y);
-        if (!isBefore && it.step_order) {
-          drawStepBadge2D(ctx, it.step_order, it.x - w / 2 - 6, it.y - 16, it.color || '#c8f36b', size);
-        }
         ctx.restore();
       } else if (it.kind === 'bomb') {
         ctx.save();
@@ -1705,44 +1858,55 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('C4', it.x, it.y);
-        if (!isBefore && it.step_order) {
-          drawStepBadge2D(ctx, it.step_order, it.x + 16, it.y - 16, it.state === 'planted' ? '#ef4444' : '#f59e0b', size);
-        }
         ctx.restore();
       }
     }
   };
 
   const layerVis = normalizeLayerVisibility(opts.layerVisibility);
+  const showBefore2D = layerVis.actual && hasBefore && compareMode !== 'after';
+  const showAfter2D = layerVis.suggested && (!hasBefore || compareMode !== 'before');
   if (layerVis.sightlines && Array.isArray(norm.sightlineItems)) {
     for (const s of norm.sightlineItems) {
       if (s.level && s.level !== levelFilter) continue;
+      const isBef = hasBefore && isBeforeSightlineItem(s);
+      if (hasBefore) {
+        if (isBef && !showBefore2D) continue;
+        if (!isBef && isSuggestedLayerItem(s) && !showAfter2D) continue;
+      }
       const g = computeSightlineConeGeometry(s);
+      const dimOverlay = isBef && compareMode === 'overlay';
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(g.cx, g.cy);
       ctx.arc(g.cx, g.cy, g.lengthPx, g.startRad, g.endRad, false);
       ctx.closePath();
-      ctx.globalAlpha = g.opacity;
+      ctx.globalAlpha = dimOverlay ? Math.max(0.08, g.opacity * 0.62) : g.opacity;
       ctx.fillStyle = g.color;
       ctx.fill();
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = dimOverlay ? 0.46 : 0.72;
+      if (dimOverlay) ctx.setLineDash?.([6, 4]);
       ctx.strokeStyle = g.color;
       ctx.lineWidth = 1.8;
       ctx.stroke();
-      if (s.step_order) {
-        drawStepBadge2D(ctx, s.step_order, g.cx - 18, g.cy - 18, g.color, size);
-      }
+      ctx.setLineDash?.([]);
       ctx.restore();
     }
   }
   if (layerVis.utility && Array.isArray(norm.utilityItems)) {
     for (const u of norm.utilityItems) {
       if (u.level && u.level !== levelFilter) continue;
+      const isBef = hasBefore && isBeforeUtilityItem(u);
+      if (hasBefore) {
+        if (isBef && !showBefore2D) continue;
+        if (!isBef && isSuggestedLayerItem(u) && !showAfter2D) continue;
+      }
       const st = UTILITY_STYLE[u.grenade] || UTILITY_STYLE.smoke;
+      const strokeCol = isBef && compareMode === 'overlay' ? '#fb7185' : st.stroke;
       ctx.save();
+      if (isBef && compareMode === 'overlay') ctx.globalAlpha = 0.68;
       ctx.setLineDash?.([6, 5]);
-      ctx.strokeStyle = st.stroke;
+      ctx.strokeStyle = strokeCol;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(u.origin.x, u.origin.y);
@@ -1766,7 +1930,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#f8fafc';
       ctx.fillText(st.glyph, u.landing.x, u.landing.y);
-      if (u.phase || u.offset_sec !== undefined) {
+      if (!isBef && (u.phase || u.offset_sec !== undefined)) {
         const pLbl = formatPhaseOffsetLabel(u.phase, u.offset_sec);
         if (pLbl) {
           const pCol = STRAT_PHASE_BADGE_STYLE[u.phase]?.color || '#c8f36b';
@@ -1785,15 +1949,12 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.fillText(pLbl, bx, by);
         }
       }
-      if (u.step_order) {
-        drawStepBadge2D(ctx, u.step_order, u.origin.x - 16, u.origin.y - 16, st.stroke, size);
-      }
       ctx.restore();
     }
   }
-  drawItems2D(layerVis.actual ? visibleBefore : [], { isBefore: true });
-  drawItems2D(layerVis.suggested ? visibleItems : [], { isBefore: false });
-  if (layerVis.timing && Array.isArray(norm.timingItems)) {
+  drawItems2D(showBefore2D ? visibleBefore : [], { isBefore: true });
+  drawItems2D(showAfter2D ? visibleItems : [], { isBefore: false });
+  if (layerVis.timing && (!hasBefore || showAfter2D) && Array.isArray(norm.timingItems)) {
     for (const tm of norm.timingItems) {
       if (tm.level && tm.level !== levelFilter) continue;
       ctx.save();
@@ -1811,9 +1972,6 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tm.label || '', tm.position.x, tm.position.y);
-      if (tm.step_order) {
-        drawStepBadge2D(ctx, tm.step_order, tm.position.x + w / 2 + 6, tm.position.y - 12, '#c8f36b', size);
-      }
       ctx.restore();
     }
   }
@@ -2936,6 +3094,8 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     const zoomPct = Math.round(Number(uiState.fsZoomPct) || 100);
     const hasCoachNotice = Boolean(coachSummaryCardHtml || isPendingCoachDraft || hasBefore);
     const fsSidebarOpen = Boolean(uiState.fsSidebarOpen);
+    const fsStepsOpen = Boolean(uiState.fsStepsOpen);
+    const coachSteps = extractBoardCoachSteps(doc);
     const panZoomHintText = trBoard(
       locale,
       'stratBoard.panZoomHint',
@@ -2945,6 +3105,78 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     );
     const toggleCoachLabel = trBoard(locale, 'stratBoard.toggleCoachPanel', isFa ? 'توضیحات مربی' : 'Coach Panel');
     const closeCoachLabel = trBoard(locale, 'stratBoard.closeCoachPanel', isFa ? 'بستن پنل توضیحات' : 'Close Panel');
+    const toggleStepsLabel = trBoard(locale, 'stratBoard.toggleStepsPanel', isFa ? 'مراحل اجرا' : 'Coach Steps');
+    const closeStepsLabel = trBoard(locale, 'stratBoard.closeStepsPanel', isFa ? 'بستن فهرست مراحل' : 'Close Steps');
+    const stepsPanelTitle = trBoard(locale, 'stratBoard.stepsPanelTitle', isFa ? 'ترتیب مراحل اجرا' : 'Ordered Execution Steps');
+    const stepsEmptyLabel = trBoard(
+      locale,
+      'stratBoard.stepsEmpty',
+      isFa ? 'هنوز مرحلهٔ رتبه‌بندی‌شده‌ای برای این نقشه ثبت نشده است.' : 'No ordered coaching steps available for this board yet.'
+    );
+
+    const fsStepsPanelHtml = fsStepsOpen
+      ? `<div class="sb-fs-steps-panel" data-sb-fs-steps-panel dir="${isFa ? 'rtl' : 'ltr'}" role="region" aria-label="${esc(stepsPanelTitle)}">
+          <div class="sb-fs-steps-panel__head">
+            <strong>${esc(stepsPanelTitle)}</strong>
+            <button type="button" class="btn btn--ghost btn--sm sb-fs-steps-panel__close" data-sb-action="close-fs-steps" aria-label="${esc(closeStepsLabel)}">✕</button>
+          </div>
+          ${
+            coachSteps.length
+              ? `<ol class="sb-fs-steps-list" data-sb-coach-steps>
+                  ${coachSteps.map((st, idx) => {
+                    const stepNum = st.stepOrder !== null ? st.stepOrder : idx + 1;
+                    const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
+                    if (st.callout) metaParts.push(st.callout);
+                    if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);
+                    const isStepActive =
+                      (st.stepOrder !== null && activeStepOrder === st.stepOrder) ||
+                      (st.stepOrder === null && Array.isArray(activeItemIds) && st.itemIds.some((id) => activeItemIds.includes(id)));
+                    return `<li class="sb-coach-step-item">
+                      <button
+                        type="button"
+                        class="sb-coach-step-btn${isStepActive ? ' is-active' : ''}"
+                        aria-pressed="${isStepActive ? 'true' : 'false'}"
+                        data-sb-coach-step="${esc(st.stepOrder !== null ? String(st.stepOrder) : '')}"
+                        data-sb-coach-step-ids="${esc(st.itemIds.join(','))}"
+                      >
+                        <span class="sb-fs-step-num num" aria-hidden="true">${esc(String(stepNum))}</span>
+                        <span class="sb-coach-step-body">
+                          <span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span>
+                          ${st.reason ? `<span class="sb-coach-step-reason" dir="auto">${esc(st.reason)}</span>` : ''}
+                        </span>
+                      </button>
+                    </li>`;
+                  }).join('')}
+                </ol>`
+              : `<p class="sb-fs-steps-empty">${esc(stepsEmptyLabel)}</p>`
+          }
+        </div>`
+      : '';
+
+    const fsLeftControlsHtml = `
+      <div class="sb-fs-left-controls" data-sb-fs-left-controls dir="${isFa ? 'rtl' : 'ltr'}">
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm sb-fs-left-btn sb-fs-coach-toggle${fsSidebarOpen ? ' is-active' : ''}${hasCoachNotice ? ' has-coach' : ''}"
+          data-sb-action="toggle-fs-sidebar"
+          aria-expanded="${fsSidebarOpen ? 'true' : 'false'}"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/></svg>
+          <span>${esc(toggleCoachLabel)}</span>
+        </button>
+        <button
+          type="button"
+          class="btn btn--ghost btn--sm sb-fs-left-btn sb-fs-steps-toggle${fsStepsOpen ? ' is-active' : ''}${coachSteps.length ? ' has-steps' : ''}"
+          data-sb-action="toggle-fs-steps"
+          aria-expanded="${fsStepsOpen ? 'true' : 'false'}"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span>${esc(toggleStepsLabel)}</span>
+          ${coachSteps.length ? `<span class="sb-fs-steps-count num">${coachSteps.length}</span>` : ''}
+        </button>
+        ${fsStepsPanelHtml}
+      </div>`;
+
     return `
       <div class="sb-root is-fullscreen" data-sb-fullscreen-root role="dialog" aria-modal="true" aria-label="${esc(fullscreenBoardAria)}">
         <div class="sb-fs-topbar">
@@ -2957,15 +3189,6 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               <button type="button" class="sb-fs-zoom__btn" data-sb-action="zoom-in" aria-label="${esc(trBoard(locale, 'stratBoard.zoomIn', isFa ? 'بزرگ‌نمایی' : 'Zoom in'))}">+</button>
               <button type="button" class="sb-fs-zoom__reset" data-sb-action="zoom-reset" aria-label="${esc(trBoard(locale, 'stratBoard.zoomResetAria', isFa ? 'بازنشانی زوم و موقعیت نقشه' : 'Reset map zoom and pan'))}">${esc(trBoard(locale, 'stratBoard.zoomReset', isFa ? '۱۰۰٪' : 'Reset'))}</button>
             </div>
-            <button
-              type="button"
-              class="btn btn--ghost btn--sm sb-fs-coach-toggle${fsSidebarOpen ? ' is-active' : ''}${hasCoachNotice ? ' has-coach' : ''}"
-              data-sb-action="toggle-fs-sidebar"
-              aria-expanded="${fsSidebarOpen ? 'true' : 'false'}"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/><path d="M8 9h3"/><path d="M8 13h3"/></svg>
-              <span>${esc(toggleCoachLabel)}</span>
-            </button>
             ${historyActionsHtml}
             <button type="button" class="btn btn--ghost btn--sm sb-fs-close-btn" data-sb-action="toggle-fullscreen" aria-label="${esc(exitAria)}">
               <span aria-hidden="true">✕</span>
@@ -2992,6 +3215,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
             ${textPromptHtml}
             ${selectedItemBarHtml}
             <div class="sb-fs-panzoom-stage${activeTool === 'pan' ? ' is-pan-tool' : ''}" data-sb-fs-stage>
+              ${fsLeftControlsHtml}
               ${compareBadgeHtml}
               <div class="sb-fs-viewport" data-sb-fs-viewport>
                 ${stageWrapHtml}
@@ -3104,6 +3328,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     isFullscreen: false,
     fsPopover: '',
     fsSidebarOpen: false,
+    fsStepsOpen: false,
     fsZoomPct: 100,
     originalCoachDraftItems: initialIsCoachDraft ? cloneStratItemsSnapshot(initialDocSnap.items) : null,
     coachDraftStatus: initialIsCoachDraft ? 'pending' : '',
@@ -3186,6 +3411,7 @@ export function mountStratBoard(hostEl, opts = {}) {
   const exitFullscreenCleanup = () => {
     uiState.fsPopover = '';
     uiState.fsSidebarOpen = false;
+    uiState.fsStepsOpen = false;
     if (uiState.activeTool === 'pan') uiState.activeTool = 'arrow';
     fsScale = 1;
     fsTx = 0;
@@ -3327,6 +3553,10 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   const onPointerDown = (ev) => {
     if (uiState.isFullscreen) {
+      if (ev.target?.closest?.('[data-sb-fs-left-controls], [data-sb-fs-steps-panel]')) {
+        pendingStageTap = null;
+        return;
+      }
       const pzStage = ev.target?.closest?.('[data-sb-fs-stage]');
       const isControl = Boolean(ev.target?.closest?.('button, a, input, select, textarea, label'));
       if (pzStage && !isControl) {
@@ -4287,6 +4517,17 @@ export function mountStratBoard(hostEl, opts = {}) {
       render();
       return;
     }
+    if (act === 'toggle-fs-steps') {
+      uiState.fsStepsOpen = !uiState.fsStepsOpen;
+      uiState.fsPopover = '';
+      render();
+      return;
+    }
+    if (act === 'close-fs-steps') {
+      uiState.fsStepsOpen = false;
+      render();
+      return;
+    }
 
     if (act === 'undo') {
       const restored = history.undo();
@@ -4791,6 +5032,10 @@ export function mountStratBoard(hostEl, opts = {}) {
       ev.preventDefault?.();
       uiState.fsPopover = '';
       render();
+    } else if (ev.key === 'Escape' && uiState.fsStepsOpen) {
+      ev.preventDefault?.();
+      uiState.fsStepsOpen = false;
+      render();
     } else if (ev.key === 'Escape' && uiState.fsSidebarOpen) {
       ev.preventDefault?.();
       uiState.fsSidebarOpen = false;
@@ -4826,6 +5071,7 @@ export function mountStratBoard(hostEl, opts = {}) {
 
   const onWheel = (ev) => {
     if (!uiState.isFullscreen) return;
+    if (ev.target?.closest?.('[data-sb-fs-steps-panel]')) return;
     const pz = ev.target?.closest?.('[data-sb-fs-stage]');
     if (!pz) return;
     ev.preventDefault?.();

@@ -1004,6 +1004,15 @@ function tryBuildFromLiveSnapshot({
       };
     }
   }
+  if (!bomb && deepRound) {
+    bomb = extractBombStateFromRoundEvents({
+      roundObj: deepRound,
+      anchorTick: snapTick ?? targetTick,
+      mapName: mapInfo.mapName,
+      isMultiLevel: mapInfo.isMultiLevel,
+      players,
+    });
+  }
 
   const activeUtility = [];
   for (const u of Array.isArray(snap.activeUtility) ? snap.activeUtility.slice(0, MAX_ACTIVE_UTILITY) : []) {
@@ -1034,6 +1043,14 @@ function tryBuildFromLiveSnapshot({
         rosterMeta,
       })
     : { activeUtility: [], utilityVectors: [] };
+
+  for (const ru of roundUtility.activeUtility || []) {
+    if (activeUtility.length >= MAX_ACTIVE_UTILITY) break;
+    const dup = activeUtility.some(
+      (au) => au.kind === ru.kind && Math.hypot(au.radarX - ru.radarX, au.radarY - ru.radarY) <= 18
+    );
+    if (!dup) activeUtility.push(ru);
+  }
 
   const sceneLevel = mapInfo.isMultiLevel
     ? (focusPlayer?.level || normalizeExplicitLevel(snap.level) || bomb?.level || players[0].level || 'upper')

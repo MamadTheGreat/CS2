@@ -3923,6 +3923,10 @@
       panZoomHint: 'چپ/راست و بالا/پایین: ابزار دست یا ۲ انگشت · زوم: اسکرول یا پینچ · رسم با لمس یا موس',
       toggleCoachPanel: 'توضیحات مربی',
       closeCoachPanel: 'بستن پنل توضیحات',
+      toggleStepsPanel: 'مراحل اجرا',
+      closeStepsPanel: 'بستن فهرست مراحل',
+      stepsPanelTitle: 'ترتیب مراحل اجرا',
+      stepsEmpty: 'هنوز مرحلهٔ رتبه‌بندی‌شده‌ای برای این نقشه ثبت نشده است.',
     },
     criticalMoments: {
       kindMistake: 'خطا',
@@ -7268,6 +7272,10 @@
       panZoomHint: 'Pan: Hand tool or 2-finger drag · Zoom: Wheel or pinch · Draw with touch or mouse',
       toggleCoachPanel: 'Coach Panel',
       closeCoachPanel: 'Close Panel',
+      toggleStepsPanel: 'Coach Steps',
+      closeStepsPanel: 'Close Steps',
+      stepsPanelTitle: 'Ordered Execution Steps',
+      stepsEmpty: 'No ordered coaching steps available for this board yet.',
     },
     criticalMoments: {
       kindMistake: 'Mistake',

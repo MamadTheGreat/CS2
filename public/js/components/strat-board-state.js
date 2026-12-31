@@ -1116,19 +1116,36 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
   const focusRaw = focusPlayerId || options.focusPlayerId || src.focusPlayerId || src.focus_player_id || src.actor_id || null;
   const focusKey = focusRaw ? normPlayerIdKey(focusRaw) : '';
 
-  // Build player metadata map from deepDoc.players
+  // Build player metadata map from deepDoc.players / deepDoc.player_index
   const metaById = new Map();
-  for (const p of Array.isArray(deep.players) ? deep.players : []) {
+  for (const p of [...(Array.isArray(deep.players) ? deep.players : []), ...(Array.isArray(deep.player_index) ? deep.player_index : [])]) {
     if (!p || typeof p !== 'object') continue;
     const pid = p.player_id || p.playerId || p.steamid || '';
     const key = normPlayerIdKey(pid);
-    if (key) metaById.set(key, p);
+    if (key && !metaById.has(key)) metaById.set(key, p);
   }
 
-  // Gather candidate player entries from frameOrMoment.players (or fallback critical-moment point)
+  const deepRounds = Array.isArray(deep.rounds) ? deep.rounds : [];
+  const deepRound = deepRounds.length
+    ? (roundNumber !== undefined
+        ? deepRounds.find((r) => Number(r?.round_number) === roundNumber) || null
+        : (tick !== undefined
+            ? deepRounds.find((r) => {
+                if (!r || typeof r !== 'object') return false;
+                if (r.start_tick != null && r.end_tick != null && tick >= Number(r.start_tick) && tick <= Number(r.end_tick)) return true;
+                return Array.isArray(r.events) && r.events.some((ev) => ev && Number.isFinite(Number(ev.tick)) && Math.abs(Number(ev.tick) - tick) <= 256);
+              }) || null
+            : null))
+    : null;
+  const qUnits = Number.isFinite(Number(deep?.coordinate_system?.quantization_game_units)) && Number(deep.coordinate_system.quantization_game_units) > 0
+    ? Number(deep.coordinate_system.quantization_game_units)
+    : 0.25;
+
+  // Gather candidate player entries from frameOrMoment.players (or fallback deepRound snapshots / critical-moment point)
   const includeDead = options.includeDeadPlayers === true;
   const rawPlayers = Array.isArray(src.players) ? src.players : [];
   const resolvedPlayers = [];
+  const seenResolvedKeys = new Set();
   for (const p of rawPlayers) {
     if (!p || typeof p !== 'object') continue;
     const alive = p.alive === undefined ? true : Boolean(p.alive);
@@ -1140,7 +1157,8 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
     if (!side) continue;
     const pt = resolveAnyRadarPoint(slug, p.radarPos || p.radar_position, p, p.level);
     if (!pt) continue;
-    const rawYaw = p.yaw ?? p.yaw_deg ?? p.view_yaw ?? null;
+    if (pKey) seenResolvedKeys.add(pKey);
+    const rawYaw = p.yaw ?? p.yawDeg ?? p.yaw_deg ?? p.view_yaw ?? null;
     const angleDeg = worldYawToStratAngleDeg(rawYaw);
     const displayName = cleanText(p.displayName || p.display_name || p.name || meta?.display_name || meta?.name || '', 24);
     const hasBomb = Boolean(p.hasBomb || p.is_bomb_carrier);
@@ -1159,6 +1177,66 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
     });
   }
 
+  // Hydrate full living roster from deepRound.snapshots_by_player when frame players[] is absent
+  if (!resolvedPlayers.length && deepRound && Array.isArray(deepRound.snapshots_by_player) && deepRound.snapshots_by_player.length) {
+    const sampleTick = tick !== undefined ? Math.max(0, tick - 8) : null;
+    for (const ps of deepRound.snapshots_by_player) {
+      if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+      let bestRow = null;
+      if (sampleTick === null) {
+        bestRow = ps.rows[Math.floor(ps.rows.length / 2)] || ps.rows[0];
+      } else {
+        let bestDiff = Infinity;
+        for (const r of ps.rows) {
+          const rt = Number(r?.[0]);
+          if (!Number.isFinite(rt)) continue;
+          const d = Math.abs(rt - sampleTick);
+          if (d <= 320 && d < bestDiff) {
+            bestDiff = d;
+            bestRow = r;
+          }
+        }
+      }
+      if (!bestRow || bestRow.length < 3) continue;
+      const c1 = Number(bestRow[1]);
+      const c2 = Number(bestRow[2]);
+      if (!Number.isFinite(c1) || !Number.isFinite(c2)) continue;
+      const isFullRow = bestRow.length >= 7 || Math.abs(c1) > 1024 || Math.abs(c2) > 1024;
+      const pt = isFullRow
+        ? worldToStratRadarPoint(slug, c1 * qUnits, c2 * qUnits, Number.isFinite(Number(bestRow[3])) ? Number(bestRow[3]) * qUnits : null)
+        : resolveAnyRadarPoint(slug, { x: c1, y: c2, level: Number(bestRow[3]) === 1 || String(bestRow[3] || ps.level || '').toLowerCase() === 'lower' ? 'lower' : 'upper' }, null, ps.level);
+      if (!pt) continue;
+      const hp = isFullRow
+        ? (bestRow[6] != null && Number.isFinite(Number(bestRow[6])) ? Math.round(Number(bestRow[6])) : null)
+        : (bestRow[4] !== undefined && Number.isFinite(Number(bestRow[4])) ? Math.round(Number(bestRow[4])) : 100);
+      const alive = isFullRow ? (bestRow[8] !== false && bestRow[8] !== 0 && (hp === null || hp > 0)) : (hp === null || hp > 0);
+      if (!includeDead && !alive) continue;
+      const pid = String(ps.player_id || '').trim();
+      const pKey = normPlayerIdKey(pid);
+      if (pKey && seenResolvedKeys.has(pKey)) continue;
+      if (pKey) seenResolvedKeys.add(pKey);
+      const meta = pKey ? metaById.get(pKey) : null;
+      const side = normalizeReplaySide(ps.side || meta?.side);
+      if (!side) continue;
+      const rawYaw = isFullRow
+        ? (bestRow[4] != null && Number.isFinite(Number(bestRow[4])) ? Number(bestRow[4]) / 10 : null)
+        : (bestRow[5] !== undefined && Number.isFinite(Number(bestRow[5])) ? Number(bestRow[5]) : null);
+      resolvedPlayers.push({
+        pid,
+        pKey,
+        isFocus: Boolean(focusKey && pKey && pKey === focusKey),
+        side,
+        x: pt.x,
+        y: pt.y,
+        level: pt.level,
+        angleDeg: worldYawToStratAngleDeg(rawYaw),
+        displayName: cleanText(ps.display_name || meta?.display_name || meta?.name || '', 24),
+        hasBomb: isFullRow ? Boolean(bestRow[14]) : false,
+        hp,
+      });
+    }
+  }
+
   // Fallback when caller passes a bare critical_moments entry without a players[] snapshot
   if (!resolvedPlayers.length && (src.radar_position || src.position || src.location)) {
     const pt = resolveAnyRadarPoint(slug, src.radar_position || src.radarPos, src.position || src.location, src.level);
@@ -1173,7 +1251,7 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
         x: pt.x,
         y: pt.y,
         level: pt.level,
-        angleDeg: worldYawToStratAngleDeg(src.yaw ?? src.yaw_deg ?? null),
+        angleDeg: worldYawToStratAngleDeg(src.yaw ?? src.yawDeg ?? src.yaw_deg ?? null),
         displayName: cleanText(src.actor_name || meta?.display_name || meta?.name || '', 24),
         hasBomb: false,
         hp: null,
@@ -1197,7 +1275,40 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
   const sightlines = [];
 
   const focusPlayer = orderedPlayers.find((p) => p.isFocus) || null;
-  const bombState = src.bombState || src.bomb || null;
+  let bombState = src.bombState || src.bomb || null;
+  if (!bombState && deepRound && Array.isArray(deepRound.events)) {
+    const bombEvents = deepRound.events
+      .filter((ev) => ev && ev.type === 'bomb')
+      .sort((a, b) => (Number(a.tick) || 0) - (Number(b.tick) || 0));
+    let latestBomb = null;
+    for (const ev of bombEvents) {
+      const evTick = Number(ev.tick);
+      if (tick !== undefined && Number.isFinite(evTick) && evTick > tick) continue;
+      latestBomb = ev;
+    }
+    if (!latestBomb && tick === undefined && bombEvents.length > 0) {
+      latestBomb = bombEvents[bombEvents.length - 1];
+    }
+    if (latestBomb) {
+      const evAct = String(latestBomb.data?.event || latestBomb.bomb_action || latestBomb.action || '').toLowerCase();
+      const bStatus = (evAct.includes('plant') || evAct === 'defused' || evAct === 'exploded')
+        ? 'planted'
+        : (evAct.includes('drop') ? 'dropped' : 'carried');
+      const bPt = resolveAnyRadarPoint(slug, latestBomb.radar_position, latestBomb.position, latestBomb.level);
+      if (bPt) {
+        bombState = { status: bStatus, radarPos: { radar_x: bPt.x, radar_y: bPt.y, level: bPt.level }, level: bPt.level };
+      } else if (bStatus === 'carried') {
+        const carrier = orderedPlayers.find((p) => p.hasBomb);
+        if (carrier) bombState = { status: 'carried', radarPos: { radar_x: carrier.x, radar_y: carrier.y, level: carrier.level }, carrierId: carrier.pid, level: carrier.level };
+      }
+    }
+  }
+  if (!bombState) {
+    const carrier = orderedPlayers.find((p) => p.hasBomb);
+    if (carrier) {
+      bombState = { status: 'carried', radarPos: { radar_x: carrier.x, radar_y: carrier.y, level: carrier.level }, carrierId: carrier.pid, level: carrier.level };
+    }
+  }
   const bombCarrierKey = normPlayerIdKey(src.bombCarrierId || bombState?.carrierId || bombState?.carrier_id || '');
 
   // Token items on actual layer
@@ -1261,12 +1372,77 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
   }
 
   // Active utility effects (smoke / molotov / flash / he) on actual layer
-  const activeUtil = Array.isArray(src.activeUtility)
-    ? src.activeUtility
+  const rawActiveUtil = Array.isArray(src.activeUtility)
+    ? src.activeUtility.slice()
     : Array.isArray(src.active_utility)
-      ? src.active_utility
+      ? src.active_utility.slice()
       : [];
-  const utilThrows = Array.isArray(src.utilityThrows) ? src.utilityThrows : [];
+  const rawUtilThrows = Array.isArray(src.utilityThrows) ? src.utilityThrows.slice() : [];
+  if (deepRound) {
+    const activeWindowTicks = Math.round(tickRate * 18);
+    if (Array.isArray(deepRound.utility_throws)) {
+      for (const ut of deepRound.utility_throws) {
+        if (!ut || typeof ut !== 'object') continue;
+        const tTick = Number(ut.throw_tick);
+        const dTick = Number.isFinite(Number(ut.detonate_tick)) ? Number(ut.detonate_tick) : tTick;
+        if (tick !== undefined && Number.isFinite(tTick)) {
+          if (tTick > tick + tickRate) continue;
+          if (Number.isFinite(dTick) && tick > dTick + activeWindowTicks) continue;
+        }
+        rawUtilThrows.push(ut);
+        const gKind = normalizeUtilityStampKind(ut.utility_type || ut.subtype);
+        if (!gKind) continue;
+        const inFlight = tick !== undefined && Number.isFinite(tTick) && Number.isFinite(dTick) && tick >= tTick && tick < dTick;
+        const posPt = inFlight
+          ? null
+          : resolveAnyRadarPoint(slug, ut.end_radar_position, ut.end_position, ut.level);
+        if ((posPt || inFlight) && !rawActiveUtil.some((au) => au.throwId && ut.throw_id && String(au.throwId) === String(ut.throw_id))) {
+          rawActiveUtil.push({
+            throwId: ut.throw_id || undefined,
+            subtype: ut.utility_type || gKind,
+            state: inFlight ? 'in_flight' : (gKind === 'smoke' ? 'active_smoke' : gKind === 'molotov' ? 'active_fire' : 'flash_wave'),
+            origin: ut.start_position || undefined,
+            origin_radar_position: ut.start_radar_position || undefined,
+            end_position: ut.end_position || undefined,
+            end_radar_position: ut.end_radar_position || undefined,
+            radarPos: ut.end_radar_position || ut.start_radar_position || undefined,
+            side: ut.side || ut.thrower_side || undefined,
+            level: posPt?.level || undefined,
+          });
+        }
+      }
+    }
+    if (Array.isArray(deepRound.events)) {
+      for (const ev of deepRound.events) {
+        if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
+        const startT = Number(ev.tick);
+        const endT = Number(ev.data?.end_tick);
+        if (tick !== undefined && Number.isFinite(startT)) {
+          if (startT > tick) continue;
+          if (Number.isFinite(endT) && tick > endT) continue;
+          if (!Number.isFinite(endT) && tick > startT + activeWindowTicks) continue;
+        }
+        const pt = resolveAnyRadarPoint(slug, ev.radar_position, ev.position, ev.level);
+        if (!pt) continue;
+        const gKind = normalizeUtilityStampKind(ev.type);
+        const dup = rawActiveUtil.some((au) => {
+          const ap = resolveAnyRadarPoint(slug, au.radarPos || au.end_radar_position || au.radar_position, au.end_position || au.position, au.level);
+          return ap && normalizeUtilityStampKind(au.state || au.subtype || au.kind) === gKind && Math.hypot(ap.x - pt.x, ap.y - pt.y) <= 18;
+        });
+        if (!dup) {
+          rawActiveUtil.push({
+            throwId: ev.event_id || undefined,
+            subtype: ev.type,
+            state: ev.type === 'smoke' ? 'active_smoke' : 'active_fire',
+            radarPos: { radar_x: pt.x, radar_y: pt.y, level: pt.level },
+            level: pt.level,
+          });
+        }
+      }
+    }
+  }
+  const activeUtil = rawActiveUtil;
+  const utilThrows = rawUtilThrows;
   const throwById = new Map();
   for (const ut of utilThrows) {
     if (ut && typeof ut === 'object' && ut.throw_id) throwById.set(String(ut.throw_id), ut);
@@ -1316,7 +1492,7 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
       if (gType && originPt && landPt) {
         const vecEl = sanitizeUtilityVectorItem(
           {
-            id: `uvec_${safeId(u.throwId || u.throw_id || i, 'uv', 24)}`,
+            id: `act_uvec_${safeId(u.throwId || u.throw_id || i, 'uv', 24)}`,
             kind: 'utility_vector',
             grenade: gType,
             origin: { x: originPt.x, y: originPt.y },
