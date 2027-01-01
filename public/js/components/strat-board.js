@@ -1564,19 +1564,29 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     </g>`;
   };
 
+  const renderScaledLockBadgeSvg = (cx, cy) => {
+    const x = Math.max(10, Math.min(1014, Number(cx) || 0));
+    const y = Math.max(10, Math.min(1014, Number(cy) || 0));
+    return `<g class="cs2-sb-scale-anchor" style="pointer-events:none;transform-origin:${x.toFixed(1)}px ${y.toFixed(1)}px">${renderLockBadgeSvg(x, y)}</g>`;
+  };
+
+  const renderTokenFovOnlySvg = (it, { isBefore = false, fill = '#f59e0b' } = {}) => {
+    if (it.yaw_deg === undefined || !Number.isFinite(Number(it.yaw_deg))) return '';
+    const rad = (Number(it.yaw_deg) * Math.PI) / 180;
+    const fovLen = isBefore ? 70 : 60;
+    const halfCone = (27 * Math.PI) / 180;
+    const fx1 = it.x + Math.cos(rad - halfCone) * fovLen;
+    const fy1 = it.y + Math.sin(rad - halfCone) * fovLen;
+    const fx2 = it.x + Math.cos(rad + halfCone) * fovLen;
+    const fy2 = it.y + Math.sin(rad + halfCone) * fovLen;
+    const conePath = `M${it.x.toFixed(1)},${it.y.toFixed(1)} L${fx1.toFixed(1)},${fy1.toFixed(1)} A${fovLen},${fovLen} 0 0 1 ${fx2.toFixed(1)},${fy2.toFixed(1)} Z`;
+    return `<path class="cs2-sb-token-fov" d="${conePath}" fill="${esc(fill)}" fill-opacity="${isBefore ? '0.22' : '0.14'}" stroke="${esc(fill)}" stroke-opacity="${isBefore ? '0.58' : '0.38'}" stroke-width="1.2"${isBefore ? ' stroke-dasharray="4 3"' : ''} style="pointer-events:none"></path>`;
+  };
+
   const renderTokenYawAndBombSvg = (it, { isBefore = false, fill = '#f59e0b' } = {}) => {
     let extras = '';
     if (it.yaw_deg !== undefined && Number.isFinite(Number(it.yaw_deg))) {
       const rad = (Number(it.yaw_deg) * Math.PI) / 180;
-      const fovLen = isBefore ? 70 : 60;
-      const halfCone = (27 * Math.PI) / 180;
-      const fx1 = it.x + Math.cos(rad - halfCone) * fovLen;
-      const fy1 = it.y + Math.sin(rad - halfCone) * fovLen;
-      const fx2 = it.x + Math.cos(rad + halfCone) * fovLen;
-      const fy2 = it.y + Math.sin(rad + halfCone) * fovLen;
-      const conePath = `M${it.x.toFixed(1)},${it.y.toFixed(1)} L${fx1.toFixed(1)},${fy1.toFixed(1)} A${fovLen},${fovLen} 0 0 1 ${fx2.toFixed(1)},${fy2.toFixed(1)} Z`;
-      extras += `<path class="cs2-sb-token-fov" d="${conePath}" fill="${esc(fill)}" fill-opacity="${isBefore ? '0.22' : '0.14'}" stroke="${esc(fill)}" stroke-opacity="${isBefore ? '0.58' : '0.38'}" stroke-width="1.2"${isBefore ? ' stroke-dasharray="4 3"' : ''} style="pointer-events:none"></path>`;
-
       const tipDist = isBefore ? 24 : 25;
       const baseDist = isBefore ? 14 : 15;
       const wing = 0.42;
@@ -1678,7 +1688,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
         ${utilLocked ? `<circle cx="${it.x}" cy="${it.y}" r="${rad + 3.5}" fill="none" stroke="rgba(148, 163, 184, 0.7)" stroke-width="1.3" stroke-dasharray="3 2"></circle>` : ''}
         <circle cx="${it.x}" cy="${it.y}" r="${rad}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
-        ${utilLocked ? renderLockBadgeSvg(it.x + rad * 0.72, it.y - rad * 0.72) : ''}
+        ${utilLocked ? renderScaledLockBadgeSvg(it.x + rad * 0.72, it.y - rad * 0.72) : ''}
       </g>`;
     }
 
@@ -1688,17 +1698,21 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       const roleMeta = resolveTokenRoleVisualMeta(it);
       const roleAttr = roleMeta.roleTag ? ` data-sb-role-tag="${esc(roleMeta.roleTag)}"` : '';
       const hasNamePill = Boolean(resolveTokenDisplayNameText(it, 15));
+      const anchorStyle = `transform-origin:${Number(it.x).toFixed(1)}px ${Number(it.y).toFixed(1)}px`;
       if (isBefore) {
         const beforeBodyFill = isCt ? 'rgba(14, 165, 233, 0.34)' : 'rgba(245, 158, 11, 0.34)';
         const beforeInk = isCt ? '#e0f2fe' : '#fef3c7';
         const beforeAccentStroke = roleMeta.ringAccent || '#fda4af';
         return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'} is-before" data-sb-item-id="${esc(it.id)}"${roleAttr}>
-          ${renderTokenYawAndBombSvg(it, { isBefore: true, fill })}
-          <circle cx="${it.x}" cy="${it.y}" r="19.5" fill="none" stroke="#fb7185" stroke-width="2.1" stroke-dasharray="4 3"></circle>
-          <circle cx="${it.x}" cy="${it.y}" r="15" fill="${beforeBodyFill}" stroke="${fill}" stroke-width="2.4"></circle>
-          <circle cx="${it.x}" cy="${it.y}" r="15" fill="none" stroke="${esc(beforeAccentStroke)}" stroke-width="1.1" stroke-opacity="0.72"></circle>
-          ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: true, ink: beforeInk })}
-          ${renderTokenNamePillSvg(it, { isBefore: true, fill, yOffset: 24 })}
+          ${renderTokenFovOnlySvg(it, { isBefore: true, fill })}
+          <g class="cs2-sb-scale-anchor" style="${anchorStyle}">
+            ${renderTokenYawAndBombSvg(it, { isBefore: true, fill })}
+            <circle cx="${it.x}" cy="${it.y}" r="19.5" fill="none" stroke="#fb7185" stroke-width="2.1" stroke-dasharray="4 3"></circle>
+            <circle cx="${it.x}" cy="${it.y}" r="15" fill="${beforeBodyFill}" stroke="${fill}" stroke-width="2.4"></circle>
+            <circle cx="${it.x}" cy="${it.y}" r="15" fill="none" stroke="${esc(beforeAccentStroke)}" stroke-width="1.1" stroke-opacity="0.72"></circle>
+            ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: true, ink: beforeInk })}
+            ${renderTokenNamePillSvg(it, { isBefore: true, fill, yOffset: 24 })}
+          </g>
         </g>`;
       }
       const ink = isCt ? '#031521' : '#1b1002';
@@ -1712,14 +1726,17 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
           </g>`
         : '';
       return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${lockedAfter ? ' is-locked' : ''}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${roleAttr}${lockedAfter ? ' data-sb-locked="1"' : ''}${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
-        ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
-        ${lockedAfter ? `<circle cx="${it.x}" cy="${it.y}" r="20" fill="none" stroke="rgba(148, 163, 184, 0.72)" stroke-width="1.4" stroke-dasharray="3 2"></circle>` : ''}
-        ${renderTokenYawAndBombSvg(it, { isBefore: false, fill })}
-        <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
-        ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: false, ink })}
-        ${renderTokenNamePillSvg(it, { isBefore: false, fill, yOffset: 22 })}
-        ${roleBadgeSvg}
-        ${lockedAfter ? renderLockBadgeSvg(it.x + 13, it.y - 13) : ''}
+        ${renderTokenFovOnlySvg(it, { isBefore: false, fill })}
+        <g class="cs2-sb-scale-anchor" style="${anchorStyle}">
+          ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+          ${lockedAfter ? `<circle cx="${it.x}" cy="${it.y}" r="20" fill="none" stroke="rgba(148, 163, 184, 0.72)" stroke-width="1.4" stroke-dasharray="3 2"></circle>` : ''}
+          ${renderTokenYawAndBombSvg(it, { isBefore: false, fill })}
+          <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
+          ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: false, ink })}
+          ${renderTokenNamePillSvg(it, { isBefore: false, fill, yOffset: 22 })}
+          ${roleBadgeSvg}
+          ${lockedAfter ? renderLockBadgeSvg(it.x + 13, it.y - 13) : ''}
+        </g>
       </g>`;
     }
 
@@ -1738,7 +1755,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     if (it.kind === 'bomb') {
       const fill = it.state === 'planted' ? '#ef4444' : '#f59e0b';
       const bombLocked = !isBefore && isStratItemLockedInAfter(it, norm.side);
-      return `<g class="cs2-sb-item cs2-sb-bomb${bombLocked ? ' is-locked' : ''}${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${bombLocked ? ' data-sb-locked="1"' : ''}${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
+      return `<g class="cs2-sb-item cs2-sb-bomb cs2-sb-scale-anchor${bombLocked ? ' is-locked' : ''}${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${bombLocked ? ' data-sb-locked="1"' : ''}${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''} style="transform-origin:${Number(it.x).toFixed(1)}px ${Number(it.y).toFixed(1)}px">
         <rect x="${(it.x - 11).toFixed(1)}" y="${(it.y - 11).toFixed(1)}" width="22" height="22" rx="5" fill="${fill}" stroke="#090d11" stroke-width="2.2"></rect>
         <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="#090d11">C4</text>
         ${bombLocked ? renderLockBadgeSvg(it.x + 11, it.y - 11) : ''}
@@ -1776,7 +1793,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       <circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius}" fill="${st.fill}" stroke="${esc(strokeCol)}" stroke-width="2.4" stroke-dasharray="${u.grenade === 'smoke' ? '7 4' : 'none'}"></circle>
       <text x="${u.landing.x}" y="${(u.landing.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${esc(st.glyph)}</text>
       ${phaseSvg}
-      ${vecLocked ? renderLockBadgeSvg(u.landing.x + u.radius * 0.72, u.landing.y - u.radius * 0.72) : ''}
+      ${vecLocked ? renderScaledLockBadgeSvg(u.landing.x + u.radius * 0.72, u.landing.y - u.radius * 0.72) : ''}
     </g>`;
   };
 
@@ -3125,6 +3142,18 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
       </div>`
     : '';
 
+  const savedThinking = typeof cs?.thinking_summary === 'string' ? cs.thinking_summary.trim() : '';
+  const savedModelUsed = typeof cs?.model_used === 'string' ? cs.model_used.trim() : '';
+  const thinkingBoxHtml = savedThinking
+    ? `<details class="sb-coach-thinking-box" data-sb-coach-thinking>
+        <summary class="sb-coach-thinking-box__summary">
+          <span>${esc(trBoard(locale, 'stratBoard.coachThinkingHeading', isFa ? 'فرآیند تفکر مربی هوشمند' : 'AI Coach Reasoning'))}</span>
+          ${savedModelUsed ? `<span class="sb-coach-thinking-box__model">${esc(savedModelUsed)}</span>` : ''}
+        </summary>
+        <p class="sb-coach-thinking-box__body" dir="auto">${esc(savedThinking)}</p>
+      </details>`
+    : '';
+
   const locksGuideHtml = showCoachContext ? renderCoachLocksGuideHtml(locale, isFa) : '';
   const titleText = trBoard(locale, 'stratBoard.coachSummaryTitle', isFa ? 'شرح طرح اصلاحی مربی' : 'Coach Tactical Correction');
   return `<section class="sb-coach-summary-card" data-sb-coach-summary-card aria-label="${esc(titleText)}">
@@ -3134,9 +3163,34 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
     </div>
     ${unavailableHtml}
     ${rowsHtml ? `<div class="sb-coach-summary__grid">${rowsHtml}</div>` : ''}
+    ${thinkingBoxHtml}
     ${stepsHtml}
     ${locksGuideHtml}
   </section>`;
+}
+
+function renderFullscreenSymbolLegendHtml(locale, isFa) {
+  const legendAria = trBoard(locale, 'stratBoard.legendAria', isFa ? 'راهنمای نمادهای نقشه' : 'Map symbol legend');
+  const items = [
+    { cls: 'is-focus', glyph: '★', key: 'stratBoard.legendFocus', fallback: isFa ? 'بازیکن هدف' : 'Focus' },
+    { cls: 'is-victim', glyph: '✕', key: 'stratBoard.legendVictim', fallback: isFa ? 'قربانی' : 'Victim' },
+    { cls: 'is-killer', glyph: '⌖', key: 'stratBoard.legendKiller', fallback: isFa ? 'قاتل' : 'Killer' },
+    { cls: 'is-trader', glyph: 'TR', key: 'stratBoard.legendTrader', fallback: isFa ? 'تریدر' : 'Trader' },
+    { cls: 'is-lock', glyph: '🔒', key: 'stratBoard.legendLocked', fallback: isFa ? 'قفل‌شده' : 'Locked' },
+    { cls: 'is-ct', glyph: 'CT', key: 'stratBoard.legendCt', fallback: isFa ? 'تیم CT' : 'CT' },
+    { cls: 'is-t', glyph: 'T', key: 'stratBoard.legendT', fallback: isFa ? 'تیم T' : 'T' },
+    { cls: 'is-fov', glyph: '◔', key: 'stratBoard.legendFov', fallback: isFa ? 'زاویه دید' : 'FOV' },
+    { cls: 'is-smoke', glyph: 'S', key: 'stratBoard.legendSmoke', fallback: isFa ? 'اسموک' : 'Smoke' },
+    { cls: 'is-flash', glyph: 'F', key: 'stratBoard.legendFlash', fallback: isFa ? 'فلش' : 'Flash' },
+    { cls: 'is-molotov', glyph: 'M', key: 'stratBoard.legendMolotov', fallback: isFa ? 'مولوتف' : 'Molotov' },
+    { cls: 'is-he', glyph: 'H', key: 'stratBoard.legendHe', fallback: isFa ? 'HE' : 'HE' },
+    { cls: 'is-c4', glyph: 'C4', key: 'stratBoard.legendC4', fallback: isFa ? 'بمب' : 'Bomb' },
+  ];
+  return `<div class="sb-fs-legend" data-sb-fs-legend role="note" aria-label="${esc(legendAria)}" dir="${isFa ? 'rtl' : 'ltr'}">
+    ${items.map((it) => `<span class="sb-fs-legend__item"><span class="sb-fs-legend__glyph ${it.cls}" aria-hidden="true">${it.glyph}</span><span>${esc(trBoard(locale, it.key, it.fallback))}</span></span>`).join('')}
+    <span class="sb-fs-legend__item"><span class="sb-fs-legend__line is-before" aria-hidden="true"></span><span>${esc(trBoard(locale, 'stratBoard.legendBeforeArrow', isFa ? 'مسیر واقعی' : 'Before'))}</span></span>
+    <span class="sb-fs-legend__item"><span class="sb-fs-legend__line is-after" aria-hidden="true"></span><span>${esc(trBoard(locale, 'stratBoard.legendAfterArrow', isFa ? 'پیشنهاد مربی' : 'After'))}</span></span>
+  </div>`;
 }
 
 function getStratToolIconSvg(toolId, size = 19) {
@@ -3967,6 +4021,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
                 ${stageWrapHtml}
               </div>
             </div>
+            ${renderFullscreenSymbolLegendHtml(locale, isFa)}
             <p class="sb-hint sb-hint--fs">${esc(panZoomHintText)}</p>
           </div>
 
@@ -4101,11 +4156,17 @@ export function mountStratBoard(hostEl, opts = {}) {
   let fsIgnoreUntilClear = false;
   let fsSpaceHeld = false;
 
-  const clampFsScale = (s) => Math.max(0.75, Math.min(5, Number(s) || 1));
+  const clampFsScale = (s) => Math.max(0.75, Math.min(14, Number(s) || 1));
+  const computeTokenScaleForZoom = (scale) => {
+    const s = Number(scale) || 1;
+    if (s <= 1.35) return 1;
+    return Math.round(Math.max(0.24, Math.min(1, 1 / Math.pow(s / 1.25, 0.72))) * 1000) / 1000;
+  };
 
   const applyFsTransform = () => {
     if (!uiState.isFullscreen) return;
     const pct = Math.round(fsScale * 100);
+    const tokScale = computeTokenScaleForZoom(fsScale);
     uiState.fsZoomPct = pct;
     const vp = hostEl.querySelector?.('[data-sb-fs-viewport]');
     const pz = hostEl.querySelector?.('[data-sb-fs-stage]');
@@ -4116,6 +4177,9 @@ export function mountStratBoard(hostEl, opts = {}) {
         vp.style.height = `${basePx}px`;
       }
       vp.style.transform = `translate3d(${Math.round(fsTx)}px, ${Math.round(fsTy)}px, 0) scale(${fsScale})`;
+      if (typeof vp.style.setProperty === 'function') {
+        vp.style.setProperty('--sb-tok-scale', String(tokScale));
+      }
     }
     const pctEl = hostEl.querySelector?.('[data-sb-zoom-pct]');
     if (pctEl) pctEl.textContent = `${pct}%`;
@@ -5234,11 +5298,11 @@ export function mountStratBoard(hostEl, opts = {}) {
       return;
     }
     if (act === 'zoom-in') {
-      zoomFsAt(1.25);
+      zoomFsAt(1.3);
       return;
     }
     if (act === 'zoom-out') {
-      zoomFsAt(0.8);
+      zoomFsAt(1 / 1.3);
       return;
     }
     if (act === 'zoom-reset') {
@@ -5814,7 +5878,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     const pz = ev.target?.closest?.('[data-sb-fs-stage]');
     if (!pz) return;
     ev.preventDefault?.();
-    const factor = Number(ev.deltaY) < 0 ? 1.18 : 1 / 1.18;
+    const factor = Number(ev.deltaY) < 0 ? 1.22 : 1 / 1.22;
     zoomFsAt(factor, ev.clientX, ev.clientY);
   };
 
@@ -5984,7 +6048,7 @@ export function mountStratBoard(hostEl, opts = {}) {
       }
       return Boolean(uiState.isFullscreen);
     },
-    getViewState: () => ({ scale: fsScale, tx: fsTx, ty: fsTy, zoomPct: uiState.fsZoomPct }),
+    getViewState: () => ({ scale: fsScale, tokenScale: computeTokenScaleForZoom(fsScale), tx: fsTx, ty: fsTy, zoomPct: uiState.fsZoomPct }),
     refreshLocale: () => render(),
     unmount: () => {
       disposed = true;

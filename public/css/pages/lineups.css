@@ -2823,3 +2823,203 @@ body.is-sb-fullscreen-open {
   }
 }
 
+/* Adaptive vector token scaling at high zoom so cramped rooms separate cleanly */
+.cs2-sb-scale-anchor {
+  transform: scale(var(--sb-tok-scale, 1));
+  transform-box: view-box;
+  will-change: transform;
+}
+
+/* Fullscreen bottom symbol legend strip */
+.sb-fs-legend {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  padding-block: 5px;
+  padding-inline: 10px;
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(9, 13, 17, 0.88);
+  font-size: 11px;
+  color: var(--ink-secondary, #cbd5e1);
+}
+
+.sb-fs-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.sb-fs-legend__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 3px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background-color: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  direction: ltr;
+}
+
+.sb-fs-legend__glyph.is-focus {
+  border-color: #c8f36b;
+  color: #c8f36b;
+}
+
+.sb-fs-legend__glyph.is-victim {
+  border-color: #f43f5e;
+  color: #fda4af;
+}
+
+.sb-fs-legend__glyph.is-killer {
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.sb-fs-legend__glyph.is-trader {
+  border-color: #22c55e;
+  color: #86efac;
+  font-size: 8.5px;
+}
+
+.sb-fs-legend__glyph.is-ct {
+  background-color: #0ea5e9;
+  border-color: #38bdf8;
+  color: #031521;
+  font-size: 8.5px;
+}
+
+.sb-fs-legend__glyph.is-t {
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+  color: #1b1002;
+  font-size: 8.5px;
+}
+
+.sb-fs-legend__glyph.is-smoke {
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background-color: rgba(148, 163, 184, 0.26);
+}
+
+.sb-fs-legend__glyph.is-flash {
+  border-color: #f8fafc;
+  background-color: rgba(248, 250, 252, 0.22);
+}
+
+.sb-fs-legend__glyph.is-molotov {
+  border-color: #fb923c;
+  background-color: rgba(249, 115, 22, 0.24);
+  color: #fed7aa;
+}
+
+.sb-fs-legend__glyph.is-he {
+  border-color: #f87171;
+  background-color: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.sb-fs-legend__glyph.is-c4 {
+  border-radius: 4px;
+  background-color: #f59e0b;
+  border-color: #090d11;
+  color: #090d11;
+  font-size: 8px;
+}
+
+.sb-fs-legend__glyph.is-fov {
+  border-color: rgba(56, 189, 248, 0.65);
+  background-color: rgba(56, 189, 248, 0.14);
+}
+
+.sb-fs-legend__glyph.is-lock {
+  border-color: #94a3b8;
+  color: #e2e8f0;
+}
+
+.sb-fs-legend__line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-block-start: 2.5px solid #c8f36b;
+}
+
+.sb-fs-legend__line.is-before {
+  border-block-start-style: dashed;
+  border-block-start-color: #fb7185;
+}
+
+@media (max-width: 900px) {
+  .sb-fs-legend {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    font-size: 10px;
+    padding-block: 4px;
+    padding-inline: 8px;
+    gap: 8px;
+  }
+}
+
+/* Collapsible saved AI Thinking box inside Coach Summary */
+.sb-coach-thinking-box {
+  margin-block-start: 8px;
+  border-radius: var(--r-sm, 8px);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background-color: rgba(8, 15, 24, 0.72);
+  overflow: hidden;
+}
+
+.sb-coach-thinking-box__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  cursor: pointer;
+  font-size: var(--fs-xs, 12px);
+  font-weight: var(--fw-semibold, 600);
+  color: #bae6fd;
+  list-style: none;
+}
+
+.sb-coach-thinking-box__summary::-webkit-details-marker {
+  display: none;
+}
+
+.sb-coach-thinking-box__model {
+  padding-block: 1px;
+  padding-inline: 6px;
+  border-radius: var(--r-xs, 4px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background-color: rgba(14, 165, 233, 0.14);
+  font-size: 10px;
+  color: #7dd3fc;
+  direction: ltr;
+}
+
+.sb-coach-thinking-box__body {
+  margin: 0;
+  padding-block: 0 10px;
+  padding-inline: 10px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: #cbd5e1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+

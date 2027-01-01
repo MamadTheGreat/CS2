@@ -494,6 +494,128 @@ export async function mount(ctx) {
   };
 
   let stratHandoffInFlight = false;
+  let activeThinkingModalCleanup = null;
+  let activeStratAbortCtrl = null;
+  const closeAiThinkingModal = () => {
+    if (typeof activeThinkingModalCleanup === 'function') {
+      try { activeThinkingModalCleanup(); } catch {}
+      activeThinkingModalCleanup = null;
+    }
+  };
+  const openAiThinkingModal = ({ isFaLocale = true, onOpenBeforeOnly = null, onCancel = null } = {}) => {
+    closeAiThinkingModal();
+    if (typeof document === 'undefined' || !document.body) {
+      return { setStage: () => {}, setModel: () => {}, setThought: () => {}, close: () => {} };
+    }
+    const overlay = document.createElement('div');
+    overlay.className = 'ai-think-backdrop';
+    overlay.setAttribute('data-ai-thinking-modal', '1');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('dir', isFaLocale ? 'rtl' : 'ltr');
+    const titleText = i18nT(
+      'stratBoard.thinkingModalTitle',
+      {},
+      isFaLocale ? 'مربی هوشمند در حال تفکر و تحلیل صحنه است' : 'AI Coach is reasoning over the frozen scene'
+    );
+    const subtitleText = i18nT(
+      'stratBoard.thinkingModalSubtitle',
+      {},
+      isFaLocale
+        ? 'تا آماده شدن نقشه، فرآیند واقعی فکر کردن مدل اینجا به صورت زنده نمایش داده می‌شود.'
+        : 'Real reasoning deltas appear live below while the tactical delta patch is compiled.'
+    );
+    const emptyThoughtText = i18nT(
+      'stratBoard.thinkingWaitingPlaceholder',
+      {},
+      isFaLocale ? 'در انتظار اولین گام تحلیلی مدل...' : 'Waiting for the first reasoning step...'
+    );
+    const openBeforeLabel = i18nT(
+      'stratBoard.thinkingOpenBeforeBtn',
+      {},
+      isFaLocale ? 'فعلاً فقط صحنهٔ واقعی را باز کن' : 'Open Before scene now'
+    );
+    const cancelLabel = i18nT(
+      'stratBoard.thinkingCancelBtn',
+      {},
+      isFaLocale ? 'لغو' : 'Cancel'
+    );
+    overlay.innerHTML = `
+      <div class="ai-think-modal">
+        <div class="ai-think-modal__head">
+          <div class="ai-think-modal__title-wrap">
+            <span class="ai-think-pulse" aria-hidden="true"></span>
+            <div>
+              <h2 class="ai-think-modal__title">${esc(titleText)}</h2>
+              <p class="ai-think-modal__sub">${esc(subtitleText)}</p>
+            </div>
+          </div>
+          <span class="ai-think-model-badge" data-ai-think-model hidden></span>
+        </div>
+        <div class="ai-think-stage" data-ai-think-stage>
+          <span class="ai-think-stage__dot" aria-hidden="true"></span>
+          <span class="ai-think-stage__text" data-ai-think-stage-text>${esc(
+            i18nT('mistakes.toastAiAnalyzingFrozenScene', {}, isFaLocale ? 'در حال تحلیل مستقیم صحنهٔ واقعی فریز‌شده توسط هوش مصنوعی...' : 'Analyzing the real frozen scene with AI coach...')
+          )}</span>
+        </div>
+        <div class="ai-think-stream" data-ai-think-stream dir="auto">
+          <p class="ai-think-stream__placeholder" data-ai-think-placeholder>${esc(emptyThoughtText)}</p>
+          <div class="ai-think-stream__text" data-ai-think-text></div>
+        </div>
+        <div class="ai-think-modal__foot">
+          <button type="button" class="btn btn--secondary btn--sm" data-ai-think-before>${esc(openBeforeLabel)}</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-ai-think-cancel>${esc(cancelLabel)}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const stageEl = overlay.querySelector('[data-ai-think-stage-text]');
+    const modelEl = overlay.querySelector('[data-ai-think-model]');
+    const placeholderEl = overlay.querySelector('[data-ai-think-placeholder]');
+    const textEl = overlay.querySelector('[data-ai-think-text]');
+    const streamBox = overlay.querySelector('[data-ai-think-stream]');
+    const beforeBtn = overlay.querySelector('[data-ai-think-before]');
+    const cancelBtn = overlay.querySelector('[data-ai-think-cancel]');
+
+    const onBeforeClick = () => { if (typeof onOpenBeforeOnly === 'function') onOpenBeforeOnly(); };
+    const onCancelClick = () => { if (typeof onCancel === 'function') onCancel(); };
+    beforeBtn?.addEventListener('click', onBeforeClick);
+    cancelBtn?.addEventListener('click', onCancelClick);
+
+    const cleanup = () => {
+      beforeBtn?.removeEventListener('click', onBeforeClick);
+      cancelBtn?.removeEventListener('click', onCancelClick);
+      overlay.remove();
+    };
+    activeThinkingModalCleanup = cleanup;
+
+    return {
+      setStage: (label) => {
+        if (stageEl && label) stageEl.textContent = String(label);
+      },
+      setModel: (model, fallbackFrom = '') => {
+        if (!modelEl || !model) return;
+        modelEl.hidden = false;
+        const suffix = fallbackFrom
+          ? (isFaLocale ? ' (پشتیبان سبک‌تر)' : ' (fallback)')
+          : '';
+        modelEl.textContent = `${String(model)}${suffix}`;
+        modelEl.classList.toggle('is-fallback', Boolean(fallbackFrom));
+      },
+      setThought: (fullText) => {
+        if (!textEl || !fullText) return;
+        if (placeholderEl) placeholderEl.hidden = true;
+        textEl.textContent = String(fullText);
+        if (streamBox) streamBox.scrollTop = streamBox.scrollHeight;
+      },
+      close: () => {
+        if (activeThinkingModalCleanup === cleanup) {
+          cleanup();
+          activeThinkingModalCleanup = null;
+        }
+      },
+    };
+  };
   const openStratBoardFromMatchHandoff = (
     stratDraft,
     activeCmOrEvent = null,
@@ -797,30 +919,174 @@ export async function mount(ctx) {
         : {}),
     };
 
-    const compilePromise = rpc('aiCompileStratHandoff', compilePayload);
-    const timeoutMs = isFrozenV82 ? 28000 : 2500;
+    const resolveUnavailableToastMsg = (reasonCode, fallbackMsg = '') => {
+      if (fallbackMsg) return fallbackMsg;
+      if (reasonCode === 'quota_exceeded') {
+        return i18nT(
+          'mistakes.toastAiPatchQuotaExceeded',
+          {},
+          isFaLocale
+            ? 'سهمیهٔ روزانهٔ هوش مصنوعی به پایان رسیده است. صحنهٔ واقعی فریز‌شده بدون حرکت حدسی نمایش داده می‌شود.'
+            : 'Daily AI quota reached. Showing the real frozen Before scene without guessed arrows.'
+        );
+      }
+      if (reasonCode === 'missing_key') {
+        return i18nT(
+          'mistakes.toastAiPatchMissingKey',
+          {},
+          isFaLocale
+            ? 'سرویس هوش مصنوعی پیکربندی نشده است. فقط صحنهٔ واقعی فریز‌شده نمایش داده می‌شود.'
+            : 'AI service is currently unconfigured. Showing the real frozen Before scene only.'
+        );
+      }
+      if (reasonCode === 'timeout') {
+        return i18nT(
+          'mistakes.toastAiPatchTimeout',
+          {},
+          isFaLocale
+            ? 'زمان تحلیل هوش مصنوعی به پایان رسید. صحنهٔ واقعی فریز‌شده باز شد؛ دوباره تلاش کنید یا دستی اصلاح کنید.'
+            : 'AI analysis timed out. Showing the real frozen Before scene; please retry or edit manually.'
+        );
+      }
+      return i18nT(
+        'mistakes.toastAiPatchUnavailable',
+        {},
+        isFaLocale
+          ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+          : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+      );
+    };
+
+    const timeoutMs = isFrozenV82 ? 64000 : 2500;
+    const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+    activeStratAbortCtrl = abortCtrl;
+    let userAction = '';
+    let streamedThoughtText = '';
+    let timedOut = false;
+
+    const thinkingModal = isFrozenV82
+      ? openAiThinkingModal({
+          isFaLocale,
+          onOpenBeforeOnly: () => {
+            userAction = 'open_before';
+            try { abortCtrl?.abort(); } catch {}
+          },
+          onCancel: () => {
+            userAction = 'cancel';
+            try { abortCtrl?.abort(); } catch {}
+          },
+        })
+      : null;
+
     let timeoutHandle = null;
-    const timeoutPromise = new Promise((resolve) => {
-      timeoutHandle = setTimeout(() => resolve({ __timedOut: true }), timeoutMs);
-    });
+    if (abortCtrl) {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        try { abortCtrl.abort(); } catch {}
+      }, timeoutMs);
+    }
+
+    const runHandoffRequest = async () => {
+      if (!isFrozenV82 || typeof fetch !== 'function') {
+        const plainPromise = rpc('aiCompileStratHandoff', compilePayload);
+        if (!abortCtrl) {
+          let fbTimer = null;
+          const fbTimeout = new Promise((resolve) => {
+            fbTimer = setTimeout(() => resolve({ __timedOut: true }), timeoutMs);
+          });
+          try {
+            return await Promise.race([plainPromise, fbTimeout]);
+          } finally {
+            if (fbTimer) clearTimeout(fbTimer);
+          }
+        }
+        return plainPromise;
+      }
+
+      const token = String(getSessionToken?.() || '').trim();
+      const response = await fetch('/api/ai/compile-strat-handoff', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CS2-Locale': activeLocale,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ ...compilePayload, stream: true }),
+        signal: abortCtrl?.signal,
+      });
+
+      const contentType = String(response.headers?.get?.('content-type') || '');
+      if (contentType.includes('text/event-stream') && response.body?.getReader) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let finalResult = null;
+        let streamErr = null;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop() || '';
+          for (const chunk of parts) {
+            const evMatch = chunk.match(/^event:\s*(\S+)/m);
+            const dataMatch = chunk.match(/^data:\s*(.+)$/m);
+            if (!dataMatch) continue;
+            const evName = evMatch ? evMatch[1] : 'message';
+            let parsed = null;
+            try {
+              parsed = JSON.parse(dataMatch[1]);
+            } catch {}
+            if (!parsed) continue;
+            if (evName === 'stage') {
+              thinkingModal?.setStage(parsed.label);
+            } else if (evName === 'model') {
+              thinkingModal?.setModel(parsed.model, parsed.fallbackFrom || '');
+            } else if (evName === 'thought') {
+              streamedThoughtText = typeof parsed.text === 'string' && parsed.text
+                ? parsed.text
+                : `${streamedThoughtText}${typeof parsed.delta === 'string' ? parsed.delta : ''}`;
+              thinkingModal?.setThought(streamedThoughtText);
+            } else if (evName === 'result') {
+              finalResult = parsed;
+            } else if (evName === 'error') {
+              streamErr = parsed;
+            }
+          }
+        }
+        if (streamErr) {
+          const err = new Error(streamErr.error || 'AI analysis failed');
+          err.status = streamErr.status;
+          err.code = streamErr.code;
+          err.data = streamErr;
+          throw err;
+        }
+        return finalResult;
+      }
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const err = new Error(data?.error || `HTTP ${response.status}`);
+        err.status = response.status;
+        err.code = data?.errorCode || data?.code;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    };
 
     let shouldNavigate = true;
-    void Promise.race([compilePromise, timeoutPromise])
+    void runHandoffRequest()
       .then((res) => {
         if (timeoutHandle) clearTimeout(timeoutHandle);
         if (res && res.__timedOut) {
           if (isFrozenV82) {
             queueFallbackDraft();
-            toast(
-              i18nT(
-                'mistakes.toastAiPatchUnavailable',
-                {},
-                isFaLocale
-                  ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
-                  : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
-              ),
-              'warn'
-            );
+            toast(resolveUnavailableToastMsg('timeout'), 'warn');
           }
           return;
         }
@@ -834,6 +1100,25 @@ export async function mount(ctx) {
         if (res && res.ok && res.compiledBoardDoc) {
           const compV2 = convertStratV1ToV2(res.compiledBoardDoc, { defaultScope: scope });
           const aiPatchStatus = res.aiPatchStatus || (res.status === 'ai_patch_unavailable' ? 'unavailable' : null);
+          const mergedThinking =
+            compV2.coaching_summary?.thinking_summary ||
+            res.coachingSummary?.thinking_summary ||
+            res.thinkingSummary ||
+            streamedThoughtText ||
+            '';
+          const mergedModelUsed =
+            compV2.coaching_summary?.model_used ||
+            res.coachingSummary?.model_used ||
+            res.modelUsed ||
+            '';
+          const mergedCoachingSummary =
+            compV2.coaching_summary || mergedThinking || mergedModelUsed
+              ? {
+                  ...(compV2.coaching_summary || {}),
+                  ...(mergedThinking ? { thinking_summary: String(mergedThinking).slice(0, 2400) } : {}),
+                  ...(mergedModelUsed ? { model_used: String(mergedModelUsed).slice(0, 64) } : {}),
+                }
+              : null;
           const serverDoc = {
             ...compV2,
             scope,
@@ -841,43 +1126,32 @@ export async function mount(ctx) {
             ...(res.unavailableReason ? { unavailable_reason: res.unavailableReason } : {}),
             ...(res.unavailableMessage ? { unavailable_message: res.unavailableMessage } : {}),
             ...(res.strategyChoice ? { strategy_choice: res.strategyChoice } : {}),
-            ...(compV2.coaching_summary ? { coaching_summary: compV2.coaching_summary } : {}),
+            ...(mergedCoachingSummary ? { coaching_summary: mergedCoachingSummary } : {}),
             ...(compV2.grounding_report ? { grounding_report: compV2.grounding_report } : {}),
             compare_mode: compV2.compare_mode || 'overlay',
             is_coach_draft: true,
           };
           setPendingStratBoardDraft(serverDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
           if (aiPatchStatus === 'unavailable') {
-            toast(
-              res.unavailableMessage ||
-                i18nT(
-                  'mistakes.toastAiPatchUnavailable',
-                  {},
-                  isFaLocale
-                    ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
-                    : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
-                ),
-              'warn'
-            );
+            toast(resolveUnavailableToastMsg(res.unavailableReason, res.unavailableMessage), 'warn');
           }
           return;
         }
         if (isFrozenV82) {
           queueFallbackDraft();
-          toast(
-            i18nT(
-              'mistakes.toastAiPatchUnavailable',
-              {},
-              isFaLocale
-                ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
-                : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
-            ),
-            'warn'
-          );
+          toast(resolveUnavailableToastMsg('upstream_error'), 'warn');
         }
       })
       .catch((err) => {
         if (timeoutHandle) clearTimeout(timeoutHandle);
+        if (userAction === 'cancel') {
+          shouldNavigate = false;
+          return;
+        }
+        if (userAction === 'open_before') {
+          queueFallbackDraft();
+          return;
+        }
         const errCode = String(err?.code || err?.data?.errorCode || err?.message || '');
         const isMissingReplayErr =
           err?.status === 422 ||
@@ -889,26 +1163,20 @@ export async function mount(ctx) {
         }
         if (isFrozenV82) {
           queueFallbackDraft();
-          toast(
-            i18nT(
-              'mistakes.toastAiPatchUnavailable',
-              {},
-              isFaLocale
-                ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
-                : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
-            ),
-            'warn'
-          );
+          const reason = timedOut || err?.name === 'AbortError' ? 'timeout' : 'upstream_error';
+          toast(resolveUnavailableToastMsg(reason), 'warn');
         }
       })
       .finally(() => {
         if (timeoutHandle) clearTimeout(timeoutHandle);
+        thinkingModal?.close();
+        if (activeStratAbortCtrl === abortCtrl) activeStratAbortCtrl = null;
         if (loadingBtn) {
           loadingBtn.disabled = false;
           loadingBtn.removeAttribute('aria-busy');
         }
         stratHandoffInFlight = false;
-        if (shouldNavigate) navigateToBoard();
+        if (shouldNavigate && !disposed) navigateToBoard();
       });
   };
 
@@ -3832,6 +4100,9 @@ export async function mount(ctx) {
   return {
     unmount: () => {
       disposed = true;
+      closeAiThinkingModal();
+      try { activeStratAbortCtrl?.abort(); } catch {}
+      activeStratAbortCtrl = null;
       if (typeof window !== 'undefined') {
         window.CS2RadarMap?.closeRadarFullscreen?.();
       }

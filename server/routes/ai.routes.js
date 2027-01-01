@@ -998,6 +998,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           : isConciseMode
             ? [
                 { model: 'gemini-4-hydrogen', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'low' },
+                { model: 'gemini-helium', timeoutMs: 20000, delayMs: 250, thinkingLevel: 'minimal' },
                 { model: 'gemini-3.5-flash-lite', timeoutMs: 18000, delayMs: 300, thinkingLevel: null },
               ]
             : [
@@ -2708,6 +2709,16 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       let quotaConsumed = null;
       let qKey = '';
       let userByok = { active: false, apiKey: '', maskedKey: '' };
+      const wantsStream = Boolean(
+        req.body?.stream === true ||
+        (typeof req.headers?.accept === 'string' && req.headers.accept.includes('text/event-stream'))
+      );
+      const sendSseEvent = (eventName, payload) => {
+        if (!wantsStream || res.writableEnded || res.destroyed) return;
+        try {
+          res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+        } catch {}
+      };
       try {
         const auth = req.authContext;
         if (auth.mustChangePassword) {
@@ -2745,6 +2756,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         );
 
         if (shouldRunDirectAi && !body.deltaPatch && !(Array.isArray(body.actions) && body.actions.length > 0)) {
+          if (wantsStream) {
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
+            res.setHeader('Connection', 'keep-alive');
+            res.setHeader('X-Accel-Buffering', 'no');
+            if (typeof res.flushHeaders === 'function') res.flushHeaders();
+          }
+
           qKey = resolveUserQuotaKey(auth);
           const useSiteQuotaOnce = Boolean(body.useSiteQuotaOnce);
           userByok = useSiteQuotaOnce
@@ -2796,6 +2815,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             secretToRedact: userByok.active ? userByok.apiKey : '',
             unavailableReason,
             unavailableMessage,
+            streamThoughts: wantsStream,
+            onEvent: wantsStream ? sendSseEvent : null,
           });
 
           if (!directRes.beforeReady && !directRes.ok) {
@@ -2803,11 +2824,13 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
               quotaConsumed = null;
             }
-            return res.status(directRes.httpStatus || 422).json({
-              ...directRes,
-              scope,
-              locale,
-            });
+            const failPayload = { ...directRes, scope, locale };
+            if (wantsStream) {
+              sendSseEvent('result', failPayload);
+              if (!res.writableEnded) res.end();
+              return;
+            }
+            return res.status(directRes.httpStatus || 422).json(failPayload);
           }
 
           if (directRes.aiPatchStatus === 'unavailable' && directRes.upstreamError) {
@@ -2828,12 +2851,18 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             byokActive: useSiteQuotaOnce ? getUserByokMeta(qKey).enabled : userByok.active,
             isAdminBypass: Boolean(auth?.isAdmin || auth?.player?.isAdmin),
           });
-          return res.json({
+          const finalPayload = {
             ...directRes,
             scope,
             locale,
             quota: quotaSnap,
-          });
+          };
+          if (wantsStream) {
+            sendSseEvent('result', finalPayload);
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          return res.json(finalPayload);
         }
 
         const compiled = synthesizeAndCompileStratHandoff({
@@ -2845,17 +2874,39 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           dynamicClubTerms,
         });
 
-        res.json({
+        const compiledPayload = {
           ...compiled,
           scope,
           locale,
-        });
+        };
+        if (wantsStream) {
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.setHeader('X-Accel-Buffering', 'no');
+          if (typeof res.flushHeaders === 'function') res.flushHeaders();
+          sendSseEvent('result', compiledPayload);
+          if (!res.writableEnded) res.end();
+          return;
+        }
+        res.json(compiledPayload);
       } catch (err) {
         if (quotaConsumed && qKey) {
           try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
         }
+        const safeMsg = redactApiKeySecrets(String(err?.message || 'Error'), userByok.apiKey);
         if (err && typeof err.message === 'string') {
-          err.message = redactApiKeySecrets(err.message, userByok.apiKey);
+          err.message = safeMsg;
+        }
+        if (wantsStream && res.headersSent) {
+          sendSseEvent('error', {
+            error: localizeServerMessage(safeMsg, locale),
+            locale,
+            ...(err?.code ? { code: err.code } : {}),
+            ...(err?.status ? { status: err.status } : {}),
+          });
+          if (!res.writableEnded) res.end();
+          return;
         }
         next(err);
       }

@@ -95,7 +95,8 @@ export async function runV82MistakeStratWiringTests({ quiet = false } = {}) {
   assert.match(openBlock, /loadingBtn\.setAttribute\('aria-busy',\s*'true'\)/, 'must expose aria-busy during AI analysis');
   assert.match(openBlock, /mistakes\.toastAiAnalyzingFrozenScene/, 'must show loading toast while analyzing');
   assert.match(openBlock, /mistakes\.toastAiPatchUnavailable/, 'must show unavailable toast on fallback');
-  assert.match(openBlock, /const timeoutMs = isFrozenV82 \? 28000 : 2500;/, 'must allow realistic timeout for direct AI');
+  const timeoutMatch = openBlock.match(/const timeoutMs = isFrozenV82 \? (\d+) : 2500;/);
+  assert.ok(timeoutMatch && Number(timeoutMatch[1]) >= 56000, 'must allow realistic timeout (>= server 56s budget) for direct AI');
   assert.match(openBlock, /const stripToFrozenBeforeOnly =/, 'must strip guessed arrows on timeout/error fallback');
   assert.match(openBlock, /ai_patch_status:\s*'unavailable'/, 'fallback doc must carry unavailable patch status');
   pass('4. Loading indicator, timeout & frozen Before-only unavailable fallback verified');

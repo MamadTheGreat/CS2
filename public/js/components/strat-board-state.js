@@ -86,6 +86,8 @@ export const STRAT_LIMITS = Object.freeze({
   maxProblemSummaryLen: 220,
   maxCorrectionSummaryLen: 280,
   maxExpectedOutcomeLen: 200,
+  maxThinkingSummaryLen: 2400,
+  maxModelUsedLen: 64,
   maxGroundingWarnings: 8,
   maxGroundingWarningLen: 64,
   maxGroundingCount: 500,
@@ -444,6 +446,14 @@ export function sanitizeCoachingSummaryV2(raw) {
   if (typeof raw.expected_outcome === 'string') {
     const s = cleanText(raw.expected_outcome, STRAT_LIMITS.maxExpectedOutcomeLen);
     if (s) out.expected_outcome = s;
+  }
+  if (typeof raw.thinking_summary === 'string') {
+    const s = cleanText(raw.thinking_summary, STRAT_LIMITS.maxThinkingSummaryLen);
+    if (s) out.thinking_summary = s;
+  }
+  if (typeof raw.model_used === 'string') {
+    const s = cleanText(raw.model_used, STRAT_LIMITS.maxModelUsedLen);
+    if (s) out.model_used = s;
   }
   const groundingMode = typeof raw.grounding_mode === 'string' ? raw.grounding_mode.trim().toLowerCase() : '';
   if (GROUNDING_MODES_SET.has(groundingMode)) out.grounding_mode = groundingMode;

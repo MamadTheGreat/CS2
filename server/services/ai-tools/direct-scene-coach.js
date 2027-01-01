@@ -51,12 +51,13 @@ import { listMapCalloutsForPrompt } from './callout-catalog.js';
 
 export const DIRECT_SCENE_COACH_VERSION = '1.0.0';
 export const DEFAULT_DIRECT_SELF_CORRECTIONS = 1;
-export const DEFAULT_DIRECT_BUDGET_MS = 32000;
+export const DEFAULT_DIRECT_BUDGET_MS = 56000;
+export const MAX_THINKING_SUMMARY_LEN = 2400;
 
 export const DIRECT_SCENE_MODEL_ATTEMPTS = Object.freeze([
-  Object.freeze({ model: 'gemini-helium', timeoutMs: 18000, delayMs: 0, thinkingLevel: 'low' }),
-  Object.freeze({ model: 'gemini-4-hydrogen', timeoutMs: 18000, delayMs: 150, thinkingLevel: 'low' }),
-  Object.freeze({ model: 'gemini-3.5-flash-lite', timeoutMs: 14000, delayMs: 150, thinkingLevel: null }),
+  Object.freeze({ model: 'gemini-helium', timeoutMs: 22000, delayMs: 0, thinkingLevel: 'low', reserveForNextMs: 18000 }),
+  Object.freeze({ model: 'gemini-4-hydrogen', timeoutMs: 20000, delayMs: 120, thinkingLevel: 'low', reserveForNextMs: 12000 }),
+  Object.freeze({ model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 120, thinkingLevel: null, reserveForNextMs: 0 }),
 ]);
 
 const SOLO_PRESERVE_KEYS = Object.freeze([
@@ -80,6 +81,8 @@ const SOLO_PRESERVE_KEYS = Object.freeze([
   'patch_source',
   'window_reason',
   'role_tag',
+  'model_used',
+  'modelUsed',
 ]);
 
 function sleepMs(ms) {
@@ -126,6 +129,226 @@ function sanitizeRoundEvidence(rawEvidence) {
   } catch {
     return null;
   }
+}
+
+function extractThoughtTextFromSummaryNode(summary) {
+  if (!summary) return '';
+  if (typeof summary === 'string') return summary;
+  if (Array.isArray(summary)) {
+    return summary
+      .map((part) => {
+        if (!part) return '';
+        if (typeof part === 'string') return part;
+        if (typeof part.text === 'string') return part.text;
+        return '';
+      })
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (typeof summary === 'object' && typeof summary.text === 'string') {
+    return summary.text;
+  }
+  return '';
+}
+
+function extractThoughtSummaryFromInteraction(interaction) {
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const chunks = [];
+  for (const step of steps) {
+    if (!step || step.type !== 'thought') continue;
+    const txt = extractThoughtTextFromSummaryNode(step.summary || step.content);
+    if (txt && txt.trim()) chunks.push(txt.trim());
+  }
+  if (!chunks.length && typeof interaction?.thought_summary === 'string' && interaction.thought_summary.trim()) {
+    chunks.push(interaction.thought_summary.trim());
+  }
+  return chunks.join('\n').trim();
+}
+
+function cleanAndScrubThoughtText(rawText, { secretToRedact = '', scope = 'solo', dynamicClubTerms = [] } = {}) {
+  if (typeof rawText !== 'string' || !rawText) return '';
+  let text = redactApiKeySecrets(rawText, secretToRedact);
+  text = text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').replace(/[<>]/g, '');
+  if (scope === 'solo') {
+    const scrubbed = scrubClubLeaksInValue({ thought: text }, {
+      dynamicTerms: dynamicClubTerms,
+      preserveKeys: [],
+    });
+    text = typeof scrubbed?.thought === 'string' ? scrubbed.thought : text;
+  }
+  return text.slice(0, MAX_THINKING_SUMMARY_LEN);
+}
+
+function isAsyncIterableValue(val) {
+  return Boolean(val && (typeof val === 'object' || typeof val === 'function') && typeof val[Symbol.asyncIterator] === 'function');
+}
+
+async function runInteractionCapturingThoughts({
+  aiClient,
+  reqPayload,
+  timeoutMs,
+  timeoutMessage,
+  wantStream = false,
+  onThoughtDelta = null,
+  secretToRedact = '',
+  scope = 'solo',
+  dynamicClubTerms = [],
+}) {
+  const sanitizeFn = (t) => cleanAndScrubThoughtText(t, { secretToRedact, scope, dynamicClubTerms });
+
+  const consumeStream = async (streamOrObj) => {
+    if (!isAsyncIterableValue(streamOrObj)) {
+      const thoughtFull = sanitizeFn(extractThoughtSummaryFromInteraction(streamOrObj));
+      if (thoughtFull && typeof onThoughtDelta === 'function') {
+        onThoughtDelta(thoughtFull, thoughtFull);
+      }
+      return { interaction: streamOrObj, thoughtSummary: thoughtFull };
+    }
+
+    const steps = [];
+    const activeStepsByIdx = new Map();
+    const fnCallArgBuffers = new Map();
+    let outputText = '';
+    let thoughtAccum = '';
+    let completedInteraction = null;
+
+    const appendThought = (rawDelta) => {
+      if (!rawDelta || typeof rawDelta !== 'string') return;
+      const cleanDelta = sanitizeFn(rawDelta);
+      if (!cleanDelta) return;
+      const remaining = MAX_THINKING_SUMMARY_LEN - thoughtAccum.length;
+      if (remaining <= 0) return;
+      const piece = cleanDelta.slice(0, remaining);
+      thoughtAccum += piece;
+      if (typeof onThoughtDelta === 'function') {
+        onThoughtDelta(piece, thoughtAccum);
+      }
+    };
+
+    for await (const ev of streamOrObj) {
+      if (!ev || typeof ev !== 'object') continue;
+      const evType = String(ev.event_type || ev.type || '').trim();
+
+      if (evType === 'step.start' && ev.step && typeof ev.step === 'object') {
+        const idx = Number.isInteger(ev.index) ? ev.index : steps.length;
+        const stepCopy = { ...ev.step };
+        activeStepsByIdx.set(idx, stepCopy);
+        if (stepCopy.type === 'thought') {
+          const initialThought = extractThoughtTextFromSummaryNode(stepCopy.summary);
+          if (initialThought) appendThought(initialThought);
+        }
+        continue;
+      }
+
+      if ((evType === 'step.delta' || evType === 'content.delta') && ev.delta && typeof ev.delta === 'object') {
+        const idx = Number.isInteger(ev.index) ? ev.index : activeStepsByIdx.size - 1;
+        const delta = ev.delta;
+        const deltaType = String(delta.type || '').trim();
+        if (deltaType === 'thought_summary' || deltaType === 'thought') {
+          const chunk =
+            extractThoughtTextFromSummaryNode(delta.summary) ||
+            extractThoughtTextFromSummaryNode(delta.content) ||
+            (typeof delta.text === 'string' ? delta.text : '') ||
+            (typeof delta.thought === 'string' ? delta.thought : '');
+          if (chunk) appendThought(chunk);
+        } else if (deltaType === 'text' && typeof delta.text === 'string') {
+          outputText += delta.text;
+        } else if (deltaType === 'function_call') {
+          const existing = activeStepsByIdx.get(idx) || { type: 'function_call' };
+          if (delta.id && !existing.id) existing.id = delta.id;
+          if (delta.name && !existing.name) existing.name = delta.name;
+          if (delta.arguments && typeof delta.arguments === 'object') {
+            existing.arguments = delta.arguments;
+          } else if (typeof delta.arguments === 'string') {
+            fnCallArgBuffers.set(idx, (fnCallArgBuffers.get(idx) || '') + delta.arguments);
+          }
+          activeStepsByIdx.set(idx, existing);
+        } else if (typeof delta.text === 'string' && activeStepsByIdx.get(idx)?.type === 'thought') {
+          appendThought(delta.text);
+        }
+        continue;
+      }
+
+      if (evType === 'step.stop') {
+        const idx = Number.isInteger(ev.index) ? ev.index : null;
+        const stepObj = ev.step && typeof ev.step === 'object'
+          ? { ...(idx !== null ? activeStepsByIdx.get(idx) : null), ...ev.step }
+          : (idx !== null ? activeStepsByIdx.get(idx) : null);
+        if (stepObj) {
+          if (stepObj.type === 'function_call' && idx !== null && fnCallArgBuffers.has(idx) && !stepObj.arguments) {
+            try {
+              stepObj.arguments = JSON.parse(fnCallArgBuffers.get(idx));
+            } catch {
+              stepObj.arguments = fnCallArgBuffers.get(idx);
+            }
+          }
+          if (stepObj.type === 'thought' && !thoughtAccum) {
+            const stopThought = extractThoughtTextFromSummaryNode(stepObj.summary || stepObj.content);
+            if (stopThought) appendThought(stopThought);
+          }
+          steps.push(stepObj);
+        }
+        continue;
+      }
+
+      if ((evType === 'interaction.completed' || evType === 'interaction.complete') && ev.interaction && typeof ev.interaction === 'object') {
+        completedInteraction = ev.interaction;
+        if (!thoughtAccum) {
+          const finalThought = extractThoughtSummaryFromInteraction(completedInteraction);
+          if (finalThought) appendThought(finalThought);
+        }
+        continue;
+      }
+
+      // Direct non-standard fallback chunks carrying thought or output_text
+      if (typeof ev.thought_summary === 'string' && !thoughtAccum) {
+        appendThought(ev.thought_summary);
+      }
+      if (typeof ev.output_text === 'string' && !outputText) {
+        outputText = ev.output_text;
+      }
+    }
+
+    const baseInteraction = completedInteraction && typeof completedInteraction === 'object'
+      ? { ...completedInteraction }
+      : {};
+    if (!Array.isArray(baseInteraction.steps) || baseInteraction.steps.length === 0) {
+      if (steps.length > 0) baseInteraction.steps = steps;
+      else if (activeStepsByIdx.size > 0) baseInteraction.steps = Array.from(activeStepsByIdx.values());
+    }
+    if (!baseInteraction.output_text && outputText) {
+      baseInteraction.output_text = outputText;
+    }
+    return {
+      interaction: baseInteraction,
+      thoughtSummary: sanitizeFn(thoughtAccum || extractThoughtSummaryFromInteraction(baseInteraction)),
+    };
+  };
+
+  if (wantStream) {
+    try {
+      const streamRes = await withTimeout(
+        (async () => {
+          const created = await aiClient.interactions.create({ ...reqPayload, stream: true });
+          return consumeStream(created);
+        })(),
+        timeoutMs,
+        timeoutMessage
+      );
+      return streamRes;
+    } catch (streamErr) {
+      const msg = String(streamErr?.message || '');
+      const isStreamUnsupported = /stream/i.test(msg) && /not support|invalid|unknown/i.test(msg);
+      if (!isStreamUnsupported) throw streamErr;
+    }
+  }
+
+  const interaction = await withTimeout(
+    aiClient.interactions.create(reqPayload),
+    timeoutMs,
+    timeoutMessage
+  );
+  return consumeStream(interaction);
 }
 
 function extractAllModelOutputText(interaction) {
@@ -448,8 +671,16 @@ export async function runDirectSceneDeltaAnalysis({
   modelAttempts = DIRECT_SCENE_MODEL_ATTEMPTS,
   maxSelfCorrections = DEFAULT_DIRECT_SELF_CORRECTIONS,
   budgetMs = DEFAULT_DIRECT_BUDGET_MS,
+  streamThoughts = false,
+  onEvent = null,
   nowIso = null,
 } = {}) {
+  const safeEmit = (eventName, data = {}) => {
+    if (typeof onEvent !== 'function') return;
+    try {
+      onEvent(eventName, data);
+    } catch {}
+  };
   const safePayload = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const safeScope = scope === 'club' ? 'club' : 'solo';
   const safeLocale = normalizeServerLocale(locale) || 'fa';
@@ -518,10 +749,20 @@ export async function runDirectSceneDeltaAnalysis({
     }, safeScope, dynamicClubTerms);
   }
 
+  safeEmit('stage', {
+    stage: 'grounding_scene',
+    label: safeLocale === 'en' ? 'Reading frozen replay frame & player positions...' : 'خواندن فریم واقعی بازپخش و موقعیت بازیکنان...',
+  });
+
   const groundedBefore = preResolve.groundedBefore;
   const locks = buildImmutableLocksSnapshot(groundedBefore);
   const resolvedTitle = title || `${(preResolve.mapInfo?.mapSlug || 'map').toUpperCase()} ${locks.friendly_side || 'T'} Frozen Scene`;
   const effectiveAnchor = preResolve.anchor || (Object.keys(reqSourceAnchor).length ? reqSourceAnchor : null);
+
+  safeEmit('stage', {
+    stage: 'locks_built',
+    label: safeLocale === 'en' ? 'Applying 4 immutable reality locks (gear, utility, opponents, Nav-Grid)...' : 'اعمال ۴ قفل غیرقابل‌تغییر (موجودی، یوتیلیتی، حریفان، نقشه)...',
+  });
 
   if (!aiClient || typeof aiClient?.interactions?.create !== 'function') {
     return buildFrozenUnavailableResult({
@@ -582,18 +823,48 @@ export async function runDirectSceneDeltaAnalysis({
   let lastReasonCode = 'upstream_error';
   let finalDeltaPatch = null;
   let finalModelUsed = null;
+  let finalThinkingSummary = '';
   let selfCorrectionsUsed = 0;
 
   for (let aIdx = 0; aIdx < attempts.length; aIdx += 1) {
     const att = attempts[aIdx];
+    const hasNextAttempt = aIdx + 1 < attempts.length;
     const remainingBudget = budgetMs - (Date.now() - startTs);
-    if (remainingBudget < 2000) {
+    if (remainingBudget < 1500) {
       lastReasonCode = 'timeout';
       break;
     }
     if (att.delayMs > 0) {
       await sleepMs(Math.min(att.delayMs, 400));
     }
+
+    const postDelayRemaining = budgetMs - (Date.now() - startTs);
+    const reservedForNext =
+      hasNextAttempt && budgetMs > 12000
+        ? Math.min(Number(att.reserveForNextMs) || 0, Math.floor(postDelayRemaining * 0.45))
+        : 0;
+    const attemptTimeoutMs = Math.min(
+      att.timeoutMs || 18000,
+      Math.max(1500, postDelayRemaining - reservedForNext)
+    );
+
+    safeEmit('model', {
+      model: att.model,
+      attempt: aIdx + 1,
+      totalAttempts: attempts.length,
+      ...(aIdx > 0 ? { fallbackFrom: attempts[aIdx - 1].model, reason: lastReasonCode } : {}),
+    });
+    safeEmit('stage', {
+      stage: aIdx > 0 ? 'model_fallback' : 'model_attempt',
+      model: att.model,
+      label: aIdx > 0
+        ? (safeLocale === 'en'
+            ? `Switching to lighter model (${att.model})...`
+            : `سوییچ خودکار به مدل سبک‌تر (${att.model})...`)
+        : (safeLocale === 'en'
+            ? `Analyzing scene with ${att.model}...`
+            : `در حال تحلیل صحنه با مدل ${att.model}...`),
+    });
 
     const reqPayload = {
       model: att.model,
@@ -605,11 +876,21 @@ export async function runDirectSceneDeltaAnalysis({
     };
 
     try {
-      const interaction = await withTimeout(
-        aiClient.interactions.create(reqPayload),
-        Math.min(att.timeoutMs || 18000, remainingBudget),
-        'Direct scene AI delta analysis timed out'
-      );
+      const turn1Res = await runInteractionCapturingThoughts({
+        aiClient,
+        reqPayload,
+        timeoutMs: attemptTimeoutMs,
+        timeoutMessage: 'Direct scene AI delta analysis timed out',
+        wantStream: Boolean(streamThoughts),
+        secretToRedact,
+        scope: safeScope,
+        dynamicClubTerms,
+        onThoughtDelta: (delta, accumulated) => {
+          safeEmit('thought', { delta, text: accumulated, model: att.model, phase: 'initial' });
+        },
+      });
+      const interaction = turn1Res.interaction;
+      let attemptThought = turn1Res.thoughtSummary || '';
 
       const extracted = extractRawDeltaPayloadFromInteraction(interaction);
       const parseRawIfString = (raw) => {
@@ -644,11 +925,18 @@ export async function runDirectSceneDeltaAnalysis({
       let candidatePatch = schemaRes.ok ? rawCandidate : null;
       const hasHardIssue = !schemaRes.ok || (enforcement && enforcement.errors.length > 0);
 
-      // Exact 1x Self-Correction loop on schema or 4-lock violation
+      // Exact 1x Self-Correction loop on schema or 4-lock violation (isolated try/catch so valid Turn 1 is never discarded)
       if (hasHardIssue && selfCorrectionsUsed < maxCorrections) {
         const retryRemaining = budgetMs - (Date.now() - startTs);
         if (retryRemaining >= 2500) {
           selfCorrectionsUsed += 1;
+          safeEmit('stage', {
+            stage: 'self_correction',
+            model: att.model,
+            label: safeLocale === 'en'
+              ? 'Refining proposal to strictly satisfy all 4 reality locks...'
+              : 'در حال اصلاح خودکار پیشنهاد برای انطباق کامل با ۴ قفل واقعی...',
+          });
           const feedbackObj = buildCorrectionFeedback({
             errors: schemaRes.ok ? (enforcement?.errors || []) : (schemaRes.errors || [{ code: schemaRes.errorCode, message: schemaRes.reason }]),
             rejectedPatches: schemaRes.ok ? (enforcement?.rejectedPatches || []) : (schemaRes.rejectedPatches || []),
@@ -668,21 +956,51 @@ export async function runDirectSceneDeltaAnalysis({
               ]
             : `${initialInputText}\n\n${wrapUntrustedData(feedbackObj, { label: 'correction_feedback', maxLen: 16000 })}`;
 
-          const retryInteraction = await withTimeout(
-            aiClient.interactions.create({
-              ...reqPayload,
-              input: retryInput,
-            }),
-            Math.min(att.timeoutMs || 18000, retryRemaining),
-            'Direct scene AI self-correction timed out'
-          );
-
-          const retryExtracted = extractRawDeltaPayloadFromInteraction(retryInteraction);
-          if (retryExtracted.source !== 'none' && retryExtracted.source !== 'invalid_json') {
-            const retryRaw = parseRawIfString(retryExtracted.rawArgs);
-            const retrySchema = validateProposeTacticalDeltaArgs(retryRaw, { groundedBefore });
-            if (retrySchema.ok) {
-              candidatePatch = retryRaw;
+          try {
+            const retryRes = await runInteractionCapturingThoughts({
+              aiClient,
+              reqPayload: {
+                ...reqPayload,
+                input: retryInput,
+              },
+              timeoutMs: Math.min(att.timeoutMs || 18000, retryRemaining),
+              timeoutMessage: 'Direct scene AI self-correction timed out',
+              wantStream: Boolean(streamThoughts),
+              secretToRedact,
+              scope: safeScope,
+              dynamicClubTerms,
+              onThoughtDelta: (delta, accumulated) => {
+                const combined = attemptThought
+                  ? `${attemptThought}\n\n${accumulated}`.slice(0, MAX_THINKING_SUMMARY_LEN)
+                  : accumulated;
+                safeEmit('thought', { delta, text: combined, model: att.model, phase: 'self_correction' });
+              },
+            });
+            if (retryRes.thoughtSummary) {
+              attemptThought = attemptThought
+                ? `${attemptThought}\n\n${retryRes.thoughtSummary}`.slice(0, MAX_THINKING_SUMMARY_LEN)
+                : retryRes.thoughtSummary;
+            }
+            const retryExtracted = extractRawDeltaPayloadFromInteraction(retryRes.interaction);
+            if (retryExtracted.source !== 'none' && retryExtracted.source !== 'invalid_json') {
+              const retryRaw = parseRawIfString(retryExtracted.rawArgs);
+              const retrySchema = validateProposeTacticalDeltaArgs(retryRaw, { groundedBefore });
+              if (retrySchema.ok) {
+                candidatePatch = retryRaw;
+              }
+            }
+          } catch (retryErr) {
+            const retryInfo = extractGeminiErrorInfo(retryErr, secretToRedact);
+            console.warn(
+              `[direct-scene-coach] self-correction skipped on ${att.model} status=${retryInfo.status || 0} msg=${String(retryInfo.googleMessage || retryErr?.message || '').slice(0, 120)}`
+            );
+            // If Turn 1 had NO schema-valid patch and we have a lighter fallback model, let the loop continue
+            if (!candidatePatch && hasNextAttempt) {
+              const isTimeout = /timed out|ETIMEDOUT|AbortError/i.test(String(retryErr?.message || '')) || retryInfo.status === 504;
+              const isQuotaErr = retryInfo.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(retryInfo.combined);
+              lastReasonCode = isTimeout ? 'timeout' : (isQuotaErr ? 'quota_exceeded' : 'upstream_error');
+              lastUpstreamErr = retryErr;
+              continue;
             }
           }
         }
@@ -690,6 +1008,11 @@ export async function runDirectSceneDeltaAnalysis({
 
       finalDeltaPatch = candidatePatch;
       finalModelUsed = att.model;
+      finalThinkingSummary = cleanAndScrubThoughtText(attemptThought, {
+        secretToRedact,
+        scope: safeScope,
+        dynamicClubTerms,
+      });
       lastUpstreamErr = null;
       break;
     } catch (err) {
@@ -701,8 +1024,11 @@ export async function runDirectSceneDeltaAnalysis({
       const isQuotaErr = errInfo.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errInfo.combined);
 
       lastReasonCode = isTimeout ? 'timeout' : (isQuotaErr ? 'quota_exceeded' : (isAuthErr ? 'invalid_key' : 'upstream_error'));
+      console.warn(
+        `[direct-scene-coach] attempt ${aIdx + 1}/${attempts.length} (${att.model}) failed reason=${lastReasonCode} status=${errInfo.status || 0} msg=${String(errInfo.googleMessage || err?.message || '').slice(0, 140)}`
+      );
       if (isAuthErr) break;
-      const canFallback = aIdx + 1 < attempts.length && (isModelFallbackEligibleError(err) || isRetryableGeminiError(err) || isTimeout);
+      const canFallback = hasNextAttempt && (isModelFallbackEligibleError(err) || isRetryableGeminiError(err) || isTimeout || isQuotaErr);
       if (!canFallback) break;
     }
   }
@@ -728,6 +1054,14 @@ export async function runDirectSceneDeltaAnalysis({
     });
   }
 
+  safeEmit('stage', {
+    stage: 'compiling_delta',
+    model: finalModelUsed,
+    label: safeLocale === 'en'
+      ? 'Validating A* paths & compiling the Strat Board...'
+      : 'اعتبارسنجی مسیرهای A* و ساخت نهایی تخته تاکتیک...',
+  });
+
   const deltaRes = applyDeltaPatchToFrozenScene({
     groundedBefore,
     deltaPatch: finalDeltaPatch,
@@ -742,20 +1076,43 @@ export async function runDirectSceneDeltaAnalysis({
     nowIso,
   });
 
+  const safeModelUsed = typeof finalModelUsed === 'string' ? finalModelUsed.trim().slice(0, 64) : '';
+  const mergedSummary =
+    deltaRes.coachingSummary && typeof deltaRes.coachingSummary === 'object'
+      ? {
+          ...deltaRes.coachingSummary,
+          ...(finalThinkingSummary ? { thinking_summary: finalThinkingSummary } : {}),
+          ...(safeModelUsed ? { model_used: safeModelUsed } : {}),
+        }
+      : (finalThinkingSummary || safeModelUsed
+          ? {
+              ...(finalThinkingSummary ? { thinking_summary: finalThinkingSummary } : {}),
+              ...(safeModelUsed ? { model_used: safeModelUsed } : {}),
+            }
+          : null);
+  const compiledBoardDoc =
+    deltaRes.compiledBoardDoc && typeof deltaRes.compiledBoardDoc === 'object'
+      ? {
+          ...deltaRes.compiledBoardDoc,
+          ...(mergedSummary ? { coaching_summary: mergedSummary } : {}),
+        }
+      : deltaRes.compiledBoardDoc;
+
   const status = deltaRes.aiPatchStatus === 'unavailable' ? 'ai_patch_unavailable' : deltaRes.aiPatchStatus;
   const out = {
-    ok: Boolean(deltaRes.compiledBoardDoc),
+    ok: Boolean(compiledBoardDoc),
     beforeReady: true,
     aiPatchStatus: deltaRes.aiPatchStatus,
     status,
     strategyChoice: deltaRes.strategyChoice || null,
     compilerVersion: deltaRes.compilerVersion || STRAT_COMPILER_VERSION,
     directSceneCoachVersion: DIRECT_SCENE_COACH_VERSION,
-    modelUsed: finalModelUsed,
+    modelUsed: safeModelUsed || null,
+    ...(finalThinkingSummary ? { thinkingSummary: finalThinkingSummary } : {}),
     selfCorrectionsUsed,
     groundingSource: groundedBefore?.grounding_fidelity || 'incident_frame',
-    compiledBoardDoc: deltaRes.compiledBoardDoc,
-    coachingSummary: deltaRes.coachingSummary,
+    compiledBoardDoc,
+    coachingSummary: mergedSummary,
     groundingReport: deltaRes.groundingReport,
     acceptedPatches: deltaRes.acceptedPatches || [],
     rejectedReasons: deltaRes.rejectedReasons || [],

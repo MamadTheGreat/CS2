@@ -123,6 +123,8 @@ export const STRAT_LIMITS = Object.freeze({
   maxProblemSummaryLen: 220,
   maxCorrectionSummaryLen: 280,
   maxExpectedOutcomeLen: 200,
+  maxThinkingSummaryLen: 2400,
+  maxModelUsedLen: 64,
   maxGroundingWarnings: 8,
   maxGroundingWarningLen: 64,
   maxGroundingCount: 500,
@@ -156,6 +158,8 @@ const COACHING_SUMMARY_KEYS = new Set([
   'problem_summary',
   'correction_summary',
   'expected_outcome',
+  'thinking_summary',
+  'model_used',
   'grounding_mode',
   'inventory_check',
   'confidence',
@@ -230,6 +234,14 @@ export function sanitizeStratCoachingSummary(raw) {
   if (typeof raw.expected_outcome === 'string') {
     const s = stripUnsafeControlChars(raw.expected_outcome).trim().slice(0, STRAT_LIMITS.maxExpectedOutcomeLen);
     if (s) out.expected_outcome = s;
+  }
+  if (typeof raw.thinking_summary === 'string') {
+    const s = stripUnsafeControlChars(raw.thinking_summary).trim().slice(0, STRAT_LIMITS.maxThinkingSummaryLen);
+    if (s) out.thinking_summary = s;
+  }
+  if (typeof raw.model_used === 'string') {
+    const s = stripUnsafeControlChars(raw.model_used).trim().slice(0, STRAT_LIMITS.maxModelUsedLen);
+    if (s) out.model_used = s;
   }
   if (typeof raw.grounding_mode === 'string' && GROUNDING_MODE_SET.has(raw.grounding_mode)) {
     out.grounding_mode = raw.grounding_mode;
@@ -557,6 +569,12 @@ export function validateStratSemanticInvariants(doc) {
         }
         if (cs.expected_outcome !== undefined && (typeof cs.expected_outcome !== 'string' || cs.expected_outcome.length > STRAT_LIMITS.maxExpectedOutcomeLen)) {
           errs.push(`coaching_summary.expected_outcome must be a string <= ${STRAT_LIMITS.maxExpectedOutcomeLen} chars`);
+        }
+        if (cs.thinking_summary !== undefined && (typeof cs.thinking_summary !== 'string' || cs.thinking_summary.length > STRAT_LIMITS.maxThinkingSummaryLen)) {
+          errs.push(`coaching_summary.thinking_summary must be a string <= ${STRAT_LIMITS.maxThinkingSummaryLen} chars`);
+        }
+        if (cs.model_used !== undefined && (typeof cs.model_used !== 'string' || cs.model_used.length > STRAT_LIMITS.maxModelUsedLen)) {
+          errs.push(`coaching_summary.model_used must be a string <= ${STRAT_LIMITS.maxModelUsedLen} chars`);
         }
         if (cs.grounding_mode !== undefined && (typeof cs.grounding_mode !== 'string' || !GROUNDING_MODE_SET.has(cs.grounding_mode))) {
           errs.push(`coaching_summary.grounding_mode "${String(cs.grounding_mode)}" is invalid`);

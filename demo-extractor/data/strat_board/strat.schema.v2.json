@@ -208,6 +208,8 @@
         "problem_summary": { "type": "string", "maxLength": 220 },
         "correction_summary": { "type": "string", "maxLength": 280 },
         "expected_outcome": { "type": "string", "maxLength": 200 },
+        "thinking_summary": { "type": "string", "maxLength": 2400 },
+        "model_used": { "type": "string", "maxLength": 64 },
         "grounding_mode": { "type": "string", "enum": ["demo_snapshot", "callout_anchored", "schematic"] },
         "inventory_check": { "$ref": "#/$defs/inventoryCheck" },
         "confidence": { "type": "string", "enum": ["high", "medium", "low"] },

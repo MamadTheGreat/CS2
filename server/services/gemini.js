@@ -328,9 +328,9 @@ export async function verifyGeminiApiKeyLive(rawKey, locale = 'fa') {
       lastErr = err;
       const info = extractGeminiErrorInfo(err, rawKey);
       const isHardAuthOrRegion =
-        /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|FAILED_PRECONDITION|location is not supported|RESOURCE_EXHAUSTED|quota/i.test(info.combined) ||
-        info.status === 403 ||
-        info.status === 429;
+        /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED|FAILED_PRECONDITION|location is not supported/i.test(info.combined) ||
+        info.status === 401 ||
+        info.status === 403;
       console.warn(
         `[byok/verify] attempt ${i + 1}/${attempts.length} (${att.model}) failed status=${info.status || 0} gStatus=${info.googleStatus || '-'} reason=${info.googleReason || '-'} msg=${info.googleMessage.slice(0, 140)}`
       );
