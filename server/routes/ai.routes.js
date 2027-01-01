@@ -70,6 +70,7 @@ import {
   buildAuthorizedCoachMatchCatalog,
 } from '../services/gemini.js';
 import { synthesizeAndCompileStratHandoff } from '../services/ai-tools/strat-handoff-compiler.js';
+import { runDirectSceneDeltaAnalysis } from '../services/ai-tools/direct-scene-coach.js';
 import {
   sanitizePlayerCalibrationContext,
   buildCalibrationPromptLine,
@@ -2582,6 +2583,10 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             'map',
             'kind',
             'type',
+            'role_tag',
+            'patch_source',
+            'ai_patch_status',
+            'strategy_choice',
           ],
         };
         replyText = scrubClubLeaksInValue(replyText, { dynamicClubTerms, includeClubCopy: false });
@@ -2696,10 +2701,13 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       access: 'solo_owner',
       rateLimitProfile: 'tools',
       maxBodyBytes: 256 * 1024,
-      description: 'Deterministic v8.0 Strat Board handoff compiler (A*, Nav-Grid, Before/After grounding)',
+      description: 'v8.2 Direct Frozen Scene AI Delta Coach & Strat Board handoff compiler (4 immutable locks, A*, Nav-Grid)',
     },
     async (req, res, next) => {
       const locale = resolveRequestLocale(req);
+      let quotaConsumed = null;
+      let qKey = '';
+      let userByok = { active: false, apiKey: '', maskedKey: '' };
       try {
         const auth = req.authContext;
         if (auth.mustChangePassword) {
@@ -2728,9 +2736,110 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
         }
 
         const coachSceneContext = sanitizeCoachSceneContext(body.coachSceneContext, { defaultLocale: locale });
+        const hasIncidentFrame = body.incidentFrame !== undefined && body.incidentFrame !== null;
+        const validatedIncidentFrame = hasIncidentFrame
+          ? validateIncidentFrameInput(body.incidentFrame)
+          : null;
+        const shouldRunDirectAi = Boolean(
+          hasIncidentFrame || body.useDirectAi === true || body.mode === 'frozen_v8_2'
+        );
+
+        if (shouldRunDirectAi && !body.deltaPatch && !(Array.isArray(body.actions) && body.actions.length > 0)) {
+          qKey = resolveUserQuotaKey(auth);
+          const useSiteQuotaOnce = Boolean(body.useSiteQuotaOnce);
+          userByok = useSiteQuotaOnce
+            ? { active: false, apiKey: '', maskedKey: '' }
+            : resolveUserByokForKey(qKey);
+
+          let aiClient = null;
+          let unavailableReason = null;
+          let unavailableMessage = null;
+
+          try {
+            quotaConsumed = checkAndConsumeUserQuota({
+              uid: qKey,
+              kind: 'aiChats',
+              byokActive: userByok.active,
+              isAdminBypass: Boolean(auth?.isAdmin || auth?.player?.isAdmin),
+              ignoreSavedByok: useSiteQuotaOnce,
+              locale,
+            });
+          } catch (quotaErr) {
+            if (quotaErr?.code === 'DAILY_QUOTA_EXCEEDED') {
+              unavailableReason = 'quota_exceeded';
+              unavailableMessage = localizeServerMessage(quotaErr.message, locale);
+            } else {
+              throw quotaErr;
+            }
+          }
+
+          if (!unavailableReason) {
+            try {
+              aiClient = getGeminiClient(locale, userByok.active ? userByok.apiKey : '');
+            } catch {
+              unavailableReason = 'missing_key';
+              if (quotaConsumed) {
+                try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
+                quotaConsumed = null;
+              }
+            }
+          }
+
+          const directRes = await runDirectSceneDeltaAnalysis({
+            payload: body,
+            coachSceneContext,
+            incidentFrame: validatedIncidentFrame,
+            scope,
+            locale,
+            dynamicClubTerms,
+            aiClient,
+            secretToRedact: userByok.active ? userByok.apiKey : '',
+            unavailableReason,
+            unavailableMessage,
+          });
+
+          if (!directRes.beforeReady && !directRes.ok) {
+            if (quotaConsumed) {
+              try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
+              quotaConsumed = null;
+            }
+            return res.status(directRes.httpStatus || 422).json({
+              ...directRes,
+              scope,
+              locale,
+            });
+          }
+
+          if (directRes.aiPatchStatus === 'unavailable' && directRes.upstreamError) {
+            if (quotaConsumed) {
+              try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
+              quotaConsumed = null;
+            }
+            if (userByok.active && (directRes.upstreamError.code === 'invalid_key' || directRes.upstreamError.code === 'quota_exceeded')) {
+              try {
+                const mapped = mapByokUpstreamError(new Error(directRes.upstreamError.message), locale, userByok.apiKey);
+                recordUserByokError(qKey, mapped.code || 'BYOK_TEST_FAILED');
+              } catch {}
+            }
+          }
+
+          const quotaSnap = getUserQuotaSnapshot({
+            uid: qKey,
+            byokActive: useSiteQuotaOnce ? getUserByokMeta(qKey).enabled : userByok.active,
+            isAdminBypass: Boolean(auth?.isAdmin || auth?.player?.isAdmin),
+          });
+          return res.json({
+            ...directRes,
+            scope,
+            locale,
+            quota: quotaSnap,
+          });
+        }
+
         const compiled = synthesizeAndCompileStratHandoff({
           payload: body,
           coachSceneContext,
+          incidentFrame: validatedIncidentFrame,
           scope,
           locale,
           dynamicClubTerms,
@@ -2742,6 +2851,12 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           locale,
         });
       } catch (err) {
+        if (quotaConsumed && qKey) {
+          try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
+        }
+        if (err && typeof err.message === 'string') {
+          err.message = redactApiKeySecrets(err.message, userByok.apiKey);
+        }
         next(err);
       }
     }

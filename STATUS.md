@@ -1,10 +1,10 @@
 # ردیاب وضعیت پروژهٔ **`MatchMind CS2`** (`STATUS.md`)
 
-> **وضعیت فعلی پروژه:** ⬜ **زیرسند فعال بعدی: `v8.2` (`۰ / ۲۱ ✅`) — آمادهٔ اجرا (اقدام بعدی: `8.2.1`)** · زیرسند `v8.1` (`۱۶ / ۱۶ ✅`) و نقشهٔ راه `v8.0` (`۴۷ / ۴۷ ✅`) در [`docs/archive/`](./docs/archive/) بایگانی شده‌اند.  
+> **وضعیت فعلی پروژه:** 🟡 **زیرسند فعال: `v8.2` (`۱۶ / ۲۱ ✅`) — در حال اجرا (فاز ۱ تا ۳ ✅ · فاز ۴ در حال اجرا · اقدام بعدی: `8.2.17`)** · زیرسند `v8.1` (`۱۶ / ۱۶ ✅`) و نقشهٔ راه `v8.0` (`۴۷ / ۴۷ ✅`) در [`docs/archive/`](./docs/archive/) بایگانی شده‌اند.  
 > **زیرسند فعال و اسناد مکمل `v8.2`:** [`docs/V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md`](./docs/V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md) · [`docs/V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md`](./docs/V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md) · [`docs/V8_2_GOLDEN_E2E_NUKE_R6.md`](./docs/V8_2_GOLDEN_E2E_NUKE_R6.md)  
 > **زیرسندهای تکمیل‌شدهٔ اخیر:** [`docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) (**`۱۶ / ۱۶ ✅`**) · [`docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md)  
 > **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v215`** ([`public/sw.js`](./public/sw.js))  
-> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.1.0'` (هدف `v8.2`: `'8.2.0'`) · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `STRAT_COMPILER_VERSION = '1.4.0'`
+> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.2.0'` · `DIRECT_SCENE_COACH_VERSION = '1.0.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `STRAT_COMPILER_VERSION = '1.5.0'` · `STRAT_HANDOFF_COMPILER_VERSION = '1.1.0'`
 
 ---
 
@@ -37,7 +37,7 @@
   - `v8_1_incident_scene_integrity_test.mjs` (**`7/7`** ✅) · `v8_1_incident_frame_test.mjs` (**`7/7`** ✅)
   - `v8_scene_grounding_test.mjs` (**`12/12`** ✅) · `v8_spatial_validator_test.mjs` (**`13/13`** ✅) · `v8_strat_compiler_test.mjs` (**`13/13`** ✅)
   - `v8_handoff_wiring_test.mjs` (**`6/6`** ✅) · `strat_fullscreen_test.mjs` (**`6/6`** ✅) · `coach_strat_before_after_test.mjs` (**`8/8`** ✅)
-  - `coach_master_prompt_test.mjs` (**`10/10`** ✅) · `coach_prompt_golden_test.mjs` (**`11/11`** ✅) · `v8_visual_coach_audit_test.mjs` (`9/9` هنگام حضور `fixtures/raw/`)
+  - `coach_master_prompt_test.mjs` (**`11/11`** ✅) · `coach_prompt_golden_test.mjs` (**`11/11`** ✅) · `v8_visual_coach_audit_test.mjs` (`9/9` هنگام حضور `fixtures/raw/`)
   - `strat_phase5_security_contract_test.mjs` (**`7/7`** ✅) · `strat_schema_v2_test.mjs` (**`7/7`** ✅) · `bun test firestore.rules.test.ts` (**`14/14`**, `257 expect()` ✅)
 - **بسته‌های رگرسیون کالیبراسیون و پایپ‌لاین:**
   - `tactical_nav_test.mjs` (**`23/23`** ✅) · `nav_all_maps_test.mjs` (**`11/11`**, `45` مسیر، `55,618 B` ✅) · `v7_verdict_calibration_test.mjs` (**`11/11`** ✅)

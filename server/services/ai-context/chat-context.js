@@ -85,6 +85,8 @@ export function sanitizeSceneSnapshotInput(rawSnapshot, opt = {}) {
     cleanSnap.focusPlayer = {
       ...cleanSnap.focusPlayer,
       playerId: scrubIdField(cleanSnap.focusPlayer.playerId),
+      ...(cleanSnap.focusPlayer.displayName !== undefined ? { displayName: scrubField(cleanSnap.focusPlayer.displayName) } : {}),
+      ...(cleanSnap.focusPlayer.display_name !== undefined ? { display_name: scrubField(cleanSnap.focusPlayer.display_name) } : {}),
       callout: scrubField(cleanSnap.focusPlayer.callout),
       activeWeapon: scrubField(cleanSnap.focusPlayer.activeWeapon),
     };
@@ -106,6 +108,8 @@ export function sanitizeSceneSnapshotInput(rawSnapshot, opt = {}) {
         ...p,
         slotLabel: safeLabel,
         ...(p.playerId !== undefined ? { playerId: scrubIdField(p.playerId) } : {}),
+        ...(p.displayName !== undefined ? { displayName: scrubField(p.displayName) } : {}),
+        ...(p.display_name !== undefined ? { display_name: scrubField(p.display_name) } : {}),
         callout: scrubField(p.callout),
         activeWeapon: scrubField(p.activeWeapon),
       };
@@ -2035,8 +2039,8 @@ export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars 
       }
     }
     parts.push(locale === 'fa'
-      ? '\n[قید v8.1: برای draw_strat_diagram هرگز beforeElements نفرست؛ فقط از موجودی واقعی استفاده کن؛ hold_angle باید targetActorId یا chokePointId داشته باشد؛ فاصله/زمان/کال‌اوت را اختراع نکن و ادعای پاپ‌فلش پیکسلی نکن.]'
-      : '\n[v8.1 Guard: Never send beforeElements to draw_strat_diagram; use actual inventory only; hold_angle requires targetActorId or chokePointId; do not invent distances/times/callouts or claim pixel-perfect pop-flashes.]');
+      ? '\n[قید v8.2: برای draw_strat_diagram / propose_tactical_delta هرگز beforeElements نفرست؛ ۴ قفل (موجودی واقعی، یوتیلیتی فعال لحظه‌ای، حریفان، هندسهٔ نقشه/A*) را رعایت کن؛ در MISSED_TRADE_OPPORTUNITY روی بازهٔ [-5s..+5.5s] بهترین strategy_choice را برگزین؛ با نام واقعی بازیکن (display_name) توضیح بده؛ hold_angle باید targetActorId یا chokePointId داشته باشد؛ فاصله/زمان/کال‌اوت اختراع نکن و ادعای پاپ‌فلش پیکسلی نکن.]'
+      : '\n[v8.2 Guard: Never send beforeElements to draw_strat_diagram / propose_tactical_delta; obey all 4 locks (actual inventory, active world state, opponents, map geometry/A*); for MISSED_TRADE_OPPORTUNITY pick the best strategy_choice over [-5s..+5.5s]; refer to players by real display_name; hold_angle requires targetActorId or chokePointId; do not invent distances/times/callouts or claim pixel-perfect pop-flashes.]');
   }
 
   if (contextObj.tacticalFactSheet) {

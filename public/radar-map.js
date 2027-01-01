@@ -4822,11 +4822,33 @@
       }
     }
 
+    const utilUnitsPerMeter = 39.3701;
+    const utilSpatialRadiusM = 28;
+    const utilMapScale = (mapKey && MAP_RADAR_META[mapKey] && MAP_RADAR_META[mapKey].scale) || 5.0;
+    const utilAllowedLevels = new Set();
+    if (isMultiLevel) {
+      for (const p of players) utilAllowedLevels.add(normLvl(p.level));
+      if (!utilAllowedLevels.size) utilAllowedLevels.add(defaultLevel);
+    }
+    const isUtilPointNearScene = (ux, uy, ulvl) => {
+      if (ux === null || uy === null) return false;
+      if (isMultiLevel && utilAllowedLevels.size > 0 && !utilAllowedLevels.has(ulvl)) return false;
+      if (!players.length) return true;
+      for (const p of players) {
+        if (isMultiLevel && normLvl(p.level) !== ulvl) continue;
+        const distM = (Math.hypot(ux - p.radarX, uy - p.radarY) * utilMapScale) / utilUnitsPerMeter;
+        if (distM <= utilSpatialRadiusM) return true;
+      }
+      return false;
+    };
+
     if (!activeUtility.length && Array.isArray(frame?.activeUtility)) {
       for (const au of frame.activeUtility.slice(0, 8)) {
         const ux = clampCoord(au?.radarPos?.radar_x ?? au?.x);
         const uy = clampCoord(au?.radarPos?.radar_y ?? au?.y);
         if (ux === null || uy === null) continue;
+        const ulvl = normLvl(au?.level || defaultLevel);
+        if (!isUtilPointNearScene(ux, uy, ulvl)) continue;
         const sub = normalizeUtilitySubtype(au?.subtype || au?.utility_subtype || au?.state || '');
         const kind = sub === 'smokegrenade' || au?.state === 'active_smoke'
           ? 'smoke'
@@ -4835,27 +4857,76 @@
             : sub === 'flashbang' || au?.state === 'flash_wave'
               ? 'flash'
               : 'he';
-        activeUtility.push({ kind, radarX: ux, radarY: uy, level: normLvl(au?.level || defaultLevel), radiusPx: kind === 'smoke' ? 28 : 22 });
+        activeUtility.push({ kind, radarX: ux, radarY: uy, level: ulvl, radiusPx: kind === 'smoke' ? 28 : 22 });
       }
     }
-    if (rawRound && activeUtility.length < 8) {
-      const activeWinTicks = 64 * 18;
+    if (rawRound && tick !== null && activeUtility.length < 8) {
+      const rate = toFinite(opts.tickrate ?? rawRound.tickrate) || 64;
+      const smokeDefaultTicks = Math.round(rate * 18);
+      const molotovDefaultTicks = Math.round(rate * 7);
+      const matchTolTicks = Math.round(rate * 1.5);
+      const transientBeforeTicks = Math.round(rate * 3.0);
+      const transientAfterTicks = Math.round(rate * 0.5);
+      const roundEvents = Array.isArray(rawRound.events) ? rawRound.events : [];
+      const smokeFireEndIndex = [];
+      for (const ev of roundEvents) {
+        if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
+        const evStart = toFinite(ev.tick);
+        const evEnd = toFinite(ev.end_tick ?? ev.expire_tick ?? ev.data?.end_tick ?? ev.data?.expire_tick);
+        if (evStart === null || evEnd === null) continue;
+        let ex = clampCoord(ev.radar_position?.radar_x ?? ev.radar_position?.x);
+        let ey = clampCoord(ev.radar_position?.radar_y ?? ev.radar_position?.y);
+        let elvl = normLvl(ev.radar_position?.level || ev.level || defaultLevel);
+        if ((ex === null || ey === null) && ev.position && mapKey) {
+          const wpt = worldToRadarPoint(mapKey, ev.position.x, ev.position.y, ev.position.z);
+          if (wpt) {
+            ex = clampCoord(wpt.radar_x);
+            ey = clampCoord(wpt.radar_y);
+            elvl = normLvl(wpt.level || elvl);
+          }
+        }
+        smokeFireEndIndex.push({
+          kind: ev.type === 'smoke' ? 'smoke' : 'molotov',
+          startTick: evStart,
+          endTick: evEnd,
+          x: ex,
+          y: ey,
+          level: elvl,
+        });
+      }
+      const findMatchedExpireTick = (kind, detTick, ux, uy, ulvl) => {
+        if (detTick === null) return null;
+        for (const rec of smokeFireEndIndex) {
+          if (rec.kind !== kind) continue;
+          if (Math.abs(rec.startTick - detTick) > matchTolTicks) continue;
+          if (ux !== null && uy !== null && rec.x !== null && rec.y !== null) {
+            if (isMultiLevel && rec.level !== ulvl) continue;
+            if (Math.hypot(rec.x - ux, rec.y - uy) > 36) continue;
+          }
+          return rec.endTick;
+        }
+        return null;
+      };
       const pushRawUtil = (kind, ux, uy, ulvl) => {
-        if (activeUtility.length >= 8 || ux === null || uy === null) return;
-        const dup = activeUtility.some((a) => a.kind === kind && Math.hypot(a.radarX - ux, a.radarY - uy) <= 18);
+        if (activeUtility.length >= 8 || !isUtilPointNearScene(ux, uy, ulvl)) return;
+        const dup = activeUtility.some((a) => a.kind === kind && (!isMultiLevel || a.level === ulvl) && Math.hypot(a.radarX - ux, a.radarY - uy) <= 18);
         if (!dup) activeUtility.push({ kind, radarX: ux, radarY: uy, level: ulvl, radiusPx: kind === 'smoke' ? 28 : 22 });
       };
       for (const ut of Array.isArray(rawRound.utility_throws) ? rawRound.utility_throws : []) {
         if (!ut || typeof ut !== 'object') continue;
-        const tTick = toFinite(ut.throw_tick);
-        const dTick = toFinite(ut.detonate_tick) ?? tTick;
-        if (tick !== null && tTick !== null) {
-          if (tTick > tick + 64) continue;
-          if (dTick !== null && tick > dTick + activeWinTicks) continue;
-        }
         const sub = normalizeUtilitySubtype(ut.utility_type || ut.subtype);
         const kind = sub === 'smokegrenade' ? 'smoke' : sub === 'molotov_inc' ? 'molotov' : null;
-        if (!kind) continue;
+        const tTick = toFinite(ut.throw_tick ?? ut.tick);
+        const dTick = toFinite(ut.detonate_tick);
+        if (tTick === null && dTick === null) continue;
+        if (!kind) {
+          // Transient utility (flash / he / decoy) never stamped as active lingering cloud
+          const minT = tick - transientBeforeTicks;
+          const maxT = tick + transientAfterTicks;
+          const inWin = (tTick !== null && tTick >= minT && tTick <= maxT) || (dTick !== null && dTick >= minT && dTick <= maxT);
+          if (!inWin) continue;
+          continue;
+        }
         let ux = clampCoord(ut.end_radar_position?.radar_x ?? ut.end_radar_position?.x);
         let uy = clampCoord(ut.end_radar_position?.radar_y ?? ut.end_radar_position?.y);
         let ulvl = normLvl(ut.end_radar_position?.level || ut.level || defaultLevel);
@@ -4867,18 +4938,25 @@
             ulvl = normLvl(wpt.level || ulvl);
           }
         }
+        if (!isUtilPointNearScene(ux, uy, ulvl)) continue;
+        const startT = tTick ?? dTick;
+        const baseDet = dTick ?? tTick;
+        const explicitExpire = toFinite(ut.expire_tick ?? ut.end_tick ?? ut.data?.end_tick ?? ut.data?.expire_tick)
+          ?? findMatchedExpireTick(kind, dTick, ux, uy, ulvl);
+        const expireT = explicitExpire ?? (baseDet + (kind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks));
+        if (tick < startT || tick > expireT) continue;
+        if (dTick !== null && tick < dTick) continue;
         pushRawUtil(kind, ux, uy, ulvl);
       }
-      for (const ev of Array.isArray(rawRound.events) ? rawRound.events : []) {
+      for (const ev of roundEvents) {
         if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
         const sTick = toFinite(ev.tick);
-        const eTick = toFinite(ev.data?.end_tick);
-        if (tick !== null && sTick !== null) {
-          if (sTick > tick) continue;
-          if (eTick !== null && tick > eTick) continue;
-          if (eTick === null && tick > sTick + activeWinTicks) continue;
-        }
+        if (sTick === null) continue;
         const kind = ev.type === 'smoke' ? 'smoke' : 'molotov';
+        const defaultTicks = kind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks;
+        const eTick = toFinite(ev.end_tick ?? ev.expire_tick ?? ev.data?.end_tick ?? ev.data?.expire_tick)
+          ?? (sTick + defaultTicks);
+        if (tick < sTick || tick > eTick) continue;
         let ux = clampCoord(ev.radar_position?.radar_x ?? ev.radar_position?.x);
         let uy = clampCoord(ev.radar_position?.radar_y ?? ev.radar_position?.y);
         let ulvl = normLvl(ev.radar_position?.level || ev.level || defaultLevel);

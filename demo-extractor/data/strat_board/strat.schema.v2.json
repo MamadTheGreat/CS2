@@ -179,6 +179,10 @@
       "type": "string",
       "enum": ["verified", "partial", "template_requires_buy", "unverified"]
     },
+    "patchSource": {
+      "type": "string",
+      "enum": ["frozen_before", "ai_delta", "user"]
+    },
     "coachingStep": {
       "type": "object",
       "additionalProperties": false,
@@ -273,7 +277,9 @@
         "travel_sec": { "type": "number", "minimum": 0, "maximum": 60 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "utilityStampItem": {
@@ -289,7 +295,9 @@
         "radius": { "type": "number", "minimum": 6, "maximum": 120 },
         "phase": { "$ref": "#/$defs/timingPhase" },
         "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
-        "label": { "type": "string", "maxLength": 40 }
+        "label": { "type": "string", "maxLength": 40 },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "tokenItem": {
@@ -314,7 +322,9 @@
         "is_bomb_carrier": { "type": "boolean" },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "textItem": {
@@ -344,7 +354,9 @@
         "state": { "type": "string", "enum": ["dropped", "planted", "carried"] },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "v1Element": {
@@ -387,7 +399,9 @@
         "display_name": { "type": "string", "maxLength": 32 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "sightlineConeItem": {
@@ -411,7 +425,9 @@
         "display_name": { "type": "string", "maxLength": 32 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "timingMarkerItem": {
@@ -431,7 +447,9 @@
         "label": { "type": "string", "minLength": 1, "maxLength": 40 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
-        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "locked": { "type": "boolean" },
+        "patch_source": { "$ref": "#/$defs/patchSource" }
       }
     },
     "layersV2": {

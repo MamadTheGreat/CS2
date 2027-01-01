@@ -442,6 +442,30 @@ function attachV2StepMeta(target, raw) {
     const s = String(raw.side || '').trim().toUpperCase();
     if (s === 'T' || s === 'CT') target.side = s;
   }
+  if (!target.role_tag && typeof raw.role_tag === 'string') {
+    const rt = String(raw.role_tag).trim().toLowerCase();
+    if (['victim', 'killer', 'trade_candidate', 'involved_ally', 'involved_enemy', 'focus'].includes(rt)) {
+      target.role_tag = rt;
+    }
+  }
+  if (typeof raw.locked === 'boolean') {
+    target.locked = raw.locked;
+  }
+  if (typeof raw.patch_source === 'string') {
+    const ps = raw.patch_source.trim().toLowerCase();
+    if (ps === 'frozen_before' || ps === 'ai_delta' || ps === 'user') {
+      target.patch_source = ps;
+    }
+  }
+  if (typeof raw.distance_m === 'number' && Number.isFinite(raw.distance_m) && raw.distance_m >= 0 && raw.distance_m <= 200) {
+    target.distance_m = Math.round(raw.distance_m * 10) / 10;
+  }
+  if (typeof raw.walkable_path_m === 'number' && Number.isFinite(raw.walkable_path_m) && raw.walkable_path_m >= 0 && raw.walkable_path_m <= 300) {
+    target.walkable_path_m = Math.round(raw.walkable_path_m * 10) / 10;
+  }
+  if (typeof raw.travel_sec === 'number' && Number.isFinite(raw.travel_sec) && raw.travel_sec >= 0 && raw.travel_sec <= 60) {
+    target.travel_sec = Math.round(raw.travel_sec * 100) / 100;
+  }
   return target;
 }
 export function sanitizeStratItem(raw) {
@@ -627,6 +651,20 @@ export function normalizeStratDocument(raw = {}) {
     rawLayerVis && typeof rawLayerVis === 'object' && !Array.isArray(rawLayerVis) && !hasForbiddenStratKey(rawLayerVis)
       ? normalizeLayerVisibility(rawLayerVis)
       : null;
+  const rawAiPatchStatus = typeof (src.ai_patch_status ?? src.aiPatchStatus) === 'string'
+    ? String(src.ai_patch_status ?? src.aiPatchStatus).trim().toLowerCase()
+    : '';
+  const aiPatchStatus = ['applied', 'partial', 'rejected', 'unavailable'].includes(rawAiPatchStatus)
+    ? rawAiPatchStatus
+    : '';
+  const rawStrategyChoice = typeof (src.strategy_choice ?? src.strategyChoice) === 'string'
+    ? String(src.strategy_choice ?? src.strategyChoice).trim().toLowerCase()
+    : '';
+  const strategyChoice = ['prevent_victim_death', 'improve_trader_path', 'combined_friendly_fix', 'general_friendly_fix'].includes(rawStrategyChoice)
+    ? rawStrategyChoice
+    : '';
+  const unavailableReason = cleanCoachDiagramText(src.unavailable_reason ?? src.unavailableReason ?? '', 64);
+  const unavailableMessage = cleanCoachDiagramText(src.unavailable_message ?? src.unavailableMessage ?? '', 240);
 
   return {
     schemaVersion: 1,
@@ -646,6 +684,10 @@ export function normalizeStratDocument(raw = {}) {
     ...(layerVisibility ? { layer_visibility: layerVisibility } : {}),
     ...(sourceContext ? { sourceContext } : {}),
     ...(isCoachDraft ? { isCoachDraft: true } : {}),
+    ...(aiPatchStatus ? { ai_patch_status: aiPatchStatus } : {}),
+    ...(strategyChoice ? { strategy_choice: strategyChoice } : {}),
+    ...(unavailableReason ? { unavailable_reason: unavailableReason } : {}),
+    ...(unavailableMessage ? { unavailable_message: unavailableMessage } : {}),
     ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
     ...(groundingReport ? { grounding_report: groundingReport } : {}),
     notes: String(src.notes || '').replace(/[<>]/g, '').trim().slice(0, 600),
@@ -1423,6 +1465,55 @@ export function computeArrowHeadPolygon(pts = [], headLen = 19, headSpreadDeg = 
   return { tip: end, left, right };
 }
 
+export function resolveTokenRoleVisualMeta(it = {}) {
+  const rt = typeof it?.role_tag === 'string' ? it.role_tag.trim().toLowerCase() : '';
+  if (rt === 'victim') {
+    return { roleTag: 'victim', glyph: '✕', isReticle: false, ringAccent: '#f43f5e' };
+  }
+  if (rt === 'killer') {
+    return { roleTag: 'killer', glyph: '⌖', isReticle: true, ringAccent: '#ef4444' };
+  }
+  if (rt === 'trade_candidate') {
+    return { roleTag: 'trade_candidate', glyph: 'TR', isReticle: false, ringAccent: '#22c55e' };
+  }
+  if (rt === 'focus') {
+    return { roleTag: 'focus', glyph: '★', isReticle: false, ringAccent: '#c8f36b' };
+  }
+  if (rt === 'involved_ally') {
+    const slot = String(it?.label || 'AL').trim().slice(0, 3);
+    return { roleTag: 'involved_ally', glyph: slot || 'AL', isReticle: false, ringAccent: null };
+  }
+  if (rt === 'involved_enemy') {
+    const slot = String(it?.label || 'EN').trim().slice(0, 3);
+    return { roleTag: 'involved_enemy', glyph: slot || 'EN', isReticle: false, ringAccent: null };
+  }
+  return { roleTag: '', glyph: String(it?.label || '').trim().slice(0, 4), isReticle: false, ringAccent: null };
+}
+
+export function resolveTokenDisplayNameText(it = {}, maxLen = 15) {
+  const raw = String(it?.display_name || it?.player_label || '').replace(/[<>]/g, '').trim();
+  if (!raw || /^(?:CT|T)[1-5]$/i.test(raw)) return '';
+  if (raw.length <= maxLen) return raw;
+  return `${raw.slice(0, Math.max(4, maxLen - 1)).trim()}…`;
+}
+
+export function isStratItemLockedInAfter(it, boardSide = '') {
+  if (!it || typeof it !== 'object') return false;
+  if (it.locked === true) return true;
+  if (it.patch_source === 'frozen_before') {
+    const rt = String(it.role_tag || '').toLowerCase();
+    if (rt === 'killer' || rt === 'involved_enemy') return true;
+    const itemSide = String(it.side || '').toUpperCase();
+    if (boardSide && (itemSide === 'CT' || itemSide === 'T') && itemSide !== String(boardSide).toUpperCase()) {
+      return true;
+    }
+    if (['smoke', 'flash', 'molotov', 'he', 'bomb', 'utility_vector'].includes(String(it.kind || ''))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function renderStratBoardSvgMarkup(doc, opts = {}) {
   const norm = normalizeStratDocument(doc);
   const levelFilter = norm.level || 'upper';
@@ -1462,11 +1553,31 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       <text x="${x.toFixed(1)}" y="${(y + 3.8).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="800" fill="${esc(col)}">${esc(lbl)}</text>
     </g>`;
   };
+
+  const renderLockBadgeSvg = (cx, cy) => {
+    const x = Math.max(10, Math.min(1014, Number(cx) || 0));
+    const y = Math.max(10, Math.min(1014, Number(cy) || 0));
+    return `<g class="cs2-sb-lock-badge" data-sb-locked="1" style="pointer-events:none">
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.4" fill="rgba(9, 13, 17, 0.95)" stroke="#94a3b8" stroke-width="1.3"></circle>
+      <path d="M${(x - 2.3).toFixed(1)},${(y - 0.6).toFixed(1)} v-1.8 a2.3,2.3 0 0 1 4.6,0 v1.8" fill="none" stroke="#e2e8f0" stroke-width="1.3" stroke-linecap="round"></path>
+      <rect x="${(x - 3.4).toFixed(1)}" y="${(y - 0.5).toFixed(1)}" width="6.8" height="4.8" rx="1.2" fill="#e2e8f0"></rect>
+    </g>`;
+  };
+
   const renderTokenYawAndBombSvg = (it, { isBefore = false, fill = '#f59e0b' } = {}) => {
     let extras = '';
     if (it.yaw_deg !== undefined && Number.isFinite(Number(it.yaw_deg))) {
       const rad = (Number(it.yaw_deg) * Math.PI) / 180;
-      const tipDist = isBefore ? 23 : 24;
+      const fovLen = isBefore ? 70 : 60;
+      const halfCone = (27 * Math.PI) / 180;
+      const fx1 = it.x + Math.cos(rad - halfCone) * fovLen;
+      const fy1 = it.y + Math.sin(rad - halfCone) * fovLen;
+      const fx2 = it.x + Math.cos(rad + halfCone) * fovLen;
+      const fy2 = it.y + Math.sin(rad + halfCone) * fovLen;
+      const conePath = `M${it.x.toFixed(1)},${it.y.toFixed(1)} L${fx1.toFixed(1)},${fy1.toFixed(1)} A${fovLen},${fovLen} 0 0 1 ${fx2.toFixed(1)},${fy2.toFixed(1)} Z`;
+      extras += `<path class="cs2-sb-token-fov" d="${conePath}" fill="${esc(fill)}" fill-opacity="${isBefore ? '0.22' : '0.14'}" stroke="${esc(fill)}" stroke-opacity="${isBefore ? '0.58' : '0.38'}" stroke-width="1.2"${isBefore ? ' stroke-dasharray="4 3"' : ''} style="pointer-events:none"></path>`;
+
+      const tipDist = isBefore ? 24 : 25;
       const baseDist = isBefore ? 14 : 15;
       const wing = 0.42;
       const tx = it.x + Math.cos(rad) * tipDist;
@@ -1475,7 +1586,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       const ly = it.y + Math.sin(rad - wing) * baseDist;
       const rx = it.x + Math.cos(rad + wing) * baseDist;
       const ry = it.y + Math.sin(rad + wing) * baseDist;
-      extras += `<polygon class="cs2-sb-token-yaw" points="${tx.toFixed(1)},${ty.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}" fill="${isBefore ? '#fda4af' : esc(fill)}" stroke="#090d11" stroke-width="1.6" stroke-linejoin="round" style="pointer-events:none"></polygon>`;
+      extras += `<polygon class="cs2-sb-token-yaw" points="${tx.toFixed(1)},${ty.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}" fill="${esc(fill)}" stroke="#090d11" stroke-width="1.6" stroke-linejoin="round" style="pointer-events:none"></polygon>`;
     }
     if (it.is_bomb_carrier) {
       extras += `<g class="cs2-sb-token-c4" style="pointer-events:none">
@@ -1484,6 +1595,44 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       </g>`;
     }
     return extras;
+  };
+
+  const renderTokenRoleInnerSvg = (it, roleMeta, { isBefore = false, ink = '#1b1002' } = {}) => {
+    const x = it.x;
+    const y = it.y;
+    const txtColor = isBefore ? (roleMeta.roleTag === 'victim' ? '#ffe4e6' : roleMeta.roleTag === 'trade_candidate' ? '#dcfce7' : ink) : ink;
+    if (roleMeta.isReticle) {
+      const reticleStroke = isBefore ? '#fecaca' : '#7f1d1d';
+      const innerColor = isBefore ? '#fee2e2' : ink;
+      return `<g class="cs2-sb-role-glyph is-killer" data-sb-role-glyph="killer" style="pointer-events:none">
+        <circle cx="${x}" cy="${y}" r="8.2" fill="none" stroke="${reticleStroke}" stroke-width="1.5"></circle>
+        <line x1="${(x - 11).toFixed(1)}" y1="${y}" x2="${(x - 5.2).toFixed(1)}" y2="${y}" stroke="${reticleStroke}" stroke-width="1.5" stroke-linecap="round"></line>
+        <line x1="${(x + 5.2).toFixed(1)}" y1="${y}" x2="${(x + 11).toFixed(1)}" y2="${y}" stroke="${reticleStroke}" stroke-width="1.5" stroke-linecap="round"></line>
+        <line x1="${x}" y1="${(y - 11).toFixed(1)}" x2="${x}" y2="${(y - 5.2).toFixed(1)}" stroke="${reticleStroke}" stroke-width="1.5" stroke-linecap="round"></line>
+        <line x1="${x}" y1="${(y + 5.2).toFixed(1)}" x2="${x}" y2="${(y + 11).toFixed(1)}" stroke="${reticleStroke}" stroke-width="1.5" stroke-linecap="round"></line>
+        <text x="${x}" y="${(y + 3.6).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="${esc(innerColor)}">${esc(roleMeta.glyph)}</text>
+      </g>`;
+    }
+    const fontSize = roleMeta.roleTag === 'victim'
+      ? '13.5'
+      : roleMeta.roleTag === 'trade_candidate'
+        ? '11.2'
+        : (roleMeta.glyph.length > 2 ? '10.2' : '12');
+    const glyphAttr = roleMeta.roleTag ? ` data-sb-role-glyph="${esc(roleMeta.roleTag)}"` : '';
+    return `<text class="cs2-sb-token-glyph" x="${x}" y="${(y + 4.3).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="${fontSize}" font-weight="900" fill="${esc(txtColor)}"${glyphAttr}>${esc(roleMeta.glyph)}</text>`;
+  };
+
+  const renderTokenNamePillSvg = (it, { isBefore = false, fill = '#f59e0b', yOffset = 22 } = {}) => {
+    const nameTxt = resolveTokenDisplayNameText(it, 15);
+    if (!nameTxt) return '';
+    const w = Math.max(40, Math.min(138, nameTxt.length * 6.9 + 14));
+    const cx = Math.max(w / 2 + 6, Math.min(1024 - w / 2 - 6, it.x));
+    const topY = Math.min(996, it.y + yOffset);
+    const pillStroke = isBefore ? 'rgba(251, 113, 133, 0.72)' : fill;
+    return `<g class="cs2-sb-token-name" data-sb-display-name="${esc(it.display_name || it.player_label || nameTxt)}" style="pointer-events:none">
+      <rect x="${(cx - w / 2).toFixed(1)}" y="${topY.toFixed(1)}" width="${w.toFixed(1)}" height="17" rx="5.5" fill="rgba(7, 11, 16, 0.90)" stroke="${esc(pillStroke)}" stroke-opacity="0.78" stroke-width="1.2"></rect>
+      <text class="cs2-sb-token-name-text" x="${cx.toFixed(1)}" y="${(topY + 12.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.8" font-weight="800" fill="#f8fafc" stroke="#070b10" stroke-width="2.6" paint-order="stroke fill">${esc(nameTxt)}</text>
+    </g>`;
   };
 
   const renderArrowMarkup = (arrow, isSelected = false, isDraft = false, isBefore = false, isHl = false) => {
@@ -1523,38 +1672,54 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
           <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#fecdd3" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${st.glyph}</text>
         </g>`;
       }
-      return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
+      const utilLocked = isStratItemLockedInAfter(it, norm.side);
+      return `<g class="cs2-sb-item cs2-sb-util is-${esc(it.kind)}${utilLocked ? ' is-locked' : ''}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${utilLocked ? ' data-sb-locked="1"' : ''}${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="${rad + 7}" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        ${utilLocked ? `<circle cx="${it.x}" cy="${it.y}" r="${rad + 3.5}" fill="none" stroke="rgba(148, 163, 184, 0.7)" stroke-width="1.3" stroke-dasharray="3 2"></circle>` : ''}
         <circle cx="${it.x}" cy="${it.y}" r="${rad}" fill="${st.fill}" stroke="${st.stroke}" stroke-width="2.8" ${it.kind === 'smoke' ? 'stroke-dasharray="7 4"' : ''}></circle>
         <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="13" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3.5" paint-order="stroke fill">${st.glyph}</text>
+        ${utilLocked ? renderLockBadgeSvg(it.x + rad * 0.72, it.y - rad * 0.72) : ''}
       </g>`;
     }
 
     if (it.kind === 'token') {
       const isCt = it.side === 'CT';
       const fill = isCt ? '#0ea5e9' : '#f59e0b';
+      const roleMeta = resolveTokenRoleVisualMeta(it);
+      const roleAttr = roleMeta.roleTag ? ` data-sb-role-tag="${esc(roleMeta.roleTag)}"` : '';
+      const hasNamePill = Boolean(resolveTokenDisplayNameText(it, 15));
       if (isBefore) {
-        return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'} is-before" data-sb-item-id="${esc(it.id)}">
+        const beforeBodyFill = isCt ? 'rgba(14, 165, 233, 0.34)' : 'rgba(245, 158, 11, 0.34)';
+        const beforeInk = isCt ? '#e0f2fe' : '#fef3c7';
+        const beforeAccentStroke = roleMeta.ringAccent || '#fda4af';
+        return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'} is-before" data-sb-item-id="${esc(it.id)}"${roleAttr}>
           ${renderTokenYawAndBombSvg(it, { isBefore: true, fill })}
-          <circle cx="${it.x}" cy="${it.y}" r="19" fill="none" stroke="#fb7185" stroke-width="2.2" stroke-dasharray="4 3"></circle>
-          <circle cx="${it.x}" cy="${it.y}" r="15" fill="rgba(15, 23, 42, 0.88)" stroke="#fda4af" stroke-width="2.2"></circle>
-          <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="11.5" font-weight="800" fill="#fecdd3">${esc(it.label)}</text>
+          <circle cx="${it.x}" cy="${it.y}" r="19.5" fill="none" stroke="#fb7185" stroke-width="2.1" stroke-dasharray="4 3"></circle>
+          <circle cx="${it.x}" cy="${it.y}" r="15" fill="${beforeBodyFill}" stroke="${fill}" stroke-width="2.4"></circle>
+          <circle cx="${it.x}" cy="${it.y}" r="15" fill="none" stroke="${esc(beforeAccentStroke)}" stroke-width="1.1" stroke-opacity="0.72"></circle>
+          ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: true, ink: beforeInk })}
+          ${renderTokenNamePillSvg(it, { isBefore: true, fill, yOffset: 24 })}
         </g>`;
       }
       const ink = isCt ? '#031521' : '#1b1002';
-      const roleMeta = (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
-      const roleBadgeSvg = roleMeta
-        ? `<g class="cs2-sb-role-badge" data-sb-role-badge="${esc(roleMeta.id)}" style="pointer-events:none">
-            <rect x="${(it.x - 16).toFixed(1)}" y="${(it.y + 16).toFixed(1)}" width="32" height="14" rx="5" fill="#090d11" stroke="${esc(roleMeta.color)}" stroke-width="1.3"></rect>
-            <text x="${it.x}" y="${(it.y + 26.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8.6" font-weight="900" fill="${esc(roleMeta.color)}">${esc(roleMeta.badge)}</text>
+      const lockedAfter = isStratItemLockedInAfter(it, norm.side);
+      const roleMetaClub = (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
+      const roleBadgeY = hasNamePill ? it.y + 42 : it.y + 16;
+      const roleBadgeSvg = roleMetaClub
+        ? `<g class="cs2-sb-role-badge" data-sb-role-badge="${esc(roleMetaClub.id)}" style="pointer-events:none">
+            <rect x="${(it.x - 16).toFixed(1)}" y="${roleBadgeY.toFixed(1)}" width="32" height="14" rx="5" fill="#090d11" stroke="${esc(roleMetaClub.color)}" stroke-width="1.3"></rect>
+            <text x="${it.x}" y="${(roleBadgeY + 10.2).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="8.6" font-weight="900" fill="${esc(roleMetaClub.color)}">${esc(roleMetaClub.badge)}</text>
           </g>`
         : '';
-      return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
+      return `<g class="cs2-sb-item cs2-sb-token is-${isCt ? 'ct' : 't'}${lockedAfter ? ' is-locked' : ''}${isSel ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}" data-sb-item-id="${esc(it.id)}"${roleAttr}${lockedAfter ? ' data-sb-locked="1"' : ''}${it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         ${isSel ? `<circle cx="${it.x}" cy="${it.y}" r="22" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-dasharray="5 3"></circle>` : ''}
+        ${lockedAfter ? `<circle cx="${it.x}" cy="${it.y}" r="20" fill="none" stroke="rgba(148, 163, 184, 0.72)" stroke-width="1.4" stroke-dasharray="3 2"></circle>` : ''}
         ${renderTokenYawAndBombSvg(it, { isBefore: false, fill })}
         <circle cx="${it.x}" cy="${it.y}" r="16" fill="${fill}" stroke="#090d11" stroke-width="3"></circle>
-        <text x="${it.x}" y="${(it.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="${ink}">${esc(it.label)}</text>
+        ${renderTokenRoleInnerSvg(it, roleMeta, { isBefore: false, ink })}
+        ${renderTokenNamePillSvg(it, { isBefore: false, fill, yOffset: 22 })}
         ${roleBadgeSvg}
+        ${lockedAfter ? renderLockBadgeSvg(it.x + 13, it.y - 13) : ''}
       </g>`;
     }
 
@@ -1572,9 +1737,11 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     }
     if (it.kind === 'bomb') {
       const fill = it.state === 'planted' ? '#ef4444' : '#f59e0b';
-      return `<g class="cs2-sb-item cs2-sb-bomb${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
+      const bombLocked = !isBefore && isStratItemLockedInAfter(it, norm.side);
+      return `<g class="cs2-sb-item cs2-sb-bomb${bombLocked ? ' is-locked' : ''}${isHl ? ' is-highlighted' : ''}${isBefore ? ' is-before' : ''}" data-sb-item-id="${esc(it.id)}"${bombLocked ? ' data-sb-locked="1"' : ''}${!isBefore && it.step_order ? ` data-sb-step-order="${esc(String(it.step_order))}"` : ''}>
         <rect x="${(it.x - 11).toFixed(1)}" y="${(it.y - 11).toFixed(1)}" width="22" height="22" rx="5" fill="${fill}" stroke="#090d11" stroke-width="2.2"></rect>
         <text x="${it.x}" y="${(it.y + 4).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="10.5" font-weight="900" fill="#090d11">C4</text>
+        ${bombLocked ? renderLockBadgeSvg(it.x + 11, it.y - 11) : ''}
       </g>`;
     }
     return '';
@@ -1600,13 +1767,16 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       ? renderPhaseBadgeSvg(u.phase, u.offset_sec, u.landing.x, u.landing.y - u.radius - 13)
       : '';
     const isHl = !isDraft && !isBeforeVec && isItemHl(u);
-    return `<g class="cs2-sb-item cs2-sb-util-vec${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBeforeVec ? ' is-before' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}"${!isDraft && !isBeforeVec && u.step_order ? ` data-sb-step-order="${esc(String(u.step_order))}"` : ''} opacity="${vecOpacity}">
+    const vecLocked = !isDraft && !isBeforeVec && isStratItemLockedInAfter({ ...u, kind: 'utility_vector' }, norm.side);
+    return `<g class="cs2-sb-item cs2-sb-util-vec${vecLocked ? ' is-locked' : ''}${isSelected ? ' is-selected' : ''}${isHl ? ' is-highlighted' : ''}${isDraft ? ' is-draft' : ''}${isBeforeVec ? ' is-before' : ''}" data-sb-item-id="${esc(u.id || 'draft-uvec')}"${vecLocked ? ' data-sb-locked="1"' : ''}${!isDraft && !isBeforeVec && u.step_order ? ` data-sb-step-order="${esc(String(u.step_order))}"` : ''} opacity="${vecOpacity}">
       <line x1="${u.origin.x}" y1="${u.origin.y}" x2="${u.landing.x}" y2="${u.landing.y}" stroke="${esc(strokeCol)}" stroke-width="${isSelected ? 3.2 : 2.4}" stroke-dasharray="6 5" opacity="0.9"></line>
       <circle cx="${u.origin.x}" cy="${u.origin.y}" r="${isSelected || isDraft ? 7 : 5.5}" fill="#090d11" stroke="${esc(strokeCol)}" stroke-width="2"></circle>
       ${isSelected ? `<circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius + 6}" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="5 3"></circle>` : ''}
+      ${vecLocked ? `<circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius + 3.5}" fill="none" stroke="rgba(148, 163, 184, 0.7)" stroke-width="1.3" stroke-dasharray="3 2"></circle>` : ''}
       <circle cx="${u.landing.x}" cy="${u.landing.y}" r="${u.radius}" fill="${st.fill}" stroke="${esc(strokeCol)}" stroke-width="2.4" stroke-dasharray="${u.grenade === 'smoke' ? '7 4' : 'none'}"></circle>
       <text x="${u.landing.x}" y="${(u.landing.y + 4.5).toFixed(1)}" text-anchor="middle" direction="ltr" font-size="12" font-weight="900" fill="#f8fafc" stroke="rgba(7,12,17,0.92)" stroke-width="3" paint-order="stroke fill">${esc(st.glyph)}</text>
       ${phaseSvg}
+      ${vecLocked ? renderLockBadgeSvg(u.landing.x + u.radius * 0.72, u.landing.y - u.radius * 0.72) : ''}
     </g>`;
   };
 
@@ -1747,6 +1917,31 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
     ? norm.items.filter((it) => !it.level || it.level === levelFilter)
     : [];
 
+  const drawLockBadge2D = (cx, cy) => {
+    const x = Math.max(10, Math.min(size - 10, Number(cx) || 0));
+    const y = Math.max(10, Math.min(size - 10, Number(cy) || 0));
+    ctx.save();
+    ctx.setLineDash?.([]);
+    ctx.beginPath();
+    ctx.arc(x, y, 7.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(9, 13, 17, 0.95)';
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y - 0.6, 2.3, Math.PI, 0, false);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x - 3.4, y - 0.5, 6.8, 4.8, 1.2);
+    else ctx.rect(x - 3.4, y - 0.5, 6.8, 4.8);
+    ctx.fill();
+    ctx.restore();
+  };
+
   const drawItems2D = (list, { isBefore = false } = {}) => {
     for (const it of list) {
       if (it.kind === 'arrow' && it.points.length >= 2) {
@@ -1807,8 +2002,18 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       } else if (it.kind === 'smoke' || it.kind === 'flash' || it.kind === 'molotov' || it.kind === 'he') {
         const st = UTILITY_STYLE[it.kind];
         const rad = Number.isFinite(Number(it.radius)) ? Math.max(12, Math.min(60, Number(it.radius))) : st.r;
+        const utilLocked = !isBefore && isStratItemLockedInAfter(it, norm.side);
         ctx.save();
         if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        if (utilLocked) {
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, rad + 3.5, 0, Math.PI * 2);
+          ctx.setLineDash?.([3, 2]);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.setLineDash?.([]);
+        }
         ctx.beginPath();
         ctx.arc(it.x, it.y, isBefore ? rad + 2 : rad, 0, Math.PI * 2);
         ctx.fillStyle = isBefore ? 'rgba(251, 113, 133, 0.14)' : st.fill;
@@ -1826,15 +2031,38 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.strokeText(st.glyph, it.x, it.y);
         ctx.fillStyle = isBefore ? '#fecdd3' : '#f8fafc';
         ctx.fillText(st.glyph, it.x, it.y);
+        if (utilLocked) drawLockBadge2D(it.x + rad * 0.72, it.y - rad * 0.72);
         ctx.restore();
       } else if (it.kind === 'token') {
         const isCt = it.side === 'CT';
         const tokFill = isCt ? '#0ea5e9' : '#f59e0b';
+        const roleMeta = resolveTokenRoleVisualMeta(it);
+        const nameTxt = resolveTokenDisplayNameText(it, 15);
+        const lockedAfter = !isBefore && isStratItemLockedInAfter(it, norm.side);
+        const baseAlpha = isBefore ? (compareMode === 'overlay' ? 0.72 : 0.96) : 1;
         ctx.save();
-        if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
+        ctx.globalAlpha = baseAlpha;
         if (it.yaw_deg !== undefined && Number.isFinite(Number(it.yaw_deg))) {
           const rad = (Number(it.yaw_deg) * Math.PI) / 180;
-          const tipDist = isBefore ? 23 : 24;
+          const fovLen = isBefore ? 70 : 60;
+          const halfCone = (27 * Math.PI) / 180;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(it.x, it.y);
+          ctx.arc(it.x, it.y, fovLen, rad - halfCone, rad + halfCone, false);
+          ctx.closePath();
+          ctx.globalAlpha = baseAlpha * (isBefore ? 0.22 : 0.14);
+          ctx.fillStyle = tokFill;
+          ctx.fill();
+          ctx.globalAlpha = baseAlpha * (isBefore ? 0.58 : 0.38);
+          if (isBefore) ctx.setLineDash?.([4, 3]);
+          ctx.strokeStyle = tokFill;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.setLineDash?.([]);
+          ctx.restore();
+
+          const tipDist = isBefore ? 24 : 25;
           const baseDist = isBefore ? 14 : 15;
           const wing = 0.42;
           ctx.beginPath();
@@ -1842,7 +2070,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.lineTo(it.x + Math.cos(rad - wing) * baseDist, it.y + Math.sin(rad - wing) * baseDist);
           ctx.lineTo(it.x + Math.cos(rad + wing) * baseDist, it.y + Math.sin(rad + wing) * baseDist);
           ctx.closePath();
-          ctx.fillStyle = isBefore ? '#fda4af' : tokFill;
+          ctx.fillStyle = tokFill;
           ctx.strokeStyle = '#090d11';
           ctx.lineWidth = 1.6;
           ctx.fill();
@@ -1850,25 +2078,93 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         }
         if (isBefore) {
           ctx.beginPath();
-          ctx.arc(it.x, it.y, 19, 0, Math.PI * 2);
+          ctx.arc(it.x, it.y, 19.5, 0, Math.PI * 2);
           ctx.setLineDash?.([4, 3]);
           ctx.strokeStyle = '#fb7185';
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.1;
           ctx.stroke();
           ctx.setLineDash?.([]);
+
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, 15, 0, Math.PI * 2);
+          ctx.fillStyle = isCt ? 'rgba(14, 165, 233, 0.34)' : 'rgba(245, 158, 11, 0.34)';
+          ctx.fill();
+          ctx.strokeStyle = tokFill;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          ctx.save();
+          ctx.globalAlpha = baseAlpha * 0.72;
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, 15, 0, Math.PI * 2);
+          ctx.strokeStyle = roleMeta.ringAccent || '#fda4af';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          if (lockedAfter) {
+            ctx.beginPath();
+            ctx.arc(it.x, it.y, 20, 0, Math.PI * 2);
+            ctx.setLineDash?.([3, 2]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.setLineDash?.([]);
+          }
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, 16, 0, Math.PI * 2);
+          ctx.fillStyle = tokFill;
+          ctx.fill();
+          ctx.strokeStyle = '#090d11';
+          ctx.lineWidth = 3;
+          ctx.stroke();
         }
-        ctx.beginPath();
-        ctx.arc(it.x, it.y, isBefore ? 15 : 16, 0, Math.PI * 2);
-        ctx.fillStyle = isBefore ? 'rgba(15, 23, 42, 0.88)' : tokFill;
-        ctx.fill();
-        ctx.strokeStyle = isBefore ? '#fda4af' : '#090d11';
-        ctx.lineWidth = isBefore ? 2.2 : 3;
-        ctx.stroke();
-        ctx.fillStyle = isBefore ? '#fecdd3' : (isCt ? '#031521' : '#1b1002');
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(it.label, it.x, it.y);
+
+        const beforeInk = isCt ? '#e0f2fe' : '#fef3c7';
+        const baseInk = isBefore ? beforeInk : (isCt ? '#031521' : '#1b1002');
+        const txtColor = isBefore
+          ? (roleMeta.roleTag === 'victim' ? '#ffe4e6' : roleMeta.roleTag === 'trade_candidate' ? '#dcfce7' : baseInk)
+          : baseInk;
+
+        if (roleMeta.isReticle) {
+          const reticleStroke = isBefore ? '#fecaca' : '#7f1d1d';
+          const innerColor = isBefore ? '#fee2e2' : baseInk;
+          ctx.save();
+          ctx.strokeStyle = reticleStroke;
+          ctx.lineWidth = 1.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, 8.2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(it.x - 11, it.y);
+          ctx.lineTo(it.x - 5.2, it.y);
+          ctx.moveTo(it.x + 5.2, it.y);
+          ctx.lineTo(it.x + 11, it.y);
+          ctx.moveTo(it.x, it.y - 11);
+          ctx.lineTo(it.x, it.y - 5.2);
+          ctx.moveTo(it.x, it.y + 5.2);
+          ctx.lineTo(it.x, it.y + 11);
+          ctx.stroke();
+          ctx.fillStyle = innerColor;
+          ctx.font = 'bold 10.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(roleMeta.glyph, it.x, it.y);
+          ctx.restore();
+        } else {
+          const glyphPx = roleMeta.roleTag === 'victim'
+            ? 13.5
+            : roleMeta.roleTag === 'trade_candidate'
+              ? 11.2
+              : (roleMeta.glyph.length > 2 ? 10.2 : 12);
+          ctx.fillStyle = txtColor;
+          ctx.font = `bold ${glyphPx}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(roleMeta.glyph, it.x, it.y);
+        }
+
         if (it.is_bomb_carrier) {
           ctx.fillStyle = '#f59e0b';
           ctx.strokeStyle = '#090d11';
@@ -1880,22 +2176,55 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
           ctx.stroke();
           ctx.fillStyle = '#090d11';
           ctx.font = 'bold 7.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
           ctx.fillText('C4', it.x + 14.5, it.y + 13.2);
         }
-        const roleMeta = !isBefore && (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
-        if (roleMeta) {
-          ctx.fillStyle = '#090d11';
-          ctx.strokeStyle = roleMeta.color;
-          ctx.lineWidth = 1.4;
+
+        if (nameTxt) {
+          ctx.save();
+          ctx.font = 'bold 10.8px sans-serif';
+          const measuredW = typeof ctx.measureText === 'function' ? ctx.measureText(nameTxt).width : nameTxt.length * 6.9;
+          const pw = Math.max(40, Math.min(138, Math.max(nameTxt.length * 6.9, measuredW) + 14));
+          const cx = Math.max(pw / 2 + 6, Math.min(size - pw / 2 - 6, it.x));
+          const topY = Math.min(996, it.y + (isBefore ? 24 : 22));
+          ctx.fillStyle = 'rgba(7, 11, 16, 0.90)';
+          ctx.strokeStyle = isBefore ? 'rgba(251, 113, 133, 0.72)' : tokFill;
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          if (typeof ctx.roundRect === 'function') ctx.roundRect(it.x - 16, it.y + 16, 32, 14, 5);
-          else ctx.rect(it.x - 16, it.y + 16, 32, 14);
+          if (typeof ctx.roundRect === 'function') ctx.roundRect(cx - pw / 2, topY, pw, 17, 5.5);
+          else ctx.rect(cx - pw / 2, topY, pw, 17);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = roleMeta.color;
-          ctx.font = 'bold 8.6px sans-serif';
-          ctx.fillText(roleMeta.badge, it.x, it.y + 23.2);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.strokeStyle = '#070b10';
+          ctx.lineWidth = 2.6;
+          ctx.strokeText(nameTxt, cx, topY + 8.5);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(nameTxt, cx, topY + 8.5);
+          ctx.restore();
         }
+
+        const roleMetaClub = !isBefore && (opts.clubMode || norm.scope === 'club') && it.role ? STRAT_CLUB_ROLE_META[it.role] : null;
+        if (roleMetaClub) {
+          const roleBadgeY = nameTxt ? it.y + 42 : it.y + 16;
+          ctx.fillStyle = '#090d11';
+          ctx.strokeStyle = roleMetaClub.color;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') ctx.roundRect(it.x - 16, roleBadgeY, 32, 14, 5);
+          else ctx.rect(it.x - 16, roleBadgeY, 32, 14);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = roleMetaClub.color;
+          ctx.font = 'bold 8.6px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(roleMetaClub.badge, it.x, roleBadgeY + 7.2);
+        }
+
+        if (lockedAfter) drawLockBadge2D(it.x + 13, it.y - 13);
         ctx.restore();
       } else if (it.kind === 'text') {
         ctx.save();
@@ -1918,6 +2247,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.fillText(it.text, it.x, it.y);
         ctx.restore();
       } else if (it.kind === 'bomb') {
+        const bombLocked = !isBefore && isStratItemLockedInAfter(it, norm.side);
         ctx.save();
         if (isBefore) ctx.globalAlpha = compareMode === 'overlay' ? 0.72 : 0.96;
         ctx.fillStyle = it.state === 'planted' ? '#ef4444' : '#f59e0b';
@@ -1933,6 +2263,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('C4', it.x, it.y);
+        if (bombLocked) drawLockBadge2D(it.x + 11, it.y - 11);
         ctx.restore();
       }
     }
@@ -1978,6 +2309,7 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       }
       const st = UTILITY_STYLE[u.grenade] || UTILITY_STYLE.smoke;
       const strokeCol = isBef && compareMode === 'overlay' ? '#fb7185' : st.stroke;
+      const vecLocked = !isBef && isStratItemLockedInAfter({ ...u, kind: 'utility_vector' }, norm.side);
       ctx.save();
       if (isBef && compareMode === 'overlay') ctx.globalAlpha = 0.68;
       ctx.setLineDash?.([6, 5]);
@@ -1993,18 +2325,33 @@ export function drawStratStateToCanvas2D(ctx, doc, bgImg = null, opts = {}) {
       ctx.fillStyle = '#090d11';
       ctx.fill();
       ctx.stroke();
+      if (vecLocked) {
+        ctx.beginPath();
+        ctx.arc(u.landing.x, u.landing.y, u.radius + 3.5, 0, Math.PI * 2);
+        ctx.setLineDash?.([3, 2]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+        ctx.setLineDash?.([]);
+      }
       if (u.grenade === 'smoke') ctx.setLineDash?.([7, 4]);
       ctx.beginPath();
       ctx.arc(u.landing.x, u.landing.y, u.radius, 0, Math.PI * 2);
       ctx.fillStyle = st.fill;
       ctx.fill();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
       ctx.setLineDash?.([]);
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(7,12,17,0.92)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(st.glyph, u.landing.x, u.landing.y);
       ctx.fillStyle = '#f8fafc';
       ctx.fillText(st.glyph, u.landing.x, u.landing.y);
+      if (vecLocked) drawLockBadge2D(u.landing.x + u.radius * 0.72, u.landing.y - u.radius * 0.72);
       if (!isBef && (u.phase || u.offset_sec !== undefined)) {
         const pLbl = formatPhaseOffsetLabel(u.phase, u.offset_sec);
         if (pLbl) {
@@ -2281,24 +2628,93 @@ function normalizeStepSide(val) {
   return s === 'CT' || s === 'T' ? s : '';
 }
 
-function renderStepActorBadgeHtml(st) {
+function isGenericPlayerSlotCode(val) {
+  return /^(?:CT|T)[1-5]$/i.test(String(val || '').trim());
+}
+
+function formatStepRoleTagLabel(roleTag, isFa, locale = getLocale()) {
+  const rt = String(roleTag || '').trim().toLowerCase();
+  if (!rt) return null;
+  if (rt === 'victim') {
+    return { glyph: '✕', text: trBoard(locale, 'stratBoard.roleTagVictim', isFa ? 'قربانی' : 'Victim'), cls: 'is-victim' };
+  }
+  if (rt === 'killer') {
+    return { glyph: '⌖', text: trBoard(locale, 'stratBoard.roleTagKiller', isFa ? 'قاتل' : 'Killer'), cls: 'is-killer' };
+  }
+  if (rt === 'trade_candidate') {
+    return { glyph: 'TR', text: trBoard(locale, 'stratBoard.roleTagTrader', isFa ? 'یار تریدر' : 'Trader'), cls: 'is-trader' };
+  }
+  if (rt === 'focus') {
+    return { glyph: '★', text: trBoard(locale, 'stratBoard.roleTagFocus', isFa ? 'بازیکن هدف' : 'Focus'), cls: 'is-focus' };
+  }
+  if (rt === 'involved_ally') {
+    return { glyph: '', text: trBoard(locale, 'stratBoard.roleTagAlly', isFa ? 'هم‌تیمی' : 'Ally'), cls: 'is-ally' };
+  }
+  if (rt === 'involved_enemy') {
+    return { glyph: '', text: trBoard(locale, 'stratBoard.roleTagEnemy', isFa ? 'حریف' : 'Enemy'), cls: 'is-enemy' };
+  }
+  return null;
+}
+
+function buildSlotDisplayNameMap(doc = {}) {
+  const map = new Map();
+  const lists = [
+    Array.isArray(doc?.beforeItems) ? doc.beforeItems : [],
+    Array.isArray(doc?.items) ? doc.items : [],
+    Array.isArray(doc?.layers?.actual) ? doc.layers.actual : [],
+    Array.isArray(doc?.layers?.suggested) ? doc.layers.suggested : [],
+  ];
+  for (const list of lists) {
+    for (const it of list) {
+      if (!it || typeof it !== 'object' || it.kind !== 'token') continue;
+      const slot = cleanStepText(it.label || it.actor_label, 16).toUpperCase();
+      const name = cleanStepText(it.display_name || it.player_label, 32);
+      if (isGenericPlayerSlotCode(slot) && name && !isGenericPlayerSlotCode(name) && !map.has(slot)) {
+        map.set(slot, name);
+      }
+    }
+  }
+  return map;
+}
+
+function replaceStepSlotPlaceholders(text, slotMap) {
+  const raw = String(text || '');
+  if (!raw || !slotMap || !slotMap.size) return raw;
+  return raw.replace(/\b(CT[1-5]|T[1-5])\b/gi, (match) => {
+    const key = match.toUpperCase();
+    return slotMap.get(key) || match;
+  });
+}
+
+function renderStepActorBadgeHtml(st, opts = {}) {
   if (!st || typeof st !== 'object') return '';
+  const locale = opts.locale || getLocale();
+  const isFa = opts.isFa !== undefined ? Boolean(opts.isFa) : locale === 'fa';
   const actorLabel = cleanStepText(st.actorLabel, 24);
   const displayName = cleanStepText(st.displayName, 32);
   const side = normalizeStepSide(st.side);
-  const parts = [];
-  if (actorLabel) parts.push(actorLabel);
-  if (displayName && displayName.toLowerCase() !== actorLabel.toLowerCase()) {
-    parts.push(displayName);
-  }
-  if (!parts.length && !side) return '';
-  const labelText = parts.join(' · ') || side;
+  const primaryName = displayName && !isGenericPlayerSlotCode(displayName)
+    ? displayName
+    : actorLabel && !isGenericPlayerSlotCode(actorLabel)
+      ? actorLabel
+      : actorLabel;
+  const roleTagMeta = formatStepRoleTagLabel(st.roleTag, isFa, locale);
+  if (!primaryName && !side && !roleTagMeta) return '';
   const sideCls = side === 'CT' ? ' is-ct' : side === 'T' ? ' is-t' : ' is-neutral';
+  const sideChip = side
+    ? `<span class="sb-step-side-chip ${side === 'CT' ? 'is-ct' : 'is-t'}" dir="ltr">${esc(side)}</span>`
+    : '';
+  const nameHtml = primaryName
+    ? `<span class="sb-step-actor-name" dir="auto">${esc(primaryName)}</span>`
+    : '';
+  const roleTagChip = roleTagMeta
+    ? `<span class="sb-step-actor-role-tag ${roleTagMeta.cls}" data-sb-step-role-tag="${esc(st.roleTag)}" dir="${isFa ? 'rtl' : 'ltr'}">${roleTagMeta.glyph ? `<span aria-hidden="true">${esc(roleTagMeta.glyph)}</span> ` : ''}${esc(roleTagMeta.text)}</span>`
+    : '';
   const roleMeta = st.role ? getClubRoleMeta(st.role) : null;
   const roleChip = roleMeta
-    ? ` <span class="sb-step-actor-role">${esc(roleMeta.badge)}</span>`
+    ? `<span class="sb-step-actor-role" dir="ltr">${esc(roleMeta.badge)}</span>`
     : '';
-  return `<span class="sb-step-actor-badge${sideCls}" dir="ltr"${side ? ` data-sb-step-side="${esc(side)}"` : ''}>${esc(labelText)}${roleChip}</span>`;
+  return `<span class="sb-step-actor-badge${sideCls}" dir="${isFa ? 'rtl' : 'ltr'}"${side ? ` data-sb-step-side="${esc(side)}"` : ''}>${sideChip}${nameHtml}${roleTagChip}${roleChip}</span>`;
 }
 
 function formatStepTelemetrySuffix(st) {
@@ -2321,6 +2737,10 @@ export function extractBoardCoachSteps(doc = {}) {
   const timingArr = Array.isArray(norm.timingItems) ? norm.timingItems : [];
   const pool = [...itemsArr, ...utilityArr, ...sightlineArr, ...timingArr];
   const boardTokens = itemsArr.filter((it) => it && it.kind === 'token');
+  const beforeTokens = Array.isArray(norm.beforeItems)
+    ? norm.beforeItems.filter((it) => it && it.kind === 'token')
+    : [];
+  const slotDisplayMap = buildSlotDisplayNameMap(norm);
 
   const summarySteps = Array.isArray(norm.coaching_summary?.steps) ? norm.coaching_summary.steps : [];
   const summaryStepByOrder = new Map();
@@ -2332,14 +2752,15 @@ export function extractBoardCoachSteps(doc = {}) {
     }
   }
 
-  const findMatchingTokens = ({ actorId = '', actorLabel = '', displayName = '', side = '' } = {}) => {
+  const findMatchingTokens = ({ actorId = '', actorLabel = '', displayName = '', side = '' } = {}, includeBefore = false) => {
     const wantId = cleanStepText(actorId, 64).toLowerCase();
     const wantLbl = cleanStepText(actorLabel, 24).toLowerCase();
     const wantName = cleanStepText(displayName, 32).toLowerCase();
     const wantSide = normalizeStepSide(side);
     if (!wantId && !wantLbl && !wantName) return [];
     const matched = [];
-    for (const tok of boardTokens) {
+    const candidates = includeBefore ? [...boardTokens, ...beforeTokens] : boardTokens;
+    for (const tok of candidates) {
       const tokSide = normalizeStepSide(tok.side);
       if (wantSide && tokSide && tokSide !== wantSide) continue;
       const tActorId = cleanStepText(tok.actor_id, 64).toLowerCase();
@@ -2349,7 +2770,7 @@ export function extractBoardCoachSteps(doc = {}) {
         (wantId && (tActorId === wantId || tLabel === wantId)) ||
         (wantLbl && (tLabel === wantLbl || tActorId === wantLbl)) ||
         (wantName && (tDisplay === wantName || tLabel === wantName));
-      if (hit) matched.push(tok);
+      if (hit) matched.push({ tok, isBeforeToken: !boardTokens.includes(tok) });
     }
     return matched;
   };
@@ -2362,7 +2783,15 @@ export function extractBoardCoachSteps(doc = {}) {
       entry.actorLabel = cleanStepText(rawLbl, 24);
     }
     if (!entry.displayName) {
-      entry.displayName = cleanStepText(source.display_name || source.player_label, 32);
+      const candName = cleanStepText(source.display_name || source.player_label, 32);
+      if (candName && !isGenericPlayerSlotCode(candName)) {
+        entry.displayName = candName;
+      } else if (entry.actorLabel && isGenericPlayerSlotCode(entry.actorLabel)) {
+        entry.displayName = slotDisplayMap.get(entry.actorLabel.toUpperCase()) || '';
+      }
+    }
+    if (!entry.roleTag && typeof (source.role_tag ?? source.roleTag) === 'string') {
+      entry.roleTag = cleanStepText(source.role_tag ?? source.roleTag, 32).toLowerCase();
     }
     if (!entry.side) {
       entry.side = normalizeStepSide(source.side);
@@ -2382,7 +2811,7 @@ export function extractBoardCoachSteps(doc = {}) {
     if (!it || typeof it !== 'object') continue;
     const rawStep = Number(it.step_order);
     const hasStep = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10;
-    const reason = cleanStepText(it.reason, 180);
+    const reason = replaceStepSlotPlaceholders(cleanStepText(it.reason, 180), slotDisplayMap);
     if (!hasStep && !reason) continue;
     const itemId = String(it.id || '').trim();
     const kind = it.kind === 'utility_vector' && it.grenade ? String(it.grenade) : String(it.kind || '');
@@ -2402,6 +2831,7 @@ export function extractBoardCoachSteps(doc = {}) {
           actorId: '',
           actorLabel: '',
           displayName: '',
+          roleTag: '',
           side: '',
           role: '',
           distanceM: null,
@@ -2414,7 +2844,9 @@ export function extractBoardCoachSteps(doc = {}) {
         if (sStep) {
           applyActorMeta(entry, sStep);
           if (!entry.callout && sStep.callout_anchor) entry.callout = cleanStepText(sStep.callout_anchor, 60);
-          if (!entry.reason && sStep.reason) entry.reason = cleanStepText(sStep.reason, 180);
+          if (!entry.reason && sStep.reason) {
+            entry.reason = replaceStepSlotPlaceholders(cleanStepText(sStep.reason, 180), slotDisplayMap);
+          }
           if (Number.isFinite(Number(sStep.distance_m))) entry.distanceM = Number(sStep.distance_m);
           if (Number.isFinite(Number(sStep.walkable_path_m))) entry.walkablePathM = Number(sStep.walkable_path_m);
           if (Number.isFinite(Number(sStep.travel_sec))) entry.travelSec = Number(sStep.travel_sec);
@@ -2439,6 +2871,7 @@ export function extractBoardCoachSteps(doc = {}) {
         actorId: '',
         actorLabel: '',
         displayName: '',
+        roleTag: '',
         side: '',
         role: '',
         distanceM: null,
@@ -2457,12 +2890,13 @@ export function extractBoardCoachSteps(doc = {}) {
       stepOrder: ord,
       glyph: formatStratStepBadgeGlyph(ord),
       kind: cleanStepText(sStep.kind, 32),
-      reason: cleanStepText(sStep.reason, 180),
+      reason: replaceStepSlotPlaceholders(cleanStepText(sStep.reason, 180), slotDisplayMap),
       callout: cleanStepText(sStep.callout_anchor, 60),
       offsetSec: null,
       actorId: '',
       actorLabel: '',
       displayName: '',
+      roleTag: '',
       side: '',
       role: '',
       distanceM: Number.isFinite(Number(sStep.distance_m)) ? Number(sStep.distance_m) : null,
@@ -2478,12 +2912,14 @@ export function extractBoardCoachSteps(doc = {}) {
   const combined = [...ordered, ...unnumbered].slice(0, 12);
 
   for (const entry of combined) {
-    const tokens = findMatchingTokens(entry);
-    if (tokens.length) {
-      for (const tok of tokens) {
+    const matches = findMatchingTokens(entry, true);
+    if (matches.length) {
+      for (const { tok, isBeforeToken } of matches) {
         applyActorMeta(entry, tok);
-        const tid = String(tok.id || '').trim();
-        if (tid && !entry.itemIds.includes(tid)) entry.itemIds.push(tid);
+        if (!isBeforeToken) {
+          const tid = String(tok.id || '').trim();
+          if (tid && !entry.itemIds.includes(tid)) entry.itemIds.push(tid);
+        }
       }
     }
   }
@@ -2575,16 +3011,61 @@ function renderGroundingReportBannerHtml(doc, locale) {
   )}">${chips.join('')}</div>`;
 }
 
+function renderCoachLocksGuideHtml(locale, isFa) {
+  const title = trBoard(locale, 'stratBoard.locksGuideTitle', isFa ? '۴ قفل غیرقابل‌تغییر مربی' : '4 Immutable Scene Locks');
+  const locks = [
+    {
+      id: 'gear',
+      title: trBoard(locale, 'stratBoard.lockGearTitle', isFa ? 'موجودی واقعی' : 'Actual Gear'),
+      desc: trBoard(locale, 'stratBoard.lockGearDesc', isFa ? 'فقط نارنجک واقعی راند' : 'Owned utility only'),
+    },
+    {
+      id: 'utility',
+      title: trBoard(locale, 'stratBoard.lockUtilTitle', isFa ? 'یوتیلیتی فعال' : 'Active Utility'),
+      desc: trBoard(locale, 'stratBoard.lockUtilDesc', isFa ? 'اسموک و مولی لحظه قفل' : 'Frozen mid-round util'),
+    },
+    {
+      id: 'opponents',
+      title: trBoard(locale, 'stratBoard.lockOpponentTitle', isFa ? 'جای‌گیری حریف' : 'Opponents Locked'),
+      desc: trBoard(locale, 'stratBoard.lockOpponentDesc', isFa ? 'حریفان بدون تغییر' : 'Enemies stay frozen'),
+    },
+    {
+      id: 'map',
+      title: trBoard(locale, 'stratBoard.lockMapTitle', isFa ? 'موانع و مسیر A*' : 'Nav-Grid & Walls'),
+      desc: trBoard(locale, 'stratBoard.lockMapDesc', isFa ? 'بدون عبور از دیوار' : 'No wall-clip paths'),
+    },
+  ];
+  return `<div class="sb-coach-locks-guide" data-sb-locks-guide dir="${isFa ? 'rtl' : 'ltr'}">
+    <div class="sb-coach-locks-guide__head">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span>${esc(title)}</span>
+    </div>
+    <ul class="sb-coach-locks-grid">
+      ${locks.map((lk) => `<li class="sb-coach-lock-item" data-sb-lock-rule="${esc(lk.id)}">
+        <strong class="sb-coach-lock-item__title">${esc(lk.title)}</strong>
+        <span class="sb-coach-lock-item__desc">${esc(lk.desc)}</span>
+      </li>`).join('')}
+    </ul>
+  </div>`;
+}
+
 function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, activeItemIds = [] } = {}) {
   const isFa = locale === 'fa';
   const cs = doc?.coaching_summary && typeof doc.coaching_summary === 'object' ? doc.coaching_summary : null;
-  const prob = cs?.problem_summary ? String(cs.problem_summary).trim() : '';
-  const fix = cs?.correction_summary ? String(cs.correction_summary).trim() : '';
-  const out = cs?.expected_outcome ? String(cs.expected_outcome).trim() : '';
+  const slotMap = buildSlotDisplayNameMap(doc);
+  const prob = replaceStepSlotPlaceholders(cs?.problem_summary ? String(cs.problem_summary).trim() : '', slotMap);
+  const fix = replaceStepSlotPlaceholders(cs?.correction_summary ? String(cs.correction_summary).trim() : '', slotMap);
+  const out = replaceStepSlotPlaceholders(cs?.expected_outcome ? String(cs.expected_outcome).trim() : '', slotMap);
   const steps = extractBoardCoachSteps(doc);
-  if (!prob && !fix && !out && !steps.length) return '';
+  const hasBefore = Array.isArray(doc?.beforeItems) && doc.beforeItems.length > 0;
+  const isAiUnavailable = String(doc?.ai_patch_status ?? doc?.aiPatchStatus ?? '').trim().toLowerCase() === 'unavailable';
+  const showCoachContext = Boolean(doc?.isCoachDraft || doc?.is_coach_draft || hasBefore || isAiUnavailable);
+  if (!prob && !fix && !out && !steps.length && !isAiUnavailable && !showCoachContext) return '';
 
   const badges = [];
+  if (isAiUnavailable) {
+    badges.push(`<span class="sb-coach-badge is-warn" data-sb-ai-status-badge="unavailable">${esc(trBoard(locale, 'stratBoard.aiUnavailableBadge', isFa ? 'پچ AI ناموجود' : 'AI Patch Unavailable'))}</span>`);
+  }
   if (cs?.grounding_mode === 'demo_snapshot') {
     badges.push(`<span class="sb-coach-badge is-demo">${esc(trBoard(locale, 'stratBoard.coachGroundedDemo', isFa ? 'مبتنی بر دمو' : 'Demo-grounded'))}</span>`);
   } else if (cs?.grounding_mode === 'callout_anchored') {
@@ -2598,6 +3079,13 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
     badges.push(`<span class="sb-coach-badge is-muted">${esc(trBoard(locale, 'stratBoard.coachInvUnverified', isFa ? 'موجودی نامشخص' : 'Unverified Gear'))}</span>`);
   }
 
+  const unavailableHtml = isAiUnavailable
+    ? `<div class="sb-coach-unavailable-banner" data-sb-ai-patch-unavailable role="status" dir="${isFa ? 'rtl' : 'ltr'}">
+        <strong class="sb-coach-unavailable-banner__title">${esc(trBoard(locale, 'stratBoard.aiUnavailableTitle', isFa ? 'تحلیل پچ مربی موقتاً در دسترس نیست' : 'AI delta patch is temporarily unavailable'))}</strong>
+        <p class="sb-coach-unavailable-banner__body">${esc(trBoard(locale, 'stratBoard.aiUnavailableBody', isFa ? 'صحنهٔ واقعی فریز‌شده (Before) بدون تغییر و بدون فلش حدسی نمایش داده شده است. پس از آماده بودن کلید یا سهمیهٔ AI دوباره امتحان کنید.' : 'Showing the untouched frozen real Before scene without guess arrows. Retry when your AI key or quota is ready.'))}</p>
+      </div>`
+    : '';
+
   const rowsHtml = [
     prob ? `<div class="sb-coach-summary__row is-problem"><span class="sb-coach-summary__lbl">${esc(trBoard(locale, 'stratBoard.coachSummaryProblem', isFa ? 'اشتباه واقعی' : 'Observed Mistake'))}</span><p class="sb-coach-summary__txt" dir="auto">${esc(prob)}</p></div>` : '',
     fix ? `<div class="sb-coach-summary__row is-fix"><span class="sb-coach-summary__lbl">${esc(trBoard(locale, 'stratBoard.coachSummaryCorrection', isFa ? 'پیشنهاد اصلاحی' : 'Suggested Fix'))}</span><p class="sb-coach-summary__txt" dir="auto">${esc(fix)}</p></div>` : '',
@@ -2609,7 +3097,7 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
         <span class="sb-coach-steps__heading">${esc(trBoard(locale, 'stratBoard.coachStepsHeading', isFa ? 'گام‌های روی نقشه' : 'Map Steps'))}</span>
         <ol class="sb-coach-steps-list" data-sb-coach-steps>
           ${steps.map((st) => {
-            const actorBadgeHtml = renderStepActorBadgeHtml(st);
+            const actorBadgeHtml = renderStepActorBadgeHtml(st, { locale, isFa });
             const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
             if (st.callout) metaParts.push(st.callout);
             if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);
@@ -2637,14 +3125,17 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
       </div>`
     : '';
 
+  const locksGuideHtml = showCoachContext ? renderCoachLocksGuideHtml(locale, isFa) : '';
   const titleText = trBoard(locale, 'stratBoard.coachSummaryTitle', isFa ? 'شرح طرح اصلاحی مربی' : 'Coach Tactical Correction');
   return `<section class="sb-coach-summary-card" data-sb-coach-summary-card aria-label="${esc(titleText)}">
     <div class="sb-coach-summary-card__head">
       <h3 class="lineups-spec__label">${esc(titleText)}</h3>
       ${badges.length ? `<div class="sb-coach-badges">${badges.join('')}</div>` : ''}
     </div>
+    ${unavailableHtml}
     ${rowsHtml ? `<div class="sb-coach-summary__grid">${rowsHtml}</div>` : ''}
     ${stepsHtml}
+    ${locksGuideHtml}
   </section>`;
 }
 
@@ -3376,7 +3867,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               ? `<ol class="sb-fs-steps-list" data-sb-coach-steps>
                   ${coachSteps.map((st, idx) => {
                     const stepNum = st.stepOrder !== null ? st.stepOrder : idx + 1;
-                    const actorBadgeHtml = renderStepActorBadgeHtml(st);
+                    const actorBadgeHtml = renderStepActorBadgeHtml(st, { locale, isFa });
                     const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
                     if (st.callout) metaParts.push(st.callout);
                     if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);

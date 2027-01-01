@@ -200,6 +200,133 @@ export function runStratUxPngLegendTests({ quiet = false } = {}) {
     return `footerH=${STRAT_PNG_FOOTER_H}px, bombC4=true, legendSwatches=true`;
   });
 
+  check('Action 8.2.15: Canvas 2D PNG renders role glyphs, real display_name, CT/T colors, FOV cones & lock badges', () => {
+    const v82Doc = {
+      schemaVersion: 2,
+      slug: 'nuke',
+      side: 'T',
+      level: 'upper',
+      scope: 'club',
+      title: 'Nuke R6 Yard Trade',
+      compareMode: 'overlay',
+      beforeItems: [
+        {
+          id: 'bef_benny',
+          kind: 'token',
+          side: 'T',
+          label: 'T1',
+          display_name: 'Cpt.Benny14',
+          role_tag: 'victim',
+          x: 472,
+          y: 504,
+          yaw_deg: 18,
+          patch_source: 'frozen_before',
+        },
+        {
+          id: 'bef_shurd',
+          kind: 'token',
+          side: 'CT',
+          label: 'CT1',
+          display_name: 'shurdaslakt',
+          role_tag: 'killer',
+          x: 618,
+          y: 446,
+          yaw_deg: -145,
+          locked: true,
+          patch_source: 'frozen_before',
+        },
+        {
+          id: 'bef_trader',
+          kind: 'token',
+          side: 'T',
+          label: 'T2',
+          display_name: 'NearMate',
+          role_tag: 'trade_candidate',
+          x: 412,
+          y: 558,
+          yaw_deg: 32,
+          patch_source: 'frozen_before',
+        },
+      ],
+      items: [
+        {
+          id: 'aft_benny',
+          kind: 'token',
+          side: 'T',
+          label: 'T1',
+          display_name: 'Cpt.Benny14',
+          role: 'entry',
+          role_tag: 'victim',
+          x: 468,
+          y: 498,
+          yaw_deg: 24,
+          locked: false,
+          patch_source: 'ai_delta',
+        },
+        {
+          id: 'aft_shurd',
+          kind: 'token',
+          side: 'CT',
+          label: 'CT1',
+          display_name: 'shurdaslakt',
+          role_tag: 'killer',
+          x: 618,
+          y: 446,
+          yaw_deg: -145,
+          locked: true,
+          patch_source: 'frozen_before',
+        },
+        {
+          id: 'aft_smoke_frozen',
+          kind: 'smoke',
+          x: 560,
+          y: 470,
+          radius: 28,
+          locked: true,
+          patch_source: 'frozen_before',
+        },
+      ],
+    };
+
+    const { ctx, ops } = createRecorderCanvas2d();
+    drawStratStateToCanvas2D(ctx, v82Doc, null, { compareMode: 'overlay', clubMode: true });
+
+    const texts = ops.filter((o) => o.op === 'fillText');
+    const fills = ops.filter((o) => o.op === 'fill');
+
+    // Role glyphs & no placeholder T1/CT1 on role-tagged tokens
+    assert.ok(texts.some((t) => t.txt === '✕'), 'Canvas 2D must draw ✕ victim role glyph');
+    assert.ok(texts.some((t) => t.txt === '⌖'), 'Canvas 2D must draw ⌖ killer reticle glyph');
+    assert.ok(texts.some((t) => t.txt === 'TR'), 'Canvas 2D must draw TR trade_candidate glyph');
+    assert.ok(!texts.some((t) => t.txt === 'T1' || t.txt === 'CT1'), 'Canvas 2D must not emit T1/CT1 on role-tagged tokens');
+
+    // Real player names in both Before & After
+    assert.equal(texts.filter((t) => t.txt === 'Cpt.Benny14').length, 2, 'Cpt.Benny14 name drawn in Before and After');
+    assert.equal(texts.filter((t) => t.txt === 'shurdaslakt').length, 2, 'shurdaslakt name drawn in Before and After');
+    assert.equal(texts.filter((t) => t.txt === 'NearMate').length, 1, 'NearMate name drawn in Before');
+
+    // Distinct CT/T team colors in Before & After (FOV cones + translucent/solid bodies)
+    assert.ok(
+      fills.some((f) => f.fillStyle === 'rgba(14, 165, 233, 0.34)') &&
+        fills.some((f) => f.fillStyle === 'rgba(245, 158, 11, 0.34)'),
+      'Before tokens must use translucent CT sky and T amber fills'
+    );
+    assert.ok(
+      fills.some((f) => f.fillStyle === '#0ea5e9') && fills.some((f) => f.fillStyle === '#f59e0b'),
+      'FOV cones & After tokens must use #0ea5e9 CT and #f59e0b T fills'
+    );
+
+    // FOV cones + lock badges (locked killer + frozen smoke = 2 lock badges)
+    const lockCircles = ops.filter((o) => o.op === 'arc' && Math.abs(o.a[2] - 7.4) < 0.05);
+    assert.equal(lockCircles.length, 2, 'Canvas 2D must draw lock badges on locked opponent + frozen active smoke');
+
+    // Club role badge offset below display_name pill (y=498 -> 498+42+7.2 = 547.2)
+    const entBadge = texts.find((t) => t.txt === 'ENT');
+    assert.ok(entBadge && Math.abs(entBadge.y - 547.2) < 0.5, 'Club role badge shifts cleanly below display_name pill in PNG');
+
+    return 'roleGlyphs=true, realNames=true, ctTBeforeColors=true, fov=true, lockBadges=2';
+  });
+
   check('RTL (fa) and LTR (en) rendering, SVG dir lock, Clear button enablement for v2 layers', () => {
     const v2OnlyDoc = {
       slug: 'nuke',

@@ -44,6 +44,11 @@ export const STRAT_TOKEN_INV_SOURCES = Object.freeze([
   'kill_snapshot',
   'event_death_inventory',
 ]);
+export const STRAT_PATCH_SOURCES = Object.freeze([
+  'frozen_before',
+  'ai_delta',
+  'user',
+]);
 export const STRAT_SUPPORTED_MAP_SLUGS = Object.freeze([
   'mirage',
   'inferno',
@@ -136,6 +141,7 @@ const FRAME_SOURCE_SET = new Set(STRAT_FRAME_SOURCES);
 const INVENTORY_SCOPE_SET = new Set(STRAT_INVENTORY_SCOPES);
 const TOKEN_ROLE_TAG_SET = new Set(STRAT_TOKEN_ROLE_TAGS);
 const TOKEN_INV_SOURCE_SET = new Set(STRAT_TOKEN_INV_SOURCES);
+const PATCH_SOURCE_SET = new Set(STRAT_PATCH_SOURCES);
 const TOKEN_INV_KEYS = new Set([
   'has_smoke',
   'has_flash',
@@ -515,6 +521,14 @@ export function validateStratSemanticInvariants(doc) {
       if (it.kind === 'utility_vector' && it.inventory_check !== undefined) {
         if (typeof it.inventory_check !== 'string' || !INVENTORY_CHECK_SET.has(it.inventory_check)) {
           errs.push(`utility_vector "${it.id || i}" in ${section} has invalid inventory_check "${String(it.inventory_check)}"`);
+        }
+      }
+      if (it.locked !== undefined && typeof it.locked !== 'boolean') {
+        errs.push(`element "${it.id || i}" in ${section} has invalid locked flag (expected boolean)`);
+      }
+      if (it.patch_source !== undefined) {
+        if (typeof it.patch_source !== 'string' || !PATCH_SOURCE_SET.has(it.patch_source)) {
+          errs.push(`element "${it.id || i}" in ${section} has invalid patch_source "${String(it.patch_source)}"`);
         }
       }
     }

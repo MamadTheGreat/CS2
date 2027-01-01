@@ -664,15 +664,99 @@ export async function mount(ctx) {
     const tickVal = extraOpts.tick ?? cmOrEv?.tick ?? srcCtx.tick ?? null;
     const secVal = extraOpts.sec ?? cmOrEv?.elapsedSec ?? cmOrEv?.time_sec ?? cmOrEv?.sec ?? srcCtx.sec ?? null;
     const mistakeCodeVal = extraOpts.mistakeCode || cmOrEv?.mistakeCode || cmOrEv?.mistake_code || srcCtx.mistakeCode || null;
+    const criticalMomentKindVal = extraOpts.criticalMomentKind || cmOrEv?.criticalMomentKind || cmOrEv?.kind || null;
     const calloutVal = extraOpts.callout || cmOrEv?.callout || srcCtx.callout || null;
     const levelVal = finalDoc.level || rawDraft?.level || cmOrEv?.level || sceneSnap?.level || null;
+    const incidentFrameVal = extraOpts.incidentFrame || null;
+    const victimPlayerIdVal = extraOpts.victimPlayerId || null;
+    const tradeCandidateIdsVal = Array.isArray(extraOpts.tradeCandidateIds)
+      ? extraOpts.tradeCandidateIds.filter((id) => typeof id === 'string' && id.trim()).slice(0, 8)
+      : [];
+    const roundEvidenceVal =
+      extraOpts.roundEvidence && typeof extraOpts.roundEvidence === 'object' && !Array.isArray(extraOpts.roundEvidence)
+        ? extraOpts.roundEvidence
+        : null;
+    const isFrozenV82 = Boolean(
+      extraOpts.useDirectAi === true ||
+      extraOpts.mode === 'frozen_v8_2' ||
+      incidentFrameVal
+    );
+    const activeLocale = getLocale();
+    const isFaLocale = activeLocale === 'fa';
+
+    const stripToFrozenBeforeOnly = (doc) => {
+      const baseV2 = convertStratV1ToV2(doc, { defaultScope: scope });
+      const frozenActual = (Array.isArray(baseV2.layers?.actual) ? baseV2.layers.actual : []).map((el) => ({
+        ...el,
+        locked: true,
+        patch_source: 'frozen_before',
+      }));
+      return {
+        ...baseV2,
+        scope,
+        compare_mode: 'overlay',
+        ai_patch_status: 'unavailable',
+        is_coach_draft: true,
+        layers: {
+          ...baseV2.layers,
+          actual: frozenActual,
+          suggested: frozenActual.map((el) => ({ ...el })),
+        },
+      };
+    };
+
+    const queueFallbackDraft = () => {
+      const fallbackDoc = isFrozenV82 ? stripToFrozenBeforeOnly(finalDoc) : finalDoc;
+      setPendingStratBoardDraft(fallbackDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+    };
+
+    if (!isFrozenV82) {
+      setPendingStratBoardDraft(finalDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+    }
 
     if (!isAuthenticated() || stratHandoffInFlight) {
+      if (isFrozenV82) {
+        if (extraOpts.requireReplayFrames && !incidentFrameVal) {
+          showReplayRequiredForStratNotice(activeLocale);
+          return;
+        }
+        queueFallbackDraft();
+        if (isFrozenV82 && !isAuthenticated()) {
+          toast(
+            i18nT(
+              'mistakes.toastAiPatchUnavailable',
+              {},
+              isFaLocale
+                ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+                : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+            ),
+            'warn'
+          );
+        }
+      }
       navigateToBoard();
       return;
     }
 
     stratHandoffInFlight = true;
+    const loadingBtn = extraOpts.loadingButton instanceof HTMLElement ? extraOpts.loadingButton : null;
+    if (loadingBtn) {
+      loadingBtn.disabled = true;
+      loadingBtn.setAttribute('aria-busy', 'true');
+    }
+    if (isFrozenV82) {
+      toast(
+        i18nT(
+          'mistakes.toastAiAnalyzingFrozenScene',
+          {},
+          isFaLocale
+            ? 'در حال تحلیل مستقیم صحنهٔ واقعی فریز‌شده توسط هوش مصنوعی...'
+            : 'Analyzing the real frozen scene with AI coach...'
+        ),
+        'info'
+      );
+    }
+
     const coachSceneCtx = buildCoachSceneContext({
       source_page: sourcePage,
       matchId: matchRefId || srcCtx.matchId || null,
@@ -686,73 +770,145 @@ export async function mount(ctx) {
       callout: calloutVal,
       level: levelVal,
       ...(sceneSnap ? { sceneSnapshot: sceneSnap } : {}),
-      locale: getLocale(),
+      locale: activeLocale,
     });
 
-    const compilePromise = rpc('aiCompileStratHandoff', {
+    const compilePayload = {
       mapSlug,
       side: finalDoc.side || rawDraft?.side || 'T',
       title: finalDoc.title || extraOpts.title || rawDraft?.title || '',
       notes: finalDoc.notes || extraOpts.notes || rawDraft?.summary || '',
       mistakeCode: mistakeCodeVal || undefined,
+      criticalMomentKind: criticalMomentKindVal || undefined,
       callout: calloutVal || undefined,
       level: levelVal || undefined,
       target: isClubTarget ? 'club_lobby' : 'personal',
       dataSource: m?.isClubMatch ? 'group' : 'personal',
       coachSceneContext: coachSceneCtx,
-    });
-    const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 2500));
+      ...(isFrozenV82
+        ? {
+            useDirectAi: true,
+            mode: 'frozen_v8_2',
+            ...(incidentFrameVal ? { incidentFrame: incidentFrameVal } : {}),
+            ...(victimPlayerIdVal ? { victimPlayerId: String(victimPlayerIdVal) } : {}),
+            ...(tradeCandidateIdsVal.length ? { tradeCandidateIds: tradeCandidateIdsVal } : {}),
+            ...(roundEvidenceVal ? { roundEvidence: roundEvidenceVal } : {}),
+          }
+        : {}),
+    };
 
+    const compilePromise = rpc('aiCompileStratHandoff', compilePayload);
+    const timeoutMs = isFrozenV82 ? 28000 : 2500;
+    let timeoutHandle = null;
+    const timeoutPromise = new Promise((resolve) => {
+      timeoutHandle = setTimeout(() => resolve({ __timedOut: true }), timeoutMs);
+    });
+
+    let shouldNavigate = true;
     void Promise.race([compilePromise, timeoutPromise])
       .then((res) => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        if (res && res.__timedOut) {
+          if (isFrozenV82) {
+            queueFallbackDraft();
+            toast(
+              i18nT(
+                'mistakes.toastAiPatchUnavailable',
+                {},
+                isFaLocale
+                  ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+                  : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+              ),
+              'warn'
+            );
+          }
+          return;
+        }
+        if (res && res.beforeReady === false && res.ok === false) {
+          if (isFrozenV82 || extraOpts.requireReplayFrames) {
+            shouldNavigate = false;
+            showReplayRequiredForStratNotice(activeLocale);
+          }
+          return;
+        }
         if (res && res.ok && res.compiledBoardDoc) {
-          const baseV2 = convertStratV1ToV2(finalDoc, { defaultScope: scope });
           const compV2 = convertStratV1ToV2(res.compiledBoardDoc, { defaultScope: scope });
-          const compGroundedTokens = compV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
-          const baseTokens = baseV2.layers?.actual?.filter((el) => el.kind === 'token').length || 0;
-          const useCompiledActual = compGroundedTokens > 0 && compGroundedTokens >= baseTokens;
-          const mergeById = (primary = [], secondary = []) => {
-            const out = [...primary];
-            const seen = new Set(primary.map((it) => it?.id).filter(Boolean));
-            for (const item of secondary) {
-              if (!item || (item.id && seen.has(item.id))) continue;
-              if (item.id) seen.add(item.id);
-              out.push(item);
-            }
-            return out;
-          };
-          const compSugTokens = compV2.layers?.suggested?.filter((el) => el.kind === 'token').length || 0;
-          const baseSugTokens = baseV2.layers?.suggested?.filter((el) => el.kind === 'token').length || 0;
-          const mergedSuggested = compSugTokens > 0 || compV2.layers?.suggested?.length
-            ? (baseSugTokens > compSugTokens
-                ? mergeById(compV2.layers?.suggested || [], (baseV2.layers?.suggested || []).filter((el) => el.kind === 'token' && !(compV2.layers?.suggested || []).some((c) => c.kind === 'token' && c.label === el.label)))
-                : (compV2.layers?.suggested || []))
-            : (baseV2.layers?.suggested || []);
-          const mergedDoc = {
-            ...baseV2,
+          const aiPatchStatus = res.aiPatchStatus || (res.status === 'ai_patch_unavailable' ? 'unavailable' : null);
+          const serverDoc = {
             ...compV2,
             scope,
-            layers: {
-              ...compV2.layers,
-              actual: useCompiledActual ? compV2.layers.actual : baseV2.layers.actual,
-              suggested: mergedSuggested,
-              utility: mergeById(compV2.layers?.utility || [], baseV2.layers?.utility || []),
-              sightlines: mergeById(compV2.layers?.sightlines || [], baseV2.layers?.sightlines || []),
-            },
+            ...(aiPatchStatus ? { ai_patch_status: aiPatchStatus } : {}),
+            ...(res.unavailableReason ? { unavailable_reason: res.unavailableReason } : {}),
+            ...(res.unavailableMessage ? { unavailable_message: res.unavailableMessage } : {}),
+            ...(res.strategyChoice ? { strategy_choice: res.strategyChoice } : {}),
             ...(compV2.coaching_summary ? { coaching_summary: compV2.coaching_summary } : {}),
             ...(compV2.grounding_report ? { grounding_report: compV2.grounding_report } : {}),
             compare_mode: compV2.compare_mode || 'overlay',
             is_coach_draft: true,
           };
-          setPendingStratBoardDraft(mergedDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+          setPendingStratBoardDraft(serverDoc, { target: isClubTarget ? 'club_lobby' : 'personal' });
+          if (aiPatchStatus === 'unavailable') {
+            toast(
+              res.unavailableMessage ||
+                i18nT(
+                  'mistakes.toastAiPatchUnavailable',
+                  {},
+                  isFaLocale
+                    ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+                    : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+                ),
+              'warn'
+            );
+          }
+          return;
+        }
+        if (isFrozenV82) {
+          queueFallbackDraft();
+          toast(
+            i18nT(
+              'mistakes.toastAiPatchUnavailable',
+              {},
+              isFaLocale
+                ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+                : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+            ),
+            'warn'
+          );
         }
       })
-      .catch(() => {
-        // Fallback to synchronous client finalDoc already queued in pending draft
+      .catch((err) => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        const errCode = String(err?.code || err?.data?.errorCode || err?.message || '');
+        const isMissingReplayErr =
+          err?.status === 422 ||
+          /REPLAY_FRAMES_REQUIRED|INCOMPLETE_SCENE_SNAPSHOT/i.test(errCode);
+        if (isMissingReplayErr && (isFrozenV82 || extraOpts.requireReplayFrames)) {
+          shouldNavigate = false;
+          showReplayRequiredForStratNotice(activeLocale);
+          return;
+        }
+        if (isFrozenV82) {
+          queueFallbackDraft();
+          toast(
+            i18nT(
+              'mistakes.toastAiPatchUnavailable',
+              {},
+              isFaLocale
+                ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.'
+                : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'
+            ),
+            'warn'
+          );
+        }
       })
       .finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        if (loadingBtn) {
+          loadingBtn.disabled = false;
+          loadingBtn.removeAttribute('aria-busy');
+        }
         stratHandoffInFlight = false;
-        navigateToBoard();
+        if (shouldNavigate) navigateToBoard();
       });
   };
 
@@ -1258,6 +1414,88 @@ export async function mount(ctx) {
     return res?.ok && res.deepDoc ? res.deepDoc : (baseDeepDoc || null);
   };
 
+  const hasRoundReplaySnapshots = (deepDoc, roundNumber = null) => {
+    if (!deepDoc || !Array.isArray(deepDoc.rounds)) return false;
+    if (roundNumber != null && Number.isFinite(Number(roundNumber))) {
+      const targetRn = Math.round(Number(roundNumber));
+      const targetRound = deepDoc.rounds.find((r) => Number(r?.round_number) === targetRn);
+      const snaps = Array.isArray(targetRound?.snapshots_by_player) ? targetRound.snapshots_by_player : [];
+      return snaps.some((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0);
+    }
+    return deepDoc.rounds.some((r) => {
+      const snaps = Array.isArray(r?.snapshots_by_player) ? r.snapshots_by_player : [];
+      return snaps.some((ps) => Array.isArray(ps?.rows) && ps.rows.length > 0);
+    });
+  };
+
+  const showReplayRequiredForStratNotice = (locale = getLocale()) => {
+    const isFa = locale === 'fa';
+    const title = i18nT(
+      'mistakes.replayRequiredForStratBoardTitle',
+      {},
+      isFa ? 'فایل بازپخش کامل موجود نیست' : 'Full replay frames are unavailable'
+    );
+    const body = i18nT(
+      'mistakes.replayRequiredForStratBoardBody',
+      {},
+      isFa
+        ? 'برای نمایش دقیق صحنهٔ واقعی بدون حدس‌زدن، لطفاً این دمو را دوباره آپلود کنید.'
+        : 'To display the exact frozen real scene without guessing, please re-upload this demo.'
+    );
+    toast(`${title} — ${body}`, 'warn');
+  };
+
+  let replayHydrationInFlight = false;
+  const ensureReplayReadyForMistake = async (matchObj, roundNumber = null) => {
+    const baseDeep = localState.deepDoc;
+    if (!baseDeep || typeof baseDeep !== 'object') {
+      localState.replayHydrationStatus = 'missing';
+      return { ready: false, reason: 'missing_deep_doc', deepDoc: null };
+    }
+    const embeddedCheck = window.CS2RadarMap?.hasEmbeddedReplaySnapshots;
+    const hasEmbedded =
+      (typeof embeddedCheck === 'function' ? Boolean(embeddedCheck(baseDeep)) : false) ||
+      hasRoundReplaySnapshots(baseDeep, roundNumber);
+    if (hasEmbedded && hasRoundReplaySnapshots(baseDeep, roundNumber)) {
+      localState.replayHydrationStatus = 'ready';
+      return { ready: true, reason: 'already_hydrated', deepDoc: baseDeep };
+    }
+    const da = matchObj?.demoArchive || {};
+    const isClub = Boolean(da.isClubArchive && da.clubMatchId);
+    const canTryHydrate =
+      Boolean(da.replayFileId) ||
+      Boolean(da.hasReplayFrames) ||
+      (isClub && (baseDeep?.replay_asset?.format === 'mmr1' || Boolean(da.clubMatchId)));
+    if (!canTryHydrate) {
+      localState.replayHydrationStatus = 'missing';
+      return { ready: false, reason: 'replay_missing', deepDoc: baseDeep };
+    }
+    if (replayHydrationInFlight) {
+      return { ready: false, reason: 'hydration_in_flight', deepDoc: baseDeep };
+    }
+    replayHydrationInFlight = true;
+    try {
+      const hydrated = await ensureMatchReplayHydrated(matchObj, baseDeep);
+      if (disposed) return { ready: false, reason: 'disposed', deepDoc: baseDeep };
+      if (hydrated && hydrated !== baseDeep) {
+        localState.deepDoc = hydrated;
+      }
+      const finalDeep = localState.deepDoc || hydrated || baseDeep;
+      const readyNow = hasRoundReplaySnapshots(finalDeep, roundNumber);
+      localState.replayHydrationStatus = readyNow ? 'ready' : 'error';
+      return {
+        ready: readyNow,
+        reason: readyNow ? 'hydrated' : 'hydration_failed_or_empty',
+        deepDoc: finalDeep,
+      };
+    } catch {
+      localState.replayHydrationStatus = 'error';
+      return { ready: false, reason: 'hydration_error', deepDoc: baseDeep };
+    } finally {
+      replayHydrationInFlight = false;
+    }
+  };
+
   const loadMatchDemoDocs = async () => {
     syncActiveMatch();
     const m = localState.activeMatch;
@@ -1275,6 +1513,7 @@ export async function mount(ctx) {
       ]);
       if (disposed) return;
       let resolvedDeep = dp;
+      let hydrationStatus = hasRoundReplaySnapshots(dp, null) ? 'ready' : 'missing';
       if (
         da.replayFileId ||
         da.hasReplayFrames ||
@@ -1282,10 +1521,12 @@ export async function mount(ctx) {
       ) {
         resolvedDeep = await ensureMatchReplayHydrated(m, dp);
         if (disposed) return;
+        hydrationStatus = hasRoundReplaySnapshots(resolvedDeep, null) ? 'ready' : 'error';
       }
       localState.overviewDoc = ov;
       localState.deepDoc = resolvedDeep;
       localState.reportDoc = rp;
+      localState.replayHydrationStatus = hydrationStatus;
       if (ov) {
         void maybeLoadPlayerBans(ov, String(m.id || ''));
       }
@@ -2140,20 +2381,30 @@ export async function mount(ctx) {
       if (prompt) {
         const m = localState.activeMatch;
         const _mid = String(m.isClubMatch ? (m.clubMatchId || m.id || '') : (m.id || ''));
+        const replayGate = await ensureReplayReadyForMistake(m, found.round_number ?? null);
+        if (disposed) return;
+        const hydratedDeep = replayGate.deepDoc || localState.deepDoc;
         const mistSnap = buildMistakeSceneSnapshot(
           found,
-          localState.deepDoc,
+          hydratedDeep,
           localState.overviewDoc,
           metrics.focusPlayer,
           m,
           { focusPlayerId: viewerFocusId || found.player_id || null }
         );
-        const mistIncidentFrame = buildIncidentFrameWindow(localState.deepDoc, {
-          matchId: _mid || null,
-          mapName: m.mapName || '',
-          roundNumber: found.round_number ?? null,
-          anchorTick: found.tick ?? mistSnap?.tick ?? null,
-        });
+        const anchorTickForAsk = found.tick ?? mistSnap?.tick ?? null;
+        const mistIncidentFrame = replayGate.ready
+          ? buildIncidentFrameWindow(hydratedDeep, {
+              matchId: _mid || null,
+              mapName: m.mapName || '',
+              roundNumber: found.round_number ?? null,
+              anchorTick: anchorTickForAsk,
+              mistakeOrMoment: found,
+              mistakeCode: found.code || '',
+              adaptive: true,
+              includeAdaptiveMeta: true,
+            })
+          : null;
         openChatWithPrompt({
           prompt,
           coachSceneContext: buildCoachSceneContext({
@@ -2208,11 +2459,20 @@ export async function mount(ctx) {
             : null;
         })();
       if (!found) return;
+      const replayGate = await ensureReplayReadyForMistake(localState.activeMatch, found.round_number ?? null);
+      if (disposed) return;
+      if (!replayGate.ready) {
+        if (replayGate.reason !== 'hydration_in_flight') {
+          showReplayRequiredForStratNotice(locale);
+        }
+        return;
+      }
+      const hydratedDeep = replayGate.deepDoc || localState.deepDoc;
       const tTitle = i18nT(`mistakes.codes.${found.code}.title`, {}, '');
       const labelTitle = tTitle && !tTitle.startsWith('mistakes.') ? tTitle : String(found.code || '');
       const handoff = buildMistakeStratHandoffDraft(
         found,
-        localState.deepDoc,
+        hydratedDeep,
         localState.overviewDoc,
         metrics.focusPlayer,
         localState.activeMatch,
@@ -2234,6 +2494,52 @@ export async function mount(ctx) {
         focus_player_id: metrics.focusPlayer?.player_id || player?.steamid || undefined,
         radar_position: found.radar_position || undefined,
       };
+      const activeMatchId = String(
+        localState.activeMatch.isClubMatch
+          ? (localState.activeMatch.clubMatchId || localState.activeMatch.id || '')
+          : (localState.activeMatch.id || '')
+      ).trim();
+      const anchorTickForStrat = found.tick ?? draftObj?.sceneSnapshot?.tick ?? null;
+      const adaptiveIncidentFrame = buildIncidentFrameWindow(hydratedDeep, {
+        matchId: activeMatchId || null,
+        mapName: localState.activeMatch.mapName || '',
+        roundNumber: found.round_number ?? null,
+        anchorTick: anchorTickForStrat,
+        mistakeOrMoment: found,
+        mistakeCode: found.code || '',
+        adaptive: true,
+        includeAdaptiveMeta: true,
+      });
+      if (!adaptiveIncidentFrame) {
+        showReplayRequiredForStratNotice(locale);
+        return;
+      }
+      const victimPlayerId =
+        found.victim_id ||
+        found.evidence?.victim_id ||
+        (found.code === 'MISSED_TRADE_OPPORTUNITY' ? found.player_id : null) ||
+        null;
+      const tradeCandidateIds = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(found.evidence?.support_teammate_ids) ? found.evidence.support_teammate_ids : []),
+            ...(Array.isArray(found.player_ids) ? found.player_ids : []),
+          ]
+            .map((id) => String(id || '').trim())
+            .filter((id) => id && id !== String(victimPlayerId || '').trim() && id !== String(found.attacker_id || '').trim())
+        )
+      ).slice(0, 6);
+      const roundEvidence = {
+        round_number: found.round_number ?? null,
+        tick: anchorTickForStrat ?? null,
+        mistake_code: found.code || null,
+        severity: found.severity || null,
+        callout: found.area_callout || found.zone || null,
+        ...(found.detail ? { detail: String(found.detail).slice(0, 220) } : {}),
+        ...(victimPlayerId ? { victim_id: String(victimPlayerId) } : {}),
+        ...(found.attacker_id ? { attacker_id: String(found.attacker_id) } : {}),
+        ...(tradeCandidateIds.length ? { support_teammate_ids: tradeCandidateIds } : {}),
+      };
       openStratBoardFromMatchHandoff(
         {
           ...draftObj,
@@ -2246,12 +2552,20 @@ export async function mount(ctx) {
           sourcePage: 'mistakes',
           mistakeCode: found.code || '',
           roundNumber: found.round_number ?? undefined,
-          tick: found.tick ?? undefined,
+          tick: anchorTickForStrat ?? undefined,
           sec: found.sec ?? undefined,
           callout: found.area_callout || found.zone || undefined,
           focusPlayerId: metrics.focusPlayer?.player_id || player?.steamid || null,
           title: draftObj.title || labelTitle,
           notes: draftObj.notes || found.detail || '',
+          requireReplayFrames: true,
+          useDirectAi: true,
+          mode: 'frozen_v8_2',
+          incidentFrame: adaptiveIncidentFrame,
+          victimPlayerId,
+          tradeCandidateIds,
+          roundEvidence,
+          loadingButton: mistakeStratBtn,
         }
       );
       return;

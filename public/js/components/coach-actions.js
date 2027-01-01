@@ -156,7 +156,16 @@ const GOAL_METRIC_BOUNDS = Object.freeze({
   ef_per_game: [0, 100],
   custom: [-100, 10000],
 });
-const ALLOWED_STRAT_EL_TYPES = new Set(['arrow', 'smoke', 'flash', 'molotov', 'player']);
+const ALLOWED_STRAT_EL_TYPES = new Set(['arrow', 'smoke', 'flash', 'molotov', 'he', 'decoy', 'bomb', 'player']);
+const ALLOWED_STRAT_ROLE_TAGS = new Set(['victim', 'killer', 'trade_candidate', 'involved_ally', 'involved_enemy', 'focus']);
+const ALLOWED_PATCH_SOURCES = new Set(['frozen_before', 'ai_delta', 'user']);
+const ALLOWED_AI_PATCH_STATUSES = new Set(['applied', 'partial', 'rejected', 'unavailable']);
+const ALLOWED_STRATEGY_CHOICES = new Set([
+  'prevent_victim_death',
+  'improve_trader_path',
+  'combined_friendly_fix',
+  'general_friendly_fix',
+]);
 const ALLOWED_TODO_CATEGORIES = new Set([
   'aim',
   'utility',
@@ -1397,6 +1406,63 @@ export function getProposalGoalMetricLabel(metricKey, locale = getLocale()) {
   return trChat(locale, `goal.metric_${key}`, null, fallback);
 }
 
+function attachCoachStratItemMeta(target, src, { isPlayerLike = false } = {}) {
+  if (!target || !src || typeof src !== 'object') return target;
+  const rawSide = typeof src.side === 'string' ? src.side.trim().toUpperCase() : '';
+  if (!target.side && (rawSide === 'CT' || rawSide === 'T')) target.side = rawSide;
+  const wantActorMeta = isPlayerLike || target.type === 'player' || target.type === 'token' || target.type === 'arrow';
+  if (wantActorMeta || typeof src.actor_id === 'string' || typeof src.display_name === 'string') {
+    if (!target.actor_id && typeof src.actor_id === 'string' && src.actor_id.trim()) {
+      target.actor_id = cleanUntrustedText(src.actor_id, 64);
+    }
+    if (!target.actor_label && typeof src.actor_label === 'string' && src.actor_label.trim()) {
+      target.actor_label = cleanUntrustedText(src.actor_label, 24);
+    }
+    if (!target.display_name && typeof src.display_name === 'string' && src.display_name.trim()) {
+      target.display_name = cleanUntrustedText(src.display_name, 32);
+    }
+    if (!target.player_label && typeof src.player_label === 'string' && src.player_label.trim()) {
+      target.player_label = cleanUntrustedText(src.player_label, 24);
+    }
+  }
+  const roleTag = typeof src.role_tag === 'string' ? src.role_tag.trim().toLowerCase() : '';
+  if (!target.role_tag && ALLOWED_STRAT_ROLE_TAGS.has(roleTag)) {
+    target.role_tag = roleTag;
+  }
+  if (target.locked === undefined && typeof src.locked === 'boolean') {
+    target.locked = src.locked;
+  }
+  const patchSource = typeof src.patch_source === 'string' ? src.patch_source.trim().toLowerCase() : '';
+  if (!target.patch_source && ALLOWED_PATCH_SOURCES.has(patchSource)) {
+    target.patch_source = patchSource;
+  }
+  const lvl = typeof src.level === 'string' ? src.level.trim().toLowerCase() : '';
+  if (!target.level && (lvl === 'upper' || lvl === 'lower')) {
+    target.level = lvl;
+  }
+  const rawYaw = src.yaw_deg !== undefined && src.yaw_deg !== null ? src.yaw_deg : src.angle_deg;
+  if (target.yaw_deg === undefined && rawYaw !== undefined && rawYaw !== null && Number.isFinite(Number(rawYaw))) {
+    target.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(rawYaw) * 10) / 10));
+  }
+  if (target.is_bomb_carrier === undefined && typeof src.is_bomb_carrier === 'boolean') {
+    target.is_bomb_carrier = src.is_bomb_carrier;
+  }
+  const bombState = typeof src.state === 'string' ? src.state.trim().toLowerCase() : '';
+  if (!target.state && (bombState === 'dropped' || bombState === 'planted' || bombState === 'carried')) {
+    target.state = bombState;
+  }
+  if (target.step_order === undefined && Number.isInteger(src.step_order) && src.step_order >= 1 && src.step_order <= 10) {
+    target.step_order = src.step_order;
+  }
+  const distM = optNum(src.distance_m, 0, 200);
+  if (target.distance_m === undefined && distM !== null) target.distance_m = Math.round(distM * 10) / 10;
+  const walkM = optNum(src.walkable_path_m, 0, 300);
+  if (target.walkable_path_m === undefined && walkM !== null) target.walkable_path_m = Math.round(walkM * 10) / 10;
+  const travelS = optNum(src.travel_sec, 0, 60);
+  if (target.travel_sec === undefined && travelS !== null) target.travel_sec = Math.round(travelS * 100) / 100;
+  return target;
+}
+
 function normalizeStratElementsList(rawElements, maxItems = 40) {
   if (!Array.isArray(rawElements)) return [];
   const elements = [];
@@ -1418,17 +1484,7 @@ function normalizeStratElementsList(rawElements, maxItems = 40) {
     }
     const lbl = cleanUntrustedText(el.label || '', 40);
     if (lbl) cleanEl.label = lbl;
-    const rawSide = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
-    if (rawSide === 'CT' || rawSide === 'T') cleanEl.side = rawSide;
-    if (type === 'player' || type === 'token') {
-      if (typeof el.actor_id === 'string' && el.actor_id.trim()) cleanEl.actor_id = cleanUntrustedText(el.actor_id, 64);
-      if (typeof el.display_name === 'string' && el.display_name.trim()) cleanEl.display_name = cleanUntrustedText(el.display_name, 32);
-      if (typeof el.player_label === 'string' && el.player_label.trim()) cleanEl.player_label = cleanUntrustedText(el.player_label, 24);
-      if (el.yaw_deg !== undefined && el.yaw_deg !== null && Number.isFinite(Number(el.yaw_deg))) {
-        cleanEl.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
-      }
-      if (typeof el.is_bomb_carrier === 'boolean') cleanEl.is_bomb_carrier = el.is_bomb_carrier;
-    }
+    attachCoachStratItemMeta(cleanEl, el, { isPlayerLike: type === 'player' || type === 'token' });
     elements.push(cleanEl);
   }
   return elements;
@@ -1510,7 +1566,11 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       const x2 = optNum(pN?.x, 0, 1024);
       const y2 = optNum(pN?.y, 0, 1024);
       if (x !== null && y !== null && x2 !== null && y2 !== null && Math.hypot(x2 - x, y2 - y) >= 6) {
-        out.push({ type: 'arrow', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, x2: Math.round(x2 * 10) / 10, y2: Math.round(y2 * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        const arrOut = attachCoachStratItemMeta(
+          { type: 'arrow', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, x2: Math.round(x2 * 10) / 10, y2: Math.round(y2 * 10) / 10, ...(lbl ? { label: lbl } : {}) },
+          el
+        );
+        out.push(arrOut);
       }
       continue;
     }
@@ -1522,9 +1582,19 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       const ly = optNum(el.landing?.y, 0, 1024);
       if (lx !== null && ly !== null) {
         if (ox !== null && oy !== null && Math.hypot(lx - ox, ly - oy) >= 6) {
-          out.push({ type: 'arrow', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, x2: Math.round(lx * 10) / 10, y2: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+          out.push(
+            attachCoachStratItemMeta(
+              { type: 'arrow', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, x2: Math.round(lx * 10) / 10, y2: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) },
+              el
+            )
+          );
         }
-        out.push({ type: grenade, x: Math.round(lx * 10) / 10, y: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        out.push(
+          attachCoachStratItemMeta(
+            { type: grenade, x: Math.round(lx * 10) / 10, y: Math.round(ly * 10) / 10, ...(lbl ? { label: lbl } : {}) },
+            el
+          )
+        );
       }
       continue;
     }
@@ -1532,7 +1602,13 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       const ox = optNum(el.origin?.x ?? el.x, 0, 1024);
       const oy = optNum(el.origin?.y ?? el.y, 0, 1024);
       if (ox !== null && oy !== null) {
-        out.push({ type: 'token', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        out.push(
+          attachCoachStratItemMeta(
+            { type: 'token', x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, ...(lbl ? { label: lbl } : {}) },
+            el,
+            { isPlayerLike: true }
+          )
+        );
       }
       continue;
     }
@@ -1540,7 +1616,13 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       const mx = optNum(el.x, 0, 1024);
       const my = optNum(el.y, 0, 1024);
       if (mx !== null && my !== null) {
-        out.push({ type: 'token', x: Math.round(mx * 10) / 10, y: Math.round(my * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        out.push(
+          attachCoachStratItemMeta(
+            { type: 'token', x: Math.round(mx * 10) / 10, y: Math.round(my * 10) / 10, ...(lbl ? { label: lbl } : {}) },
+            el,
+            { isPlayerLike: true }
+          )
+        );
       }
       continue;
     }
@@ -1548,24 +1630,17 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       const px = optNum(el.x, 0, 1024);
       const py = optNum(el.y, 0, 1024);
       if (px !== null && py !== null) {
-        const rawSide = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
         const outType = kind === 'token' ? 'player' : kind;
-        const itemOut = {
-          type: outType,
-          x: Math.round(px * 10) / 10,
-          y: Math.round(py * 10) / 10,
-          ...(lbl ? { label: lbl } : {}),
-          ...(rawSide === 'CT' || rawSide === 'T' ? { side: rawSide } : {}),
-        };
-        if (outType === 'player') {
-          if (typeof el.actor_id === 'string' && el.actor_id.trim()) itemOut.actor_id = cleanUntrustedText(el.actor_id, 64);
-          if (typeof el.display_name === 'string' && el.display_name.trim()) itemOut.display_name = cleanUntrustedText(el.display_name, 32);
-          if (typeof el.player_label === 'string' && el.player_label.trim()) itemOut.player_label = cleanUntrustedText(el.player_label, 24);
-          if (el.yaw_deg !== undefined && el.yaw_deg !== null && Number.isFinite(Number(el.yaw_deg))) {
-            itemOut.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
-          }
-          if (typeof el.is_bomb_carrier === 'boolean') itemOut.is_bomb_carrier = el.is_bomb_carrier;
-        }
+        const itemOut = attachCoachStratItemMeta(
+          {
+            type: outType,
+            x: Math.round(px * 10) / 10,
+            y: Math.round(py * 10) / 10,
+            ...(lbl ? { label: lbl } : {}),
+          },
+          el,
+          { isPlayerLike: outType === 'player' }
+        );
         out.push(itemOut);
       }
     }
@@ -1573,9 +1648,15 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
   return out.slice(0, maxItems);
 }
 
-function extractStratStepsList(rawCompiledLayers, rawActions, rawElements) {
+function extractStratStepsList(rawCompiledLayers, rawActions, rawElements, rawCoachingSteps = null) {
   const candidates = [];
-  if (rawCompiledLayers && typeof rawCompiledLayers === 'object' && !Array.isArray(rawCompiledLayers)) {
+  if (Array.isArray(rawCoachingSteps) && rawCoachingSteps.length) {
+    for (const item of rawCoachingSteps) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      candidates.push(item);
+    }
+  }
+  if (!candidates.length && rawCompiledLayers && typeof rawCompiledLayers === 'object' && !Array.isArray(rawCompiledLayers)) {
     for (const layerKey of ['suggested', 'utility', 'sightlines', 'timing']) {
       const list = Array.isArray(rawCompiledLayers[layerKey]) ? rawCompiledLayers[layerKey] : [];
       for (const item of list) {
@@ -1615,7 +1696,28 @@ function extractStratStepsList(rawCompiledLayers, rawActions, rawElements) {
     const dedupeKey = `${stepOrder}:${kind}:${reason}`;
     if (seenKeys.has(dedupeKey)) continue;
     seenKeys.add(dedupeKey);
-    steps.push({ stepOrder, kind, offsetSec, callout, reason });
+    const actorId = typeof item.actor_id === 'string' ? cleanUntrustedText(item.actor_id, 64) : '';
+    const actorLabel = typeof item.actor_label === 'string' ? cleanUntrustedText(item.actor_label, 24) : '';
+    const displayName = typeof item.display_name === 'string' ? cleanUntrustedText(item.display_name, 32) : '';
+    const rawSide = typeof item.side === 'string' ? item.side.trim().toUpperCase() : '';
+    const stepSide = rawSide === 'CT' || rawSide === 'T' ? rawSide : '';
+    const distM = optNum(item.distance_m, 0, 200);
+    const walkM = optNum(item.walkable_path_m, 0, 300);
+    const travelS = optNum(item.travel_sec, 0, 60);
+    steps.push({
+      stepOrder,
+      kind,
+      offsetSec,
+      callout,
+      reason,
+      ...(actorId ? { actor_id: actorId } : {}),
+      ...(actorLabel ? { actor_label: actorLabel } : {}),
+      ...(displayName ? { display_name: displayName } : {}),
+      ...(stepSide ? { side: stepSide } : {}),
+      ...(distM !== null ? { distance_m: Math.round(distM * 10) / 10 } : {}),
+      ...(walkM !== null ? { walkable_path_m: Math.round(walkM * 10) / 10 } : {}),
+      ...(travelS !== null ? { travel_sec: Math.round(travelS * 100) / 100 } : {}),
+    });
   }
   steps.sort((a, b) => a.stepOrder - b.stepOrder);
   return steps.slice(0, 10);
@@ -1686,7 +1788,30 @@ export function normalizeCoachProposalAction(
     const rawGrounding = raw.grounding_report || rawCompiledDoc?.grounding_report || null;
     const groundingReport = rawGrounding ? sanitizeGroundingReportV2(rawGrounding) : null;
     const groundingNotice = cleanUntrustedText(raw.groundingNotice || '', 220);
-    const stratSteps = extractStratStepsList(rawCompiledLayers, rawArgs.actions, rawArgs.elements);
+    const stratSteps = extractStratStepsList(
+      rawCompiledLayers,
+      rawArgs.actions,
+      rawArgs.elements,
+      rawSummary?.steps || rawCompiledDoc?.coaching_summary?.steps || null
+    );
+    const rawAiPatchStatus = cleanUntrustedText(
+      raw.aiPatchStatus || raw.ai_patch_status || rawCompiledDoc?.ai_patch_status || '',
+      24
+    ).toLowerCase();
+    const aiPatchStatus = ALLOWED_AI_PATCH_STATUSES.has(rawAiPatchStatus) ? rawAiPatchStatus : '';
+    const rawStrategyChoice = cleanUntrustedText(
+      raw.strategyChoice || raw.strategy_choice || rawCompiledDoc?.strategy_choice || '',
+      48
+    ).toLowerCase();
+    const strategyChoice = ALLOWED_STRATEGY_CHOICES.has(rawStrategyChoice) ? rawStrategyChoice : '';
+    const unavailableReason = cleanUntrustedText(
+      raw.unavailableReason || raw.unavailable_reason || rawCompiledDoc?.unavailable_reason || '',
+      120
+    );
+    const unavailableMessage = cleanUntrustedText(
+      raw.unavailableMessage || raw.unavailable_message || rawCompiledDoc?.unavailable_message || '',
+      240
+    );
     let sourceContext = null;
     const rawSourceCtx =
       rawArgs.sourceContext && typeof rawArgs.sourceContext === 'object' && !Array.isArray(rawArgs.sourceContext)
@@ -1730,7 +1855,7 @@ export function normalizeCoachProposalAction(
       ...(beforeElements.length ? { beforeElements } : {}),
       ...(sourceContext ? { sourceContext } : {}),
     };
-    if (isPublic && STATIC_CLUB_LEAK_RE.test(JSON.stringify({ args, coachingSummary, groundingReport, groundingNotice, stratSteps, compiledBoardDoc: rawCompiledDoc }))) return null;
+    if (isPublic && STATIC_CLUB_LEAK_RE.test(JSON.stringify({ args, coachingSummary, groundingReport, groundingNotice, stratSteps, compiledBoardDoc: rawCompiledDoc, unavailableReason, unavailableMessage }))) return null;
 
     return {
       id,
@@ -1750,6 +1875,10 @@ export function normalizeCoachProposalAction(
       clubAccessAllowed: wantClub,
       args,
       ...(rawCompiledDoc ? { compiledBoardDoc: rawCompiledDoc } : {}),
+      ...(aiPatchStatus ? { aiPatchStatus } : {}),
+      ...(strategyChoice ? { strategyChoice } : {}),
+      ...(unavailableReason ? { unavailableReason } : {}),
+      ...(unavailableMessage ? { unavailableMessage } : {}),
       ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
       ...(groundingReport ? { grounding_report: groundingReport } : {}),
       ...(groundingNotice ? { groundingNotice } : {}),
@@ -2058,6 +2187,13 @@ export function renderCoachProposalCardsHtml(
         const groundingBadgesHtml = badgeParts.length
           ? `<div class="coach-strat-badges" data-coach-strat-badges>${badgeParts.join('')}</div>`
           : '';
+        const aiPatchStatus = String(compiledDoc?.ai_patch_status || act.aiPatchStatus || '').trim().toLowerCase();
+        const unavailableNoticeText = aiPatchStatus === 'unavailable'
+          ? (act.unavailableMessage || compiledDoc?.unavailable_message || trChat(locale, 'mistakes.toastAiPatchUnavailable', null, isFa ? 'تحلیل هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون حرکت حدسی باز شد.' : 'AI tactical patch is temporarily unavailable. Opening the real frozen Before scene without guessed arrows.'))
+          : '';
+        const unavailableHtml = unavailableNoticeText
+          ? `<p class="coach-strat-grounding-notice" data-coach-strat-unavailable="1" role="status">${esc(unavailableNoticeText)}</p>`
+          : '';
         const groundingNoticeHtml = act.groundingNotice
           ? `<p class="coach-strat-grounding-notice">${esc(act.groundingNotice)}</p>`
           : '';
@@ -2080,7 +2216,13 @@ export function renderCoachProposalCardsHtml(
               const glyph = formatStratStepGlyph(st.stepOrder);
               const kindLbl = getStratStepKindLabel(st.kind, locale);
               const timeLbl = formatStratStepOffsetLabel(st.offsetSec);
-              return `<li class="coach-strat-step" data-coach-strat-step="${esc(String(st.stepOrder))}"><span class="coach-strat-step__num" aria-hidden="true">${esc(glyph)}</span><div class="coach-strat-step__body"><div class="coach-strat-step__meta"><span class="coach-strat-step__kind">${esc(kindLbl)}</span>${timeLbl ? `<span class="coach-strat-step__time dir-ltr num">${esc(timeLbl)}</span>` : ''}${st.callout ? `<span class="coach-strat-step__callout dir-ltr">${esc(st.callout)}</span>` : ''}</div>${st.reason ? `<p class="coach-strat-step__reason">${esc(st.reason)}</p>` : ''}</div></li>`;
+              const actorSideCls = st.side === 'CT' ? 'is-ct' : st.side === 'T' ? 'is-t' : '';
+              const sideChipHtml = st.side ? `<span class="coach-strat-side ${actorSideCls}">${esc(st.side)}</span>` : '';
+              const playerNameHtml = st.display_name ? `<span class="coach-strat-step__actor dir-ltr">${esc(st.display_name)}</span>` : '';
+              const distHtml = Number.isFinite(Number(st.walkable_path_m ?? st.distance_m))
+                ? `<span class="coach-strat-step__dist dir-ltr num">${esc(`${isFa ? fmtDigits(String(Math.round((st.walkable_path_m ?? st.distance_m) * 10) / 10)) : String(Math.round((st.walkable_path_m ?? st.distance_m) * 10) / 10)}m`)}</span>`
+                : '';
+              return `<li class="coach-strat-step" data-coach-strat-step="${esc(String(st.stepOrder))}"><span class="coach-strat-step__num" aria-hidden="true">${esc(glyph)}</span><div class="coach-strat-step__body"><div class="coach-strat-step__meta">${sideChipHtml}${playerNameHtml}<span class="coach-strat-step__kind">${esc(kindLbl)}</span>${timeLbl ? `<span class="coach-strat-step__time dir-ltr num">${esc(timeLbl)}</span>` : ''}${distHtml}${st.callout ? `<span class="coach-strat-step__callout dir-ltr">${esc(st.callout)}</span>` : ''}</div>${st.reason ? `<p class="coach-strat-step__reason">${esc(st.reason)}</p>` : ''}</div></li>`;
             }).join('')}</ol></div>`
           : '';
         const notesText = String(act.args.notes || '').trim();
@@ -2103,6 +2245,7 @@ export function renderCoachProposalCardsHtml(
               </p>
               ${groundingBadgesHtml}
             </div>
+            ${unavailableHtml}
             ${groundingNoticeHtml}
             ${compareControlsHtml}
             <div class="coach-strat-preview" data-coach-strat-preview="${safeActId}" data-coach-strat-mode="${esc(activeCompareMode)}">
@@ -2376,6 +2519,10 @@ export function openCoachStratDiagramOnBoard(
     const nextSourceContext = baseCompiled.source_context || norm.args.sourceContext || undefined;
     const nextSummary = baseCompiled.coaching_summary || norm.coaching_summary || undefined;
     const nextGrounding = baseCompiled.grounding_report || norm.grounding_report || undefined;
+    const effAiPatchStatus = baseCompiled.ai_patch_status || norm.aiPatchStatus || undefined;
+    const effStrategyChoice = baseCompiled.strategy_choice || norm.strategyChoice || undefined;
+    const effUnavailReason = baseCompiled.unavailable_reason || norm.unavailableReason || undefined;
+    const effUnavailMsg = baseCompiled.unavailable_message || norm.unavailableMessage || undefined;
     boardDoc = {
       ...baseCompiled,
       id: baseCompiled.id || `strat_${norm.id}`,
@@ -2387,6 +2534,10 @@ export function openCoachStratDiagramOnBoard(
       ...(nextSourceContext ? { source_context: nextSourceContext } : {}),
       ...(nextSummary ? { coaching_summary: nextSummary } : {}),
       ...(nextGrounding ? { grounding_report: nextGrounding } : {}),
+      ...(effAiPatchStatus ? { ai_patch_status: effAiPatchStatus } : {}),
+      ...(effStrategyChoice ? { strategy_choice: effStrategyChoice } : {}),
+      ...(effUnavailReason ? { unavailable_reason: effUnavailReason } : {}),
+      ...(effUnavailMsg ? { unavailable_message: effUnavailMsg } : {}),
     };
   } else {
     boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
@@ -2458,10 +2609,46 @@ export async function executeCoachProposalConfirmation(
 
   try {
     if (norm.toolName === 'draw_strat_diagram') {
-      const boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
-        idPrefix: norm.id.slice(0, 12),
-      });
       const isClubTarget = !publicUser && lobbyMember && norm.storageTarget === 'club_lobby';
+      let boardDoc = null;
+      if (norm.compiledBoardDoc && typeof norm.compiledBoardDoc === 'object' && !Array.isArray(norm.compiledBoardDoc) && !hasForbiddenStratKey(norm.compiledBoardDoc)) {
+        const candidate = norm.compiledBoardDoc;
+        let payloadOk = false;
+        try {
+          const serialized = JSON.stringify(candidate);
+          const byteLen = typeof TextEncoder === 'function' ? new TextEncoder().encode(serialized).length : serialized.length;
+          const payloadCheck = validateStratImportPayload(candidate, byteLen);
+          const compiledSlug = normalizeMapSlug(candidate.slug || candidate.map || '', { fallback: '' });
+          payloadOk = Boolean(payloadCheck?.ok && (!compiledSlug || compiledSlug === norm.args.mapSlug));
+        } catch {
+          payloadOk = false;
+        }
+        if (payloadOk) {
+          const effAiPatchStatus = candidate.ai_patch_status || norm.aiPatchStatus || undefined;
+          const effStrategyChoice = candidate.strategy_choice || norm.strategyChoice || undefined;
+          const effUnavailReason = candidate.unavailable_reason || norm.unavailableReason || undefined;
+          const effUnavailMsg = candidate.unavailable_message || norm.unavailableMessage || undefined;
+          boardDoc = {
+            ...candidate,
+            id: candidate.id || `strat_${norm.id}`,
+            scope: isClubTarget ? 'club' : 'personal',
+            slug: norm.args.mapSlug,
+            map: `de_${norm.args.mapSlug}`,
+            ...(candidate.source_context || norm.args.sourceContext ? { source_context: candidate.source_context || norm.args.sourceContext } : {}),
+            ...(candidate.coaching_summary || norm.coaching_summary ? { coaching_summary: candidate.coaching_summary || norm.coaching_summary } : {}),
+            ...(candidate.grounding_report || norm.grounding_report ? { grounding_report: candidate.grounding_report || norm.grounding_report } : {}),
+            ...(effAiPatchStatus ? { ai_patch_status: effAiPatchStatus } : {}),
+            ...(effStrategyChoice ? { strategy_choice: effStrategyChoice } : {}),
+            ...(effUnavailReason ? { unavailable_reason: effUnavailReason } : {}),
+            ...(effUnavailMsg ? { unavailable_message: effUnavailMsg } : {}),
+          };
+        }
+      }
+      if (!boardDoc) {
+        boardDoc = convertCoachStratDiagramToBoardDoc(norm.args, {
+          idPrefix: norm.id.slice(0, 12),
+        });
+      }
       if (isClubTarget) {
         const pin = getInMemoryAdminPin();
         const res = await post('/api/lobby/strats', boardDoc, {

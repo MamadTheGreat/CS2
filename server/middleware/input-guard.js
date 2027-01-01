@@ -556,7 +556,27 @@ const INCIDENT_TOP_KEYS = new Set([
   'windowStartTick',
   'windowEndTick',
   'players',
+  // v8.2 adaptive incident_frame_v2 optional metadata
+  'schema_version',
+  'window_reason',
+  'window_before_sec',
+  'window_after_sec',
+  'is_frozen_snapshot',
+  'causal_events',
 ]);
+const INCIDENT_SCHEMA_VERSIONS = new Set(['incident_frame_v1', 'incident_frame_v2']);
+const INCIDENT_CAUSAL_EVENT_KEYS = new Set([
+  'tick',
+  'type',
+  'actor_id',
+  'target_id',
+  'detonate_tick',
+  'end_tick',
+  'active_at_anchor',
+]);
+const MAX_INCIDENT_CAUSAL_EVENTS = 16;
+const SAFE_WINDOW_REASON_RE = /^[a-z0-9_:-]{1,64}$/i;
+const SAFE_CAUSAL_TYPE_RE = /^[a-z0-9_:-]{1,40}$/i;
 const INCIDENT_PLAYER_KEYS = new Set(['player_id', 'steamid', 'name', 'side', 'frames']);
 const INCIDENT_FRAME_KEYS = new Set([
   'tick',
@@ -765,7 +785,7 @@ export function validateIncidentFrameInput(raw, options = {}) {
     });
   }
 
-  return {
+  const result = {
     matchId,
     mapName,
     roundNumber,
@@ -775,5 +795,76 @@ export function validateIncidentFrameInput(raw, options = {}) {
     windowEndTick,
     players,
   };
+
+  // Optional v8.2 adaptive window metadata (omitted if absent to preserve v8.1 shape)
+  if (raw.schema_version !== undefined && raw.schema_version !== null && raw.schema_version !== '') {
+    if (typeof raw.schema_version !== 'string' || !INCIDENT_SCHEMA_VERSIONS.has(raw.schema_version.trim())) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid schema_version in incidentFrame.', 'incidentFrame.schema_version', 'incidentFrame');
+    }
+    result.schema_version = raw.schema_version.trim();
+  }
+  if (raw.window_reason !== undefined && raw.window_reason !== null && raw.window_reason !== '') {
+    if (typeof raw.window_reason !== 'string' || !SAFE_WINDOW_REASON_RE.test(raw.window_reason.trim())) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid window_reason in incidentFrame.', 'incidentFrame.window_reason', 'incidentFrame');
+    }
+    result.window_reason = raw.window_reason.trim();
+  }
+  if (raw.window_before_sec !== undefined && raw.window_before_sec !== null) {
+    result.window_before_sec = readBoundedNumber(raw.window_before_sec, 0, 12, 'incidentFrame.window_before_sec');
+  }
+  if (raw.window_after_sec !== undefined && raw.window_after_sec !== null) {
+    result.window_after_sec = readBoundedNumber(raw.window_after_sec, 0, 12, 'incidentFrame.window_after_sec');
+  }
+  if (raw.is_frozen_snapshot !== undefined && raw.is_frozen_snapshot !== null) {
+    if (typeof raw.is_frozen_snapshot !== 'boolean') {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'is_frozen_snapshot must be boolean in incidentFrame.', 'incidentFrame.is_frozen_snapshot', 'incidentFrame');
+    }
+    result.is_frozen_snapshot = raw.is_frozen_snapshot;
+  }
+  if (raw.causal_events !== undefined && raw.causal_events !== null) {
+    if (!Array.isArray(raw.causal_events) || raw.causal_events.length > MAX_INCIDENT_CAUSAL_EVENTS) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'causal_events must be an array of at most 16 entries.', 'incidentFrame.causal_events', 'incidentFrame');
+    }
+    const cleanEvents = [];
+    for (let i = 0; i < raw.causal_events.length; i += 1) {
+      const ev = raw.causal_events[i];
+      const ePath = `incidentFrame.causal_events[${i}]`;
+      if (!isPlainObject(ev)) {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'Each causal_event must be a plain object.', ePath, 'incidentFrame');
+      }
+      assertAllowedKeysOnly(ev, INCIDENT_CAUSAL_EVENT_KEYS, ePath);
+      const tick = readBoundedNumber(ev.tick, 0, 10_000_000, `${ePath}.tick`, { integer: true });
+      if (typeof ev.type !== 'string' || !SAFE_CAUSAL_TYPE_RE.test(ev.type.trim())) {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid type in causal_events.', `${ePath}.type`, 'incidentFrame');
+      }
+      const cleanEv = { tick, type: ev.type.trim().toLowerCase() };
+      if (ev.actor_id !== undefined && ev.actor_id !== null && ev.actor_id !== '') {
+        const actorId = normalizeIdentifier(ev.actor_id, { maxLen: 80 });
+        if (!actorId) throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid actor_id in causal_events.', `${ePath}.actor_id`, 'incidentFrame');
+        cleanEv.actor_id = actorId;
+      }
+      if (ev.target_id !== undefined && ev.target_id !== null && ev.target_id !== '') {
+        const targetId = normalizeIdentifier(ev.target_id, { maxLen: 80 });
+        if (!targetId) throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid target_id in causal_events.', `${ePath}.target_id`, 'incidentFrame');
+        cleanEv.target_id = targetId;
+      }
+      if (ev.detonate_tick !== undefined && ev.detonate_tick !== null) {
+        cleanEv.detonate_tick = readBoundedNumber(ev.detonate_tick, tick, 10_000_000, `${ePath}.detonate_tick`, { integer: true });
+      }
+      if (ev.end_tick !== undefined && ev.end_tick !== null) {
+        cleanEv.end_tick = readBoundedNumber(ev.end_tick, tick, 10_000_000, `${ePath}.end_tick`, { integer: true });
+      }
+      if (ev.active_at_anchor !== undefined && ev.active_at_anchor !== null) {
+        if (typeof ev.active_at_anchor !== 'boolean') {
+          throw makeInputError('INVALID_INCIDENT_FRAME', 'active_at_anchor must be boolean in causal_events.', `${ePath}.active_at_anchor`, 'incidentFrame');
+        }
+        cleanEv.active_at_anchor = ev.active_at_anchor;
+      }
+      cleanEvents.push(cleanEv);
+    }
+    result.causal_events = cleanEvents;
+  }
+
+  return result;
 }
 

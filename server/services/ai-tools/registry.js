@@ -10,6 +10,16 @@
  */
 import { MISTAKE_CODES } from '../demo-insights/mistakes.js';
 import { SERVER_MAP_ALIASES, normalizeServerMapSlug } from '../../config/maps.js';
+import {
+  DELTA_PATCH_SCHEMA_VERSION,
+  DELTA_STRATEGY_CHOICES,
+  DELTA_ALLOWED_OPS,
+  DELTA_OWNED_GRENADES,
+  DELTA_THROW_STYLES,
+  DELTA_LIMITS,
+  DELTA_LOCK_ERROR_CODES,
+  validateDeltaPatchSchema,
+} from './delta-patch-validator.js';
 
 export const MAX_COACH_TOOL_CALLS_PER_TURN = 3;
 export const STRAT_CANVAS_MIN = 0;
@@ -1464,7 +1474,7 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
     mutating: true,
     previewImmediately: true,
     description:
-      'Build a grounded tactical Before/After correction diagram on the CS2 Strat Board using ONLY semantic actions[] bound to scene actorLabel/actor_id (NEVER send beforeElements; the server injects the real Before scene and locks all distances/times/callouts). Strictly enforces verified actual inventory per actor (template_requires_buy is disabled for grounded current-moment After scenes), requires targetActorId or chokePointId for grounded hold_angle actions (never aim blindly at static bombsite centers), snaps points to walkable Nav-Grid tiles, and routes movement via A*. Always provide problemSummary, correctionSummary, and a concrete reason on every action without claiming pixel-perfect pop-flashes. Saving requires explicit user click.',
+      'Build a grounded tactical Before/After correction diagram on the CS2 Strat Board using ONLY semantic actions[] bound to scene actorLabel/actor_id (NEVER send beforeElements or rewrite layers/actual/suggested; the server injects the frozen Before scene and enforces 4 immutable reality locks: verified actual inventory, locked active world state, locked opponents, and locked map geometry/A*). Requires targetActorId or chokePointId for grounded hold_angle actions (never aim blindly at static bombsite centers), refers to actors by real display_name, and routes movement via A*. Always provide problemSummary, correctionSummary, and a concrete reason on every action without claiming pixel-perfect pop-flashes. Saving requires explicit user click.',
     parameters: Object.freeze({
       type: 'object',
       additionalProperties: false,
@@ -1762,3 +1772,185 @@ export function validateCoachToolCallsBatch(rawCalls, { maxCalls = MAX_COACH_TOO
     maxCalls: limit,
   };
 }
+
+/**
+ * v8.2 Action 8.2.10 — Dedicated structured tool declaration & strict validator for
+ * direct scene delta coaching (`propose_tactical_delta`). Kept separate from
+ * `ALLOWLISTED_COACH_TOOLS` so existing v5.0 6-tool chat parity remains intact.
+ *
+ * Accepts ONLY `strategy_choice`, `summary_reason`, and `patches[]` (`move_friendly`,
+ * `reaim_friendly`, `use_owned_utility`, `hold_timing`) — strictly forbidding
+ * `beforeElements`, `layers`, `actual`, `suggested`, opponent edits, or prototype keys.
+ */
+export const PROPOSE_TACTICAL_DELTA_TOOL = Object.freeze({
+  name: 'propose_tactical_delta',
+  kind: 'direct_delta_patch',
+  requiresConfirmation: true,
+  mutating: false,
+  previewImmediately: true,
+  schemaVersion: DELTA_PATCH_SCHEMA_VERSION,
+  description:
+    'Return a minimal friendly-side tactical Delta Patch to apply on top of a frozen real CS2 Before scene. NEVER include beforeElements, layers, actual, suggested, or opponent modifications. Obey all 4 immutable reality locks: (1) verified actual inventory only for use_owned_utility, (2) active smokes/molotovs/bomb cannot be removed or moved, (3) opponent positions and angles are locked, (4) map geometry and Nav-Grid A* walls are locked. For MISSED_TRADE_OPPORTUNITY, pick strategy_choice purposefully from prevent_victim_death, improve_trader_path, or combined_friendly_fix over the adaptive causal window [-5s..+5.5s]. Refer to players by real display_name in summary_reason and patch reasons.',
+  parameters: Object.freeze({
+    type: 'object',
+    additionalProperties: false,
+    properties: Object.freeze({
+      schema_version: Object.freeze({
+        type: 'string',
+        enum: Object.freeze([DELTA_PATCH_SCHEMA_VERSION]),
+      }),
+      strategy_choice: Object.freeze({
+        type: 'string',
+        enum: DELTA_STRATEGY_CHOICES,
+        description: 'Choose prevent_victim_death, improve_trader_path, combined_friendly_fix, or general_friendly_fix.',
+      }),
+      summary_reason: Object.freeze({
+        type: 'string',
+        minLength: 1,
+        maxLength: DELTA_LIMITS.maxSummaryReasonLen,
+        description: 'Concise coaching summary using real player display_name values and zero internal engine codes.',
+      }),
+      patches: Object.freeze({
+        type: 'array',
+        minItems: 0,
+        maxItems: DELTA_LIMITS.maxPatches,
+        items: Object.freeze({
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.freeze({
+            op: Object.freeze({
+              type: 'string',
+              enum: DELTA_ALLOWED_OPS,
+            }),
+            player_id: Object.freeze({
+              type: 'string',
+              minLength: 1,
+              maxLength: DELTA_LIMITS.maxPlayerIdLen,
+              description: 'Friendly player_id from the frozen Before scene (NEVER an opponent).',
+            }),
+            display_name: Object.freeze({
+              type: 'string',
+              maxLength: DELTA_LIMITS.maxDisplayNameLen,
+            }),
+            to_x: Object.freeze({
+              type: 'number',
+              minimum: DELTA_LIMITS.canvasMin,
+              maximum: DELTA_LIMITS.canvasMax,
+            }),
+            to_y: Object.freeze({
+              type: 'number',
+              minimum: DELTA_LIMITS.canvasMin,
+              maximum: DELTA_LIMITS.canvasMax,
+            }),
+            to: Object.freeze({
+              type: 'object',
+              additionalProperties: false,
+              properties: Object.freeze({
+                x: Object.freeze({
+                  type: 'number',
+                  minimum: DELTA_LIMITS.canvasMin,
+                  maximum: DELTA_LIMITS.canvasMax,
+                }),
+                y: Object.freeze({
+                  type: 'number',
+                  minimum: DELTA_LIMITS.canvasMin,
+                  maximum: DELTA_LIMITS.canvasMax,
+                }),
+              }),
+              required: Object.freeze(['x', 'y']),
+            }),
+            level: Object.freeze({
+              type: 'string',
+              enum: COACH_ALLOWED_STRAT_LEVELS,
+            }),
+            target_enemy_id: Object.freeze({
+              type: 'string',
+              minLength: 1,
+              maxLength: DELTA_LIMITS.maxPlayerIdLen,
+            }),
+            choke_point_id: Object.freeze({
+              type: 'string',
+              minLength: 1,
+              maxLength: DELTA_LIMITS.maxChokePointIdLen,
+            }),
+            fov_deg: Object.freeze({
+              type: 'number',
+              minimum: DELTA_LIMITS.fovDegMin,
+              maximum: DELTA_LIMITS.fovDegMax,
+            }),
+            grenade: Object.freeze({
+              type: 'string',
+              enum: DELTA_OWNED_GRENADES,
+            }),
+            throw_style: Object.freeze({
+              type: 'string',
+              enum: DELTA_THROW_STYLES,
+            }),
+            wait_sec: Object.freeze({
+              type: 'number',
+              minimum: DELTA_LIMITS.waitSecMin,
+              maximum: DELTA_LIMITS.waitSecMax,
+            }),
+            reason: Object.freeze({
+              type: 'string',
+              minLength: 1,
+              maxLength: DELTA_LIMITS.maxReasonLen,
+              description: 'Concrete coaching reason naming the real player display_name.',
+            }),
+          }),
+          required: Object.freeze(['op', 'player_id', 'reason']),
+        }),
+      }),
+    }),
+    required: Object.freeze(['strategy_choice', 'patches']),
+  }),
+});
+
+export function getTacticalDeltaToolDeclaration() {
+  return {
+    type: 'function',
+    name: PROPOSE_TACTICAL_DELTA_TOOL.name,
+    description: PROPOSE_TACTICAL_DELTA_TOOL.description,
+    parameters: PROPOSE_TACTICAL_DELTA_TOOL.parameters,
+  };
+}
+
+export function validateProposeTacticalDeltaArgs(rawArgs, { groundedBefore = null } = {}) {
+  let parsed = rawArgs;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return {
+        ok: false,
+        toolName: PROPOSE_TACTICAL_DELTA_TOOL.name,
+        errorCode: 'INVALID_ARGUMENTS_JSON',
+        reason: 'Arguments JSON for "propose_tactical_delta" could not be parsed',
+      };
+    }
+  }
+
+  const check = validateDeltaPatchSchema(parsed, { groundedBefore });
+  if (!check.valid || !check.normalizedPatch) {
+    const firstErr = check.errors?.[0] || {
+      code: DELTA_LOCK_ERROR_CODES.INVALID_DELTA_PATCH_SCHEMA,
+      message: 'Invalid propose_tactical_delta payload',
+    };
+    return {
+      ok: false,
+      toolName: PROPOSE_TACTICAL_DELTA_TOOL.name,
+      errorCode: firstErr.code || DELTA_LOCK_ERROR_CODES.INVALID_DELTA_PATCH_SCHEMA,
+      reason: firstErr.message || 'Invalid propose_tactical_delta payload',
+      errors: check.errors || [],
+      rejectedPatches: check.rejectedPatches || [],
+    };
+  }
+
+  return {
+    ok: true,
+    toolName: PROPOSE_TACTICAL_DELTA_TOOL.name,
+    kind: PROPOSE_TACTICAL_DELTA_TOOL.kind,
+    args: check.normalizedPatch,
+  };
+}
+

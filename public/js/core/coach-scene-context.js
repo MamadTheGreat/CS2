@@ -38,6 +38,14 @@ const VALID_UTILITY_TIERS = new Set([
 const VALID_SIDES = new Set(['CT', 'T']);
 const VALID_DECK_LEVELS = new Set(['upper', 'lower']);
 const VALID_BOMB_STATES = new Set(['carried', 'dropped', 'planted']);
+const VALID_ROLE_TAGS = new Set([
+  'victim',
+  'killer',
+  'trade_candidate',
+  'involved_ally',
+  'involved_enemy',
+  'focus',
+]);
 const VALID_LOCALES = new Set(['fa', 'en']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const UTF8_ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -250,6 +258,11 @@ function sanitizeSnapshotFocusPlayer(rawFp) {
   if (hasForbiddenOwnKeys(rawFp)) return null;
 
   const playerId = cleanId(rawFp.playerId ?? rawFp.player_id, 128);
+  const displayName = cleanText(rawFp.displayName ?? rawFp.display_name, 32);
+  const rawRoleTag = typeof (rawFp.roleTag ?? rawFp.role_tag) === 'string'
+    ? String(rawFp.roleTag ?? rawFp.role_tag).trim().toLowerCase()
+    : '';
+  const roleTag = VALID_ROLE_TAGS.has(rawRoleTag) ? rawRoleTag : null;
   const side = cleanSide(rawFp.side);
   const rx = cleanRadarCoord(rawFp.radarX ?? rawFp.radar_x ?? rawFp.x);
   const ry = cleanRadarCoord(rawFp.radarY ?? rawFp.radar_y ?? rawFp.y);
@@ -257,10 +270,12 @@ function sanitizeSnapshotFocusPlayer(rawFp) {
   const callout = cleanText(rawFp.callout ?? rawFp.area_callout, 64);
   const inventory = sanitizeSnapshotInventory(rawFp.inventory);
 
-  if (!playerId && !side && !hasCoords && !callout && !inventory) return null;
+  if (!playerId && !displayName && !side && !hasCoords && !callout && !inventory) return null;
 
   return {
     playerId,
+    ...(displayName ? { displayName } : {}),
+    ...(roleTag ? { roleTag } : {}),
     side,
     radarX: hasCoords ? rx : null,
     radarY: hasCoords ? ry : null,
@@ -281,6 +296,12 @@ function sanitizeSnapshotPlayer(rawP, index) {
   const ry = cleanRadarCoord(rawP.radarY ?? rawP.radar_y ?? rawP.y);
   const hasCoords = rx !== null && ry !== null;
   const playerId = cleanId(rawP.playerId ?? rawP.player_id, 128);
+  const displayName = cleanText(rawP.displayName ?? rawP.display_name, 32);
+  const rawRoleTag = typeof (rawP.roleTag ?? rawP.role_tag) === 'string'
+    ? String(rawP.roleTag ?? rawP.role_tag).trim().toLowerCase()
+    : '';
+  const roleTag = VALID_ROLE_TAGS.has(rawRoleTag) ? rawRoleTag : null;
+  const inventory = sanitizeSnapshotInventory(rawP.inventory);
 
   if (!side && !hasCoords && !playerId) return null;
 
@@ -291,6 +312,8 @@ function sanitizeSnapshotPlayer(rawP, index) {
   const item = {
     slotLabel,
     ...(playerId ? { playerId } : {}),
+    ...(displayName ? { displayName } : {}),
+    ...(roleTag ? { roleTag } : {}),
     side,
     radarX: hasCoords ? rx : null,
     radarY: hasCoords ? ry : null,
@@ -300,6 +323,7 @@ function sanitizeSnapshotPlayer(rawP, index) {
     isBombCarrier: typeof carrierRaw === 'boolean' ? carrierRaw : false,
     activeWeapon: cleanText(rawP.activeWeapon ?? rawP.active_weapon, 32),
     callout: cleanText(rawP.callout ?? rawP.area_callout, 48),
+    ...(inventory ? { inventory } : {}),
   };
   return item;
 }
@@ -361,6 +385,7 @@ function compactSceneSnapshotToBudget(snapshot, maxBytes = MAX_SCENE_SNAPSHOT_BY
   for (const p of snapshot.players) {
     p.callout = null;
     p.activeWeapon = null;
+    if (p.inventory) delete p.inventory;
   }
   if (measureUtf8Bytes(snapshot) <= maxBytes) return snapshot;
 
@@ -371,6 +396,9 @@ function compactSceneSnapshotToBudget(snapshot, maxBytes = MAX_SCENE_SNAPSHOT_BY
 
   if (snapshot.focusPlayer && snapshot.focusPlayer.callout) {
     snapshot.focusPlayer.callout = snapshot.focusPlayer.callout.slice(0, 24);
+  }
+  if (snapshot.focusPlayer && snapshot.focusPlayer.inventory && measureUtf8Bytes(snapshot) > maxBytes) {
+    snapshot.focusPlayer.inventory = null;
   }
   return snapshot;
 }

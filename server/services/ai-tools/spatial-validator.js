@@ -68,6 +68,9 @@ export const SPATIAL_ERROR_CODES = Object.freeze({
   HOLD_ANGLE_BLOCKED_BY_WALL: 'HOLD_ANGLE_BLOCKED_BY_WALL',
   DEAD_PLAYER_CANNOT_THROW: 'DEAD_PLAYER_CANNOT_THROW',
   UNREACHABLE_PATH: 'UNREACHABLE_PATH',
+  PATH_BLOCKED_BY_WALL: 'PATH_BLOCKED_BY_WALL',
+  LOCKED_OPPONENT_VIOLATION: 'LOCKED_OPPONENT_VIOLATION',
+  LOCKED_WORLD_STATE_VIOLATION: 'LOCKED_WORLD_STATE_VIOLATION',
   INVALID_COORDINATE: 'INVALID_COORDINATE',
   INVALID_ELEMENT: 'INVALID_ELEMENT',
   FORBIDDEN_KEY: 'FORBIDDEN_KEY',
@@ -1814,6 +1817,57 @@ export function findFirstClearWaypointAlongPath(mapName, originPt, targetPt, lev
     chokeCallout: matchedChoke?.callout ? String(matchedChoke.callout) : null,
     viaAStar: true,
     path_m: navRes.path_m ?? null,
+  };
+}
+
+/**
+ * v8.2 Action 8.2.7: Verifies that every locked active world element (active smoke,
+ * molotov/fire, bomb) from the frozen Before scene remains present and unmoved in a
+ * candidate After world-elements list.
+ */
+export function verifyWorldStateElementsPreserved(lockedWorldElements = [], candidateWorldElements = [], { tolerancePx = 2.0 } = {}) {
+  const lockedList = Array.isArray(lockedWorldElements) ? lockedWorldElements : [];
+  const candidateList = Array.isArray(candidateWorldElements) ? candidateWorldElements : [];
+  const tol = isStrictFiniteNumber(tolerancePx) && tolerancePx >= 0 ? tolerancePx : 2.0;
+  const violations = [];
+
+  for (let i = 0; i < lockedList.length; i += 1) {
+    const lk = lockedList[i];
+    if (!lk || typeof lk !== 'object') continue;
+    const lkKind = String(lk.kind || '').trim().toLowerCase();
+    const lkX = Number(lk.radar_x ?? lk.x);
+    const lkY = Number(lk.radar_y ?? lk.y);
+    const lkLevel = typeof lk.level === 'string' && lk.level ? lk.level.toLowerCase() : 'upper';
+    if (!lkKind || !Number.isFinite(lkX) || !Number.isFinite(lkY)) continue;
+
+    const matched = candidateList.find((c) => {
+      if (!c || typeof c !== 'object') return false;
+      const cKind = String(c.kind || '').trim().toLowerCase();
+      if (cKind !== lkKind) return false;
+      const cLevel = typeof c.level === 'string' && c.level ? c.level.toLowerCase() : 'upper';
+      if (cLevel !== lkLevel) return false;
+      const cX = Number(c.radar_x ?? c.x);
+      const cY = Number(c.radar_y ?? c.y);
+      if (!Number.isFinite(cX) || !Number.isFinite(cY)) return false;
+      if (lkKind === 'bomb' && lk.state && c.state && String(c.state).toLowerCase() !== String(lk.state).toLowerCase()) {
+        return false;
+      }
+      return Math.hypot(cX - lkX, cY - lkY) <= tol;
+    });
+
+    if (!matched) {
+      violations.push({
+        code: SPATIAL_ERROR_CODES.LOCKED_WORLD_STATE_VIOLATION,
+        id: lk.id || `world_${i}`,
+        kind: lkKind,
+        reason: `Locked world element "${lk.id || lkKind}" (${lkKind} at ${lkX}, ${lkY} [${lkLevel}]) was removed or moved`,
+      });
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    violations,
   };
 }
 

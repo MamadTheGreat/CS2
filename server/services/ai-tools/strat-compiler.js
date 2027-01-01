@@ -43,8 +43,13 @@ import {
 } from '../../../demo-extractor/strat_schema_v2.mjs';
 import { UNITS_PER_METER, loadMapTactics } from '../../../demo-extractor/tactical_geometry.mjs';
 import { DEFAULT_COMBAT_SPEED_U_PER_S } from '../../../demo-extractor/tactical_nav.mjs';
+import {
+  buildImmutableLocksSnapshot,
+  enforceDeltaPatchLocks,
+  normalizeLockPlayerId,
+} from './delta-patch-validator.js';
 
-export const STRAT_COMPILER_VERSION = '1.4.0';
+export const STRAT_COMPILER_VERSION = '1.5.0';
 
 const CS2_MAX_SPRINT_SPEED_U_PER_S = 250.0;
 const CS2_MIN_ACCEL_REACTION_SEC = 0.16;
@@ -566,6 +571,8 @@ export function resolveBeforeSceneForStrat({
   coachSceneContext = null,
   incidentFrame = null,
   locale = 'fa',
+  isFrozenStrictMode = false,
+  mistakeCode = null,
 } = {}) {
   const anchor = toolArgs?.sourceAnchor || toolArgs?.sourceContext || null;
   const mapInfo = resolveSceneMapMeta({
@@ -577,7 +584,8 @@ export function resolveBeforeSceneForStrat({
   });
 
   const shouldGround = Boolean(
-    anchor ||
+    isFrozenStrictMode ||
+      anchor ||
       incidentFrame ||
       coachSceneContext?.sceneSnapshot?.hasRealSnapshot ||
       (deepDoc && (anchor?.roundNumber || coachSceneContext?.roundNumber))
@@ -592,6 +600,8 @@ export function resolveBeforeSceneForStrat({
         incidentFrame,
         anchor,
         locale,
+        isFrozenStrictMode: Boolean(isFrozenStrictMode),
+        mistakeCode: mistakeCode || null,
       })
     : makeEmptyBeforeScene(mapInfo, anchor);
 
@@ -2043,4 +2053,500 @@ export function compileStratDiagramToolCall({
     warnings: collectedWarnings,
   };
 }
+
+function deltaSideColor(side) {
+  return side === 'CT' ? '#38bdf8' : '#f59e0b';
+}
+
+function defaultDeltaUtilRadius(grenade) {
+  if (grenade === 'smoke') return 28;
+  if (grenade === 'molotov') return 24;
+  if (grenade === 'flash') return 20;
+  return 22;
+}
+
+/**
+ * v8.2 Action 8.2.8 — Applies a validated Minimal Delta Patch onto an untouched copy
+ * of a frozen real Before scene. Never fabricates center-of-map moves or auto-FOV cones,
+ * never modifies locked opponents or active world utility/bomb, and locks CS2 physics
+ * telemetry + real display_name values inside coaching_summary.steps[].
+ */
+export function applyDeltaPatchToFrozenScene({
+  groundedBefore = null,
+  deltaPatch = null,
+  mapInfo = null,
+  effectiveLevel = null,
+  anchor = null,
+  scope = 'solo',
+  locale = 'fa',
+  title = '',
+  problemSummary = '',
+  expectedOutcome = '',
+  nowIso = null,
+} = {}) {
+  const safeScope = scope === 'club' ? 'club' : 'solo';
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const resolvedMapInfo = mapInfo && mapInfo.mapName && mapInfo.mapSlug
+    ? mapInfo
+    : resolveSceneMapMeta({
+        mapSlug: groundedBefore?.mapSlug || anchor?.mapSlug || null,
+        anchor,
+      });
+  const isMulti = Boolean(groundedBefore?.isMultiLevel ?? resolvedMapInfo.isMultiLevel);
+  const resolvedLevel = isMulti
+    ? normalizeLevel(effectiveLevel || groundedBefore?.level || anchor?.level || 'upper')
+    : 'upper';
+  const ts = typeof nowIso === 'string' && nowIso.trim() ? nowIso.trim() : new Date().toISOString();
+
+  if (!groundedBefore || groundedBefore.available !== true) {
+    return {
+      ok: false,
+      aiPatchStatus: 'unavailable',
+      strategyChoice: null,
+      compilerVersion: STRAT_COMPILER_VERSION,
+      compiledBoardDoc: null,
+      acceptedPatches: [],
+      rejectedReasons: [{
+        source: 'delta_compiler',
+        id: 'before_scene',
+        errorCode: groundedBefore?.error_code || 'REPLAY_FRAMES_REQUIRED',
+        reason: 'Frozen real Before scene is required before applying a deltaPatch.',
+      }],
+      locks: null,
+      groundingReport: null,
+      coachingSummary: null,
+      groundedBefore,
+      warnings: [groundedBefore?.error_code || 'REPLAY_FRAMES_REQUIRED'],
+    };
+  }
+
+  const locks = buildImmutableLocksSnapshot(groundedBefore);
+  const hasPatchInput = Boolean(deltaPatch && typeof deltaPatch === 'object');
+  const enforcement = hasPatchInput
+    ? enforceDeltaPatchLocks(deltaPatch, {
+        groundedBefore,
+        locks,
+        mapName: resolvedMapInfo.mapName || groundedBefore.mapName,
+      })
+    : null;
+
+  const acceptedPatches = enforcement ? enforcement.acceptedPatches : [];
+  const rejectedPatches = enforcement ? enforcement.rejectedPatches : [];
+  const rejectedReasons = (enforcement?.errors || []).map((err, i) => ({
+    source: 'delta_lock',
+    id: err.player_id || err.field || `delta_${err.index ?? i}`,
+    kind: err.op || err.kind || 'delta_patch',
+    errorCode: err.code || 'INVALID_DELTA_PATCH_SCHEMA',
+    reason: err.message || 'Rejected by v8.2 immutable reality lock.',
+  }));
+  const warnings = [];
+  const pushWarn = (w) => {
+    const clean = sanitizeShortLabel(w, STRAT_LIMITS.maxGroundingWarningLen);
+    if (clean && !warnings.includes(clean) && warnings.length < MAX_GROUNDING_WARNINGS) {
+      warnings.push(clean);
+    }
+  };
+  for (const w of groundedBefore.warnings || []) pushWarn(w);
+  for (const w of enforcement?.warnings || []) pushWarn(w);
+
+  const friendlySide = locks.friendly_side || normalizeSide(groundedBefore.focusPlayer?.side, 'T');
+  const friendlyKeySet = new Set(locks.friendly_player_ids.map((id) => normalizeLockPlayerId(id)));
+  const opponentKeySet = new Set(locks.lockedOpponents.map((o) => o.player_key || normalizeLockPlayerId(o.player_id)));
+
+  // Map normalized slotLabel / playerId -> player metadata from frozen Before
+  const playerBySlot = new Map();
+  const playerByKey = new Map();
+  for (const p of Array.isArray(groundedBefore.players) ? groundedBefore.players : []) {
+    if (!p || typeof p !== 'object') continue;
+    const pid = String(p.playerId || p.player_id || p.slotLabel || '').trim();
+    const key = normalizeLockPlayerId(pid);
+    const slot = String(p.slotLabel || p.label || '').trim().toUpperCase();
+    const displayName = sanitizeShortLabel(p.displayName || p.display_name || p.player_label || slot || pid, STRAT_LIMITS.maxDisplayNameLen) || slot || pid;
+    const side = normalizeSide(p.side, friendlySide);
+    const info = {
+      playerId: pid,
+      key,
+      slotLabel: slot || `${side}1`,
+      displayName,
+      side,
+      roleTag: TOKEN_ROLE_TAGS.includes(p.roleTag || p.role_tag) ? (p.roleTag || p.role_tag) : (side === friendlySide ? 'involved_ally' : 'involved_enemy'),
+      isOpponent: opponentKeySet.has(key) || side !== friendlySide,
+      isBombCarrier: Boolean(p.isBombCarrier),
+      inventory: p.inventory != null ? compactTokenInventory(p.inventory) : null,
+      yawDeg: toFiniteNumber(p.yawDeg ?? p.yaw_deg),
+      level: isMulti ? normalizeLevel(p.level || resolvedLevel) : 'upper',
+    };
+    if (key) playerByKey.set(key, info);
+    if (slot) playerBySlot.set(slot, info);
+  }
+
+  const seenIds = new Set();
+  const layers = {
+    actual: [],
+    suggested: [],
+    utility: [],
+    sightlines: [],
+    timing: [],
+  };
+
+  // 1. Copy frozen Before verbatim into layers.actual (with patch_source: 'frozen_before')
+  for (const el of groundedBefore.layers?.actual || []) {
+    if (!el || typeof el !== 'object') continue;
+    dedupePush(layers.actual, seenIds, {
+      ...el,
+      locked: true,
+      patch_source: 'frozen_before',
+    }, STRAT_LIMITS.maxActualItems);
+  }
+  for (const el of groundedBefore.layers?.utility || []) {
+    if (!el || typeof el !== 'object') continue;
+    dedupePush(layers.utility, seenIds, {
+      ...el,
+      locked: true,
+      patch_source: 'frozen_before',
+    }, STRAT_LIMITS.maxUtilityVectors);
+  }
+  for (const el of groundedBefore.layers?.sightlines || []) {
+    if (!el || typeof el !== 'object') continue;
+    dedupePush(layers.sightlines, seenIds, {
+      ...el,
+      locked: true,
+      patch_source: 'frozen_before',
+    }, STRAT_LIMITS.maxSightlines);
+  }
+
+  // 2. Seed layers.suggested as an EXACT copy of frozen Before (tokens, bomb, active world utility)
+  const suggestedTokenByKey = new Map();
+  let carrierKey = null;
+  for (const el of groundedBefore.layers?.actual || []) {
+    if (!el || typeof el !== 'object') continue;
+    if (el.kind === 'token') {
+      const slot = String(el.label || el.actor_id || '').trim().toUpperCase();
+      const meta = playerBySlot.get(slot) || playerByKey.get(normalizeLockPlayerId(el.actor_id || el.label)) || null;
+      const key = meta?.key || normalizeLockPlayerId(el.actor_id || el.label);
+      const isOpp = meta ? meta.isOpponent : !friendlyKeySet.has(key);
+      const copiedToken = {
+        ...el,
+        id: sanitizeIdToken(`sug_tok_${(slot || key || 'p').toLowerCase()}`, 'sug_tok'),
+        display_name: meta?.displayName || el.display_name || el.player_label || el.label,
+        role_tag: meta?.roleTag || (TOKEN_ROLE_TAGS.includes(el.role_tag) ? el.role_tag : (isOpp ? 'involved_enemy' : 'involved_ally')),
+        side: meta?.side || normalizeSide(el.side, isOpp ? (friendlySide === 'T' ? 'CT' : 'T') : friendlySide),
+        level: isMulti ? normalizeLevel(el.level || resolvedLevel) : 'upper',
+        locked: isOpp,
+        patch_source: 'frozen_before',
+      };
+      if (copiedToken.is_bomb_carrier === true && key) carrierKey = key;
+      dedupePush(layers.suggested, seenIds, copiedToken, STRAT_LIMITS.maxSuggestedItems);
+      const storedTok = layers.suggested[layers.suggested.length - 1];
+      if (key) suggestedTokenByKey.set(key, storedTok);
+      if (slot && !suggestedTokenByKey.has(slot)) suggestedTokenByKey.set(slot, storedTok);
+    } else if (el.kind === 'smoke' || el.kind === 'molotov' || el.kind === 'flash' || el.kind === 'he') {
+      dedupePush(layers.suggested, seenIds, {
+        ...el,
+        id: sanitizeIdToken(`sug_${el.kind}_${el.id || 'w'}`, `sug_${el.kind}`),
+        level: isMulti ? normalizeLevel(el.level || resolvedLevel) : 'upper',
+        locked: true,
+        patch_source: 'frozen_before',
+      }, STRAT_LIMITS.maxSuggestedItems);
+    } else if (el.kind === 'bomb') {
+      dedupePush(layers.suggested, seenIds, {
+        ...el,
+        id: sanitizeIdToken('sug_bomb_locked', 'sug_bomb_locked'),
+        level: isMulti ? normalizeLevel(el.level || resolvedLevel) : 'upper',
+        locked: true,
+        patch_source: 'frozen_before',
+      }, STRAT_LIMITS.maxSuggestedItems);
+    }
+  }
+
+  // 3. Apply ONLY validated friendly patches; NEVER touch locked opponents or world state
+  const lockedSteps = [];
+  let stepOrder = 0;
+  let movedCarrierPos = null;
+  let anyAStar = 0;
+
+  for (let i = 0; i < acceptedPatches.length; i += 1) {
+    const patch = acceptedPatches[i];
+    const pKey = normalizeLockPlayerId(patch.player_id);
+    const meta = playerByKey.get(pKey) || playerBySlot.get(String(patch.slot_label || '').toUpperCase()) || null;
+    const tok = suggestedTokenByKey.get(pKey) || (meta?.slotLabel ? suggestedTokenByKey.get(meta.slotLabel) : null) || null;
+    const side = meta?.side || normalizeSide(patch.side, friendlySide);
+    const displayName = sanitizeShortLabel(meta?.displayName || patch.display_name || patch.slot_label || patch.player_id, STRAT_LIMITS.maxDisplayNameLen);
+    const actorLabel = meta?.slotLabel || patch.slot_label || `${side}1`;
+    const color = deltaSideColor(side);
+    stepOrder += 1;
+
+    if (patch.op === 'move_friendly') {
+      const routePts = Array.isArray(patch.route_points) && patch.route_points.length >= 2
+        ? patch.route_points.map((pt) => ({ x: round1(pt.x), y: round1(pt.y) }))
+        : [{ x: round1(patch.from.x), y: round1(patch.from.y) }, { x: round1(patch.to.x), y: round1(patch.to.y) }];
+      const tele = computeLockedMoveTelemetry(
+        { points: routePts, path_m: patch.path_m },
+        resolvedMapInfo.mapName || groundedBefore.mapName
+      );
+      if (patch.astar_routed) anyAStar += 1;
+
+      if (tok) {
+        tok.x = round1(patch.to.x);
+        tok.y = round1(patch.to.y);
+        tok.level = isMulti ? normalizeLevel(patch.level || tok.level) : 'upper';
+        tok.locked = false;
+        tok.patch_source = 'ai_delta';
+        tok.step_order = Math.min(STRAT_LIMITS.maxStepOrder, stepOrder);
+        tok.reason = sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen);
+        if (carrierKey && pKey === carrierKey) {
+          movedCarrierPos = { x: tok.x, y: tok.y, level: tok.level };
+        }
+      }
+
+      const arrEl = {
+        id: sanitizeIdToken(`delta_arr_${actorLabel.toLowerCase()}_${stepOrder}`, 'delta_arr'),
+        kind: 'arrow',
+        points: routePts,
+        color,
+        level: isMulti ? normalizeLevel(patch.level || resolvedLevel) : 'upper',
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        ...(tele.distance_m !== null ? { distance_m: tele.distance_m } : {}),
+        ...(tele.walkable_path_m !== null ? { walkable_path_m: tele.walkable_path_m } : {}),
+        ...(tele.travel_sec !== null ? { travel_sec: tele.travel_sec } : {}),
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+        locked: false,
+        patch_source: 'ai_delta',
+      };
+      dedupePush(layers.suggested, seenIds, arrEl, STRAT_LIMITS.maxSuggestedItems);
+
+      lockedSteps.push({
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        kind: 'move_player',
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        side,
+        ...(tele.distance_m !== null ? { distance_m: tele.distance_m } : {}),
+        ...(tele.walkable_path_m !== null ? { walkable_path_m: tele.walkable_path_m } : {}),
+        ...(tele.travel_sec !== null ? { travel_sec: tele.travel_sec } : {}),
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+      });
+      continue;
+    }
+
+    if (patch.op === 'reaim_friendly') {
+      const originX = tok ? tok.x : round1(patch.origin.x);
+      const originY = tok ? tok.y : round1(patch.origin.y);
+      const coneLevel = isMulti ? normalizeLevel(tok?.level || patch.origin.level || resolvedLevel) : 'upper';
+      if (tok) {
+        tok.yaw_deg = round1(patch.angle_deg);
+        tok.locked = false;
+        tok.patch_source = 'ai_delta';
+      }
+      const coneEl = {
+        id: sanitizeIdToken(`delta_fov_${actorLabel.toLowerCase()}_${stepOrder}`, 'delta_fov'),
+        kind: 'sightline_cone',
+        position: { x: originX, y: originY },
+        angle_deg: round1(patch.angle_deg),
+        fov_deg: Math.max(5, Math.min(140, round1(patch.fov_deg || DEFAULT_SIGHTLINE_FOV_DEG))),
+        length_px: DEFAULT_SIGHTLINE_LENGTH_PX,
+        opacity: 0.30,
+        level: coneLevel,
+        side,
+        color,
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        label: sanitizeShortLabel(displayName, STRAT_LIMITS.maxLabelLen),
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+        locked: false,
+        patch_source: 'ai_delta',
+      };
+      dedupePush(layers.sightlines, seenIds, coneEl, STRAT_LIMITS.maxSightlines);
+
+      lockedSteps.push({
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        kind: 'hold_angle',
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        side,
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+      });
+      continue;
+    }
+
+    if (patch.op === 'use_owned_utility') {
+      const originX = tok ? tok.x : round1(patch.origin.x);
+      const originY = tok ? tok.y : round1(patch.origin.y);
+      const utilLevel = isMulti ? normalizeLevel(patch.level || tok?.level || resolvedLevel) : 'upper';
+      const uVecEl = {
+        id: sanitizeIdToken(`delta_util_${patch.grenade}_${stepOrder}`, 'delta_util'),
+        kind: 'utility_vector',
+        grenade: patch.grenade,
+        origin: { x: originX, y: originY },
+        landing: { x: round1(patch.landing.x), y: round1(patch.landing.y) },
+        radius: defaultDeltaUtilRadius(patch.grenade),
+        level: utilLevel,
+        side,
+        inventory_check: 'verified',
+        ...(patch.throw_style ? { throw_style: patch.throw_style } : {}),
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        label: sanitizeShortLabel(`${displayName} ${patch.grenade}`, STRAT_LIMITS.maxLabelLen),
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+        locked: false,
+        patch_source: 'ai_delta',
+      };
+      dedupePush(layers.utility, seenIds, uVecEl, STRAT_LIMITS.maxUtilityVectors);
+
+      lockedSteps.push({
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        kind: 'throw_utility',
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        side,
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+      });
+      continue;
+    }
+
+    if (patch.op === 'hold_timing') {
+      const tPos = tok ? { x: tok.x, y: tok.y } : { x: 512, y: 512 };
+      const tLevel = isMulti ? normalizeLevel(tok?.level || resolvedLevel) : 'upper';
+      const tmLabel = sanitizeShortLabel(`+${patch.wait_sec}s ${displayName}`, STRAT_LIMITS.maxLabelLen) || `+${patch.wait_sec}s`;
+      const tmEl = {
+        id: sanitizeIdToken(`delta_tm_${actorLabel.toLowerCase()}_${stepOrder}`, 'delta_tm'),
+        kind: 'timing_marker',
+        phase: 'phase_1',
+        offset_sec: Math.max(0, Math.min(120, round2(patch.wait_sec))),
+        position: tPos,
+        level: tLevel,
+        side,
+        ...(tok?.id ? { target_item_id: tok.id } : {}),
+        label: tmLabel,
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+        locked: false,
+        patch_source: 'ai_delta',
+      };
+      dedupePush(layers.timing, seenIds, tmEl, STRAT_LIMITS.maxTimingMarkers);
+
+      lockedSteps.push({
+        step_order: Math.min(STRAT_LIMITS.maxStepOrder, stepOrder),
+        kind: 'place_marker',
+        actor_id: patch.player_id,
+        actor_label: actorLabel,
+        display_name: displayName,
+        side,
+        reason: sanitizeShortLabel(patch.reason, STRAT_LIMITS.maxReasonLen),
+      });
+    }
+  }
+
+  // Carry bomb only when state is 'carried' and the carrier actually moved
+  if (movedCarrierPos) {
+    const sugBomb = layers.suggested.find((el) => el?.kind === 'bomb' && el.state === 'carried');
+    if (sugBomb) {
+      sugBomb.x = movedCarrierPos.x;
+      sugBomb.y = movedCarrierPos.y;
+      sugBomb.level = movedCarrierPos.level;
+    }
+  }
+
+  const aiPatchStatus = !hasPatchInput
+    ? 'unavailable'
+    : acceptedPatches.length > 0 && rejectedReasons.length === 0
+      ? 'applied'
+      : acceptedPatches.length > 0
+        ? 'partial'
+        : 'rejected';
+
+  const blockedUnverifiedUtil = rejectedReasons.some((r) => r.errorCode === 'UTILITY_INVENTORY_UNVERIFIED_BLOCKED');
+  const blockedMissingUtil = rejectedReasons.some((r) => r.errorCode === 'UTILITY_NOT_IN_INVENTORY');
+  let inventoryNoteText = groundedBefore.legacy_reason_text || null;
+  if (blockedUnverifiedUtil) {
+    inventoryNoteText = tServer(normLocale, 'sceneInvBlockedUnverified');
+  } else if (blockedMissingUtil) {
+    inventoryNoteText = tServer(normLocale, 'sceneInvBlockedMissing');
+  }
+
+  const hasUtilPatch = acceptedPatches.some((p) => p.op === 'use_owned_utility');
+  const invCheck = hasUtilPatch
+    ? 'verified'
+    : (blockedMissingUtil || blockedUnverifiedUtil ? 'unverified' : (groundedBefore.inventory_scope === 'all_alive' ? 'verified' : 'partial'));
+  const confidence = aiPatchStatus === 'applied' && warnings.length === 0
+    ? 'high'
+    : (aiPatchStatus === 'applied' || aiPatchStatus === 'partial' ? 'medium' : 'low');
+
+  const correctionSummary = enforcement?.summary_reason
+    ? sanitizeShortLabel(enforcement.summary_reason, STRAT_LIMITS.maxCorrectionSummaryLen)
+    : '';
+  const coachingSummary = sanitizeStratCoachingSummary({
+    ...(problemSummary ? { problem_summary: problemSummary } : {}),
+    ...(correctionSummary ? { correction_summary: correctionSummary } : {}),
+    ...(expectedOutcome ? { expected_outcome: expectedOutcome } : {}),
+    grounding_mode: 'demo_snapshot',
+    inventory_check: invCheck,
+    confidence,
+    ...(lockedSteps.length > 0 ? { steps: lockedSteps.slice(0, STRAT_LIMITS.maxStepOrder) } : {}),
+  });
+
+  const groundingReport = sanitizeStratGroundingReport({
+    snapped_count: Math.min(STRAT_LIMITS.maxGroundingCount, enforcement?.groundingDelta?.snapped_count ?? 0),
+    rejected_count: Math.min(STRAT_LIMITS.maxGroundingCount, rejectedReasons.length),
+    astar_routed_count: Math.min(STRAT_LIMITS.maxGroundingCount, anyAStar),
+    warnings,
+    frame_source: groundedBefore.frame_source || 'incident_frame',
+    inventory_scope: groundedBefore.inventory_scope || 'unavailable',
+    ...(groundedBefore.legacy_reason_code ? { legacy_reason_code: groundedBefore.legacy_reason_code } : {}),
+    ...(inventoryNoteText ? { inventory_note: inventoryNoteText } : {}),
+  });
+
+  const mapSlug = resolvedMapInfo.mapSlug || groundedBefore.mapSlug || 'mirage';
+  const mapName = resolvedMapInfo.mapName || groundedBefore.mapName || `de_${mapSlug}`;
+  const docId = sanitizeIdToken(
+    `strat_delta_${mapSlug}_${anchor?.roundNumber ?? groundedBefore.roundNumber ?? 0}_${(anchor?.tick ?? groundedBefore.tick ?? 0) % 100000}`,
+    'strat_delta_draft'
+  );
+  const compiledBoardDoc = {
+    schema_version: STRAT_SCHEMA_V2_VERSION,
+    id: docId,
+    scope: safeScope,
+    title: sanitizeShortLabel(title || `${mapSlug} Frozen Delta`, STRAT_LIMITS.maxTitleLen),
+    slug: mapSlug,
+    map: mapName,
+    level: resolvedLevel,
+    side: friendlySide,
+    source_context: buildSourceContextV2(anchor, groundedBefore),
+    compare_mode: 'overlay',
+    is_coach_draft: true,
+    layers,
+    layer_visibility: { ...DEFAULT_STRAT_LAYER_VISIBILITY },
+    ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
+    ...(groundingReport ? { grounding_report: groundingReport } : {}),
+    notes: correctionSummary ? sanitizeShortLabel(correctionSummary, STRAT_LIMITS.maxNotesLen) : '',
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  return {
+    ok: aiPatchStatus === 'applied',
+    aiPatchStatus,
+    strategyChoice: enforcement?.strategy_choice || null,
+    compilerVersion: STRAT_COMPILER_VERSION,
+    compiledBoardDoc,
+    acceptedPatches,
+    rejectedReasons,
+    locks,
+    groundingReport,
+    coachingSummary,
+    groundedBefore,
+    warnings,
+  };
+}
+
 

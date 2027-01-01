@@ -1522,6 +1522,28 @@ export function collectRoundUtilityForMoment({
   return { activeUtility, utilityVectors, warnings };
 }
 
+const TEAM_OR_DUEL_MISTAKE_PATTERNS = [
+  'MISSED_TRADE',
+  'UNTRADED',
+  'UNTADED',
+  'NO_TRADE',
+  'TRADE_OPPORTUNITY',
+  'LATE_TRADE',
+  'FATAL_TEAM_FLASH',
+  'TEAM_FLASH',
+  'CROSSFIRE',
+  'BAD_SPACING',
+  'ISOLATED_DEATH',
+  'DRY_PEEK',
+  'BAITING',
+];
+
+export function isTeamOrDuelMistakeCode(rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) return false;
+  return TEAM_OR_DUEL_MISTAKE_PATTERNS.some((pat) => code.includes(pat));
+}
+
 function tryBuildFromLiveSnapshot({
   mapInfo,
   coachSceneContext,
@@ -1533,6 +1555,8 @@ function tryBuildFromLiveSnapshot({
   deepRound,
   tickrate,
   rosterMeta,
+  mistakeCode = null,
+  onReject = null,
 }) {
   const snap = coachSceneContext?.sceneSnapshot;
   if (!snap || typeof snap !== 'object' || Array.isArray(snap)) return null;
@@ -1625,6 +1649,11 @@ function tryBuildFromLiveSnapshot({
     { focusPlayerId: focusPlayerId || snap.focusPlayer?.playerId || null, mapName: mapInfo.mapName, isMultiLevel: mapInfo.isMultiLevel }
   );
   if (!players.length) return null;
+  const effectiveMistakeCode = mistakeCode || anchor?.mistakeCode || anchor?.mistake_code || coachSceneContext?.mistakeCode || null;
+  if (isTeamOrDuelMistakeCode(effectiveMistakeCode) && players.length < 2) {
+    if (typeof onReject === 'function') onReject('INCOMPLETE_SCENE_SNAPSHOT');
+    return null;
+  }
 
   const focusPlayer = players.find((p) => p.isFocus)
     || (focusPlayerId ? null : players[0])
@@ -1664,6 +1693,45 @@ function tryBuildFromLiveSnapshot({
     });
   }
 
+  const sceneLevel = mapInfo.isMultiLevel
+    ? (focusPlayer?.level || normalizeExplicitLevel(snap.level) || bomb?.level || players[0].level || 'upper')
+    : 'upper';
+
+  const anchorForUtil = snapTick ?? targetTick;
+  const roundUtility = deepRound
+    ? collectRoundUtilityForMoment({
+        roundObj: deepRound,
+        anchorTick: anchorForUtil,
+        tickrate,
+        mapName: mapInfo.mapName,
+        isMultiLevel: mapInfo.isMultiLevel,
+        rosterMeta,
+        involvedPlayers: players,
+        sceneLevel,
+      })
+    : { activeUtility: [], utilityVectors: [], warnings: [] };
+
+  const hasRoundUtilityEvidence = Boolean(
+    deepRound && (
+      (Array.isArray(deepRound.utility_throws) && deepRound.utility_throws.length > 0) ||
+      (Array.isArray(deepRound.events) && deepRound.events.some((ev) => ev && (ev.type === 'smoke' || ev.type === 'fire')))
+    )
+  );
+  const rate = Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
+  const smokeDefTicks = Math.round(rate * DEFAULT_SMOKE_ACTIVE_SEC);
+  const mollyDefTicks = Math.round(rate * DEFAULT_MOLOTOV_ACTIVE_SEC);
+  const transBeforeTicks = Math.round(rate * UTILITY_TRANSIENT_BEFORE_SEC);
+  const transAfterTicks = Math.round(rate * UTILITY_TRANSIENT_AFTER_SEC);
+  const isSnapUtilNearPlayers = (uPt) => {
+    if (mapInfo.isMultiLevel && uPt.level !== sceneLevel) return false;
+    for (const p of players) {
+      if (mapInfo.isMultiLevel && p.level !== uPt.level) continue;
+      const distM = computePlayerDistanceMeters(mapInfo.mapName, { radarX: uPt.x, radarY: uPt.y }, p);
+      if (distM <= UTILITY_SCENE_SPATIAL_RADIUS_M) return true;
+    }
+    return false;
+  };
+  let droppedUnverifiedUtil = false;
   const activeUtility = [];
   for (const u of Array.isArray(snap.activeUtility) ? snap.activeUtility.slice(0, MAX_ACTIVE_UTILITY) : []) {
     if (!u || typeof u !== 'object') continue;
@@ -1673,6 +1741,60 @@ function tryBuildFromLiveSnapshot({
       fallbackLevel: snap.level || 'upper',
     });
     if (!kind || !uPt) continue;
+    if (!isSnapUtilNearPlayers(uPt)) {
+      droppedUnverifiedUtil = true;
+      continue;
+    }
+    const uThrowT = toFinite(u.throw_tick ?? u.throwTick ?? u.tick);
+    const uDetT = toFinite(u.detonate_tick ?? u.detonateTick);
+    const uEndT = toFinite(u.end_tick ?? u.endTick ?? u.expire_tick ?? u.expireTick);
+    const hasOwnTimestamp = uThrowT !== null || uDetT !== null || uEndT !== null;
+    if (anchorForUtil !== null && hasOwnTimestamp) {
+      if (kind === 'smoke' || kind === 'molotov') {
+        const startT = uThrowT ?? uDetT ?? (uEndT !== null ? uEndT - (kind === 'smoke' ? smokeDefTicks : mollyDefTicks) : null);
+        const baseDet = uDetT ?? uThrowT;
+        const expireT = uEndT ?? (baseDet !== null ? baseDet + (kind === 'smoke' ? smokeDefTicks : mollyDefTicks) : null);
+        if ((startT !== null && anchorForUtil < startT) || (uDetT !== null && anchorForUtil < uDetT) || (expireT !== null && anchorForUtil > expireT)) {
+          droppedUnverifiedUtil = true;
+          continue;
+        }
+      } else {
+        const minT = anchorForUtil - transBeforeTicks;
+        const maxT = anchorForUtil + transAfterTicks;
+        const inWin = (uThrowT !== null && uThrowT >= minT && uThrowT <= maxT) || (uDetT !== null && uDetT >= minT && uDetT <= maxT);
+        if (!inWin) {
+          droppedUnverifiedUtil = true;
+          continue;
+        }
+      }
+    } else if (hasRoundUtilityEvidence && anchorForUtil !== null) {
+      // Cross-check timestamp-less snapshot utility against round utility evidence so expired smokes cannot sneak through
+      const activeMatch = (roundUtility.activeUtility || []).find(
+        (ru) => ru.kind === kind && (!mapInfo.isMultiLevel || ru.level === uPt.level) && Math.hypot(ru.radarX - uPt.x, ru.radarY - uPt.y) <= 18
+      );
+      if (!activeMatch) {
+        droppedUnverifiedUtil = true;
+        continue;
+      }
+      // If deepRound also has an explicitly expired throw/event closer to uPt than the active smoke, reject it
+      const activeDist = Math.hypot(activeMatch.radarX - uPt.x, activeMatch.radarY - uPt.y);
+      const closerExpired = (Array.isArray(deepRound?.events) ? deepRound.events : []).some((ev) => {
+        if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) return false;
+        if (normalizeUtilityStampKind(ev.type) !== kind) return false;
+        const evEnd = toFinite(ev.end_tick ?? ev.expire_tick ?? ev.data?.end_tick ?? ev.data?.expire_tick);
+        if (evEnd === null || anchorForUtil <= evEnd) return false;
+        const evPt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
+          worldPos: ev.position,
+          radarPos: ev.radar_position,
+        });
+        if (!evPt || (mapInfo.isMultiLevel && evPt.level !== uPt.level)) return false;
+        return Math.hypot(evPt.x - uPt.x, evPt.y - uPt.y) < activeDist;
+      });
+      if (closerExpired) {
+        droppedUnverifiedUtil = true;
+        continue;
+      }
+    }
     activeUtility.push({
       kind,
       radarX: uPt.x,
@@ -1683,29 +1805,17 @@ function tryBuildFromLiveSnapshot({
     });
   }
 
-  const sceneLevel = mapInfo.isMultiLevel
-    ? (focusPlayer?.level || normalizeExplicitLevel(snap.level) || bomb?.level || players[0].level || 'upper')
-    : 'upper';
-
-  const roundUtility = deepRound
-    ? collectRoundUtilityForMoment({
-        roundObj: deepRound,
-        anchorTick: snapTick ?? targetTick,
-        tickrate,
-        mapName: mapInfo.mapName,
-        isMultiLevel: mapInfo.isMultiLevel,
-        rosterMeta,
-        involvedPlayers: players,
-        sceneLevel,
-      })
-    : { activeUtility: [], utilityVectors: [], warnings: [] };
-
   for (const ru of roundUtility.activeUtility || []) {
     if (activeUtility.length >= MAX_ACTIVE_UTILITY) break;
     const dup = activeUtility.some(
       (au) => au.kind === ru.kind && (!mapInfo.isMultiLevel || au.level === ru.level) && Math.hypot(au.radarX - ru.radarX, au.radarY - ru.radarY) <= 18
     );
     if (!dup) activeUtility.push(ru);
+  }
+
+  const snapWarnings = [...(roundUtility.warnings || [])];
+  if (droppedUnverifiedUtil && !snapWarnings.includes('UNVERIFIED_SNAPSHOT_UTILITY_DROPPED')) {
+    snapWarnings.push('UNVERIFIED_SNAPSHOT_UTILITY_DROPPED');
   }
 
   const layers = buildV2LayersFromNormalized({
@@ -1732,7 +1842,7 @@ function tryBuildFromLiveSnapshot({
     players,
     bomb,
     activeUtility,
-    warnings: roundUtility.warnings || [],
+    warnings: snapWarnings,
     eventEvidence: null,
     layers,
   };
@@ -2472,7 +2582,14 @@ export function buildGroundedBeforeScene({
   incidentFrame = null,
   anchor = null,
   locale = 'fa',
+  isFrozenStrictMode = false,
+  mistakeCode = null,
 } = {}) {
+  const effectiveMistakeCode = mistakeCode
+    || anchor?.mistakeCode
+    || anchor?.mistake_code
+    || coachSceneContext?.mistakeCode
+    || null;
   const mapInfo = resolveSceneMapMeta({
     mapSlug,
     deepDoc,
@@ -2526,24 +2643,78 @@ export function buildGroundedBeforeScene({
     };
   };
 
-  // Priority 1: Short replay.bin.gz slice (`incidentFrame`) matching anchor
-  const incidentScene = tryBuildFromIncidentFrame({
-    mapInfo,
-    incidentFrame,
-    anchor,
-    targetRound,
-    targetTick,
-    targetSec,
-    focusPlayerId,
-    roundObj,
-    tickrate,
-    rosterMeta: playerMeta,
+  const makeStrictFailure = (errorCode) => ({
+    ...attachCapabilities({
+      available: false,
+      grounding_fidelity: 'none',
+      mapSlug: mapInfo.mapSlug,
+      mapName: mapInfo.mapName,
+      isMultiLevel: mapInfo.isMultiLevel,
+      level: null,
+      roundNumber: targetRound ?? null,
+      tick: targetTick ?? null,
+      sec: targetSec ?? null,
+      focusPlayerId,
+      focusPlayer: null,
+      focusInventory: null,
+      players: [],
+      bomb: null,
+      activeUtility: [],
+      eventEvidence: null,
+      layers: { actual: [], utility: [], sightlines: [] },
+    }),
+    error_code: errorCode,
+    http_status: 422,
+    is_frozen_strict_mode: true,
+    warnings: [errorCode],
   });
+
+  // Priority 1: Short replay.bin.gz slice (`incidentFrame`) matching anchor
+  const incidentMarkedUnfrozen = incidentFrame && incidentFrame.is_frozen_snapshot === false;
+  const incidentScene = incidentMarkedUnfrozen
+    ? null
+    : tryBuildFromIncidentFrame({
+        mapInfo,
+        incidentFrame,
+        anchor,
+        targetRound,
+        targetTick,
+        targetSec,
+        focusPlayerId,
+        roundObj,
+        tickrate,
+        rosterMeta: playerMeta,
+      });
   if (incidentScene) {
+    const hasRealYaw = incidentScene.players.some((p) => p.worldYawDeg !== null || p.yawDeg !== null);
+    if (isFrozenStrictMode) {
+      if (!hasRealYaw) {
+        return makeStrictFailure('REPLAY_FRAMES_REQUIRED');
+      }
+      if (isTeamOrDuelMistakeCode(effectiveMistakeCode) && incidentScene.players.length < 2) {
+        return makeStrictFailure('INCOMPLETE_SCENE_SNAPSHOT');
+      }
+      const enriched = attachCapabilities(incidentScene, null, true);
+      return {
+        ...enriched,
+        is_frozen_strict_mode: true,
+        is_frozen_snapshot: true,
+        ...(incidentFrame?.window_reason ? { window_reason: incidentFrame.window_reason } : {}),
+        ...(incidentFrame?.window_before_sec != null ? { window_before_sec: incidentFrame.window_before_sec } : {}),
+        ...(incidentFrame?.window_after_sec != null ? { window_after_sec: incidentFrame.window_after_sec } : {}),
+        ...(Array.isArray(incidentFrame?.causal_events) ? { causal_events: incidentFrame.causal_events } : {}),
+      };
+    }
     return attachCapabilities(incidentScene, null, true);
   }
 
+  // Strict v8.2 frozen mode NEVER falls back to live_snapshot / deep_snapshot / event guess
+  if (isFrozenStrictMode) {
+    return makeStrictFailure('REPLAY_FRAMES_REQUIRED');
+  }
+
   // Priority 2: Live Replay CoachSceneContext snapshot matching the target anchor
+  const liveRejectReasons = [];
   const liveScene = tryBuildFromLiveSnapshot({
     mapInfo,
     coachSceneContext,
@@ -2555,12 +2726,14 @@ export function buildGroundedBeforeScene({
     deepRound: roundObj,
     tickrate,
     rosterMeta: playerMeta,
+    mistakeCode: effectiveMistakeCode,
+    onReject: (code) => liveRejectReasons.push(code),
   });
   if (liveScene) {
     return attachCapabilities(liveScene, coachSceneContext?.sceneSnapshot?.inventory_scope ?? null);
   }
 
-  // Priority 2: Closest deepDoc snapshot frame (snapshots_by_player)
+  // Priority 3: Closest deepDoc snapshot frame (snapshots_by_player)
   const deepScene = tryBuildFromDeepSnapshots({
     mapInfo,
     deepDoc,
@@ -2573,7 +2746,7 @@ export function buildGroundedBeforeScene({
   });
   if (deepScene) return attachCapabilities(deepScene);
 
-  // Priority 3: Light event fallback from round kill / utility_throws / bomb events
+  // Priority 4: Light event fallback from round kill / utility_throws / bomb events
   const eventScene = tryBuildFromRoundEvents({
     mapInfo,
     roundObj,
@@ -2584,10 +2757,16 @@ export function buildGroundedBeforeScene({
     tickrate,
     rosterMeta: playerMeta,
   });
-  if (eventScene) return attachCapabilities(eventScene);
+  if (eventScene) {
+    const out = attachCapabilities(eventScene);
+    if (liveRejectReasons.length) {
+      out.warnings = [...new Set([...(out.warnings || []), ...liveRejectReasons])];
+    }
+    return out;
+  }
 
-  // Priority 4: Explicit unavailable fallback (no fabrication)
-  return attachCapabilities({
+  // Priority 5: Explicit unavailable fallback (no fabrication)
+  const unavail = attachCapabilities({
     available: false,
     grounding_fidelity: 'none',
     mapSlug: mapInfo.mapSlug,
@@ -2610,4 +2789,9 @@ export function buildGroundedBeforeScene({
       sightlines: [],
     },
   });
+  if (liveRejectReasons.length) {
+    unavail.error_code = liveRejectReasons[0];
+    unavail.warnings = [...new Set([...(unavail.warnings || []), ...liveRejectReasons])];
+  }
+  return unavail;
 }

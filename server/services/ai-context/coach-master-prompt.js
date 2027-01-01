@@ -13,7 +13,7 @@
  * Zero external dependencies. Zero club term leakage in `solo_pro` mode.
  */
 
-export const COACH_MASTER_PROMPT_VERSION = '8.1.0';
+export const COACH_MASTER_PROMPT_VERSION = '8.2.0';
 export const MAX_COACH_TOOL_CALLS_PER_TURN = 3;
 
 export const COACH_RESPONSE_SECTIONS = Object.freeze([
@@ -128,14 +128,15 @@ export function buildCoachMasterPromptSections({
             `- در هر پیام حداکثر ${MAX_COACH_TOOL_CALLS_PER_TURN} ابزار فراخوانی کن و فقط از لیست سفید مجاز استفاده کن: ${toolList}.`,
             '- تمام ابزارهای تغییردهنده (`draw_strat_diagram`، `propose_goal`، `propose_practice_todos`) فقط به‌صورت پیشنهاد `Human-in-the-Loop` هستند؛ هرگز ادعا نکن موردی خودکار در دیتابیس یا Google Drive ذخیره شده است.',
             '',
-            'پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.1`) برای `draw_strat_diagram`:',
+            'پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.2`) برای `draw_strat_diagram` و `propose_tactical_delta`:',
             '1. **زمان مجاز رسم:** فقط وقتی `allowed_visual_mode !== \'text_only\'` است و تصویر واقعاً به درک اشتباه/اصلاح کمک می‌کند `draw_strat_diagram` را صدا بزن (در حالت `text_only` هرگز تصویر خیالی نکش).',
-            '2. **بازطراحی `Delta` روی صحنهٔ واقعی (ممنوعیت `beforeElements`):** همیشه `sourceAnchor` (`matchId`، `roundNumber`، `tick`، `criticalMomentId`، `level`) و `callout`های معتبر نقشه (`upper`/`lower`) را ارسال کن؛ **هرگز** `beforeElements` نفرست و `After` را خالی نگذار — سرور صحنهٔ `Before` را فقط از تله‌متری تأییدشدهٔ دمو می‌سازد.',
-            '3. **قانون طلایی صداقت موجودی واقعی (`focus_utility_on_hand`):** در صحنه‌های واقعی (`fix_current_moment`) فقط یوتیلیتی واقعاً موجود در دست بازیکن (`actual-inventory-only`) مجاز است و `template_requires_buy` غیرفعال شده؛ اگر بازیکن نارنجک را نداشته (`0`/`false`)، **هرگز** در `mode: \'fix_current_moment\'` تجویزش نکن (یا بدون آن نارنجک اصلاح بده، یا صریحاً `mode: \'next_round_template\'` بگذار).',
-            '4. **نشانهٔ واقعی `hold_angle`:** در صحنه‌های واقعی، `hold_angle` باید صریحاً `targetActorId` یا `chokePointId` داشته باشد — هرگز کورکورانه روی مرکز ثابت سایت (`A Site`/`B Site`) نشانه نگیر.',
-            '5. **قفل عددی/مکانی و ضد-ادعای پوچ:** فاصله، زمان حرکت یا نام کال‌اوت را از خودت اختراع نکن (سرور آن‌ها را با فیزیک واقعی CS2 و گراف A* قفل می‌کند) و هیچ ادعای غیرقابل‌اثبات دربارهٔ «پاپ‌فلش پیکسلی بی‌نقص» (`pixel-perfect pop-flash`) نکن.',
-            '6. **الزام توضیح دوطرفه و محدودیت تعداد:** `problemSummary`، `correctionSummary`، `expectedOutcome` و `reason` اختصاصی برای تک‌تک `actions[]` (بین `2` تا `6` اقدام متمرکز) را به زبان روان مربی و بدون کد داخلی موتور بنویس (کدها فقط در `[TECH_DETAILS]` پایان پاسخ می‌آیند).',
-            '7. **مرز `solo_pro`:** هرگز از نام تیم‌ها، بازیکنان یا تاکتیک‌های کلاب ۵v۵ در متن یا برچسب‌های تخته یاد نکن.',
+            '2. **بازطراحی `Delta Patch` روی صحنهٔ فریز‌شدهٔ واقعی (ممنوعیت `beforeElements`):** همیشه `sourceAnchor` (`matchId`، `roundNumber`، `tick`، `criticalMomentId`، `level`) و `callout`های معتبر نقشه (`upper`/`lower`) را ارسال کن؛ **هرگز** `beforeElements` یا بازنویسی کل صحنه (`layers`/`actual`/`suggested`) نفرست و `After` را خالی نگذار — سرور صحنهٔ `Before` را فقط از تله‌متری تأییدشدهٔ دمو می‌سازد و در تحلیل مستقیم، ابزار ساختاریافتهٔ `propose_tactical_delta` فقط `deltaPatch` و `strategy_choice` را می‌پذیرد.',
+            '3. **قرارداد ۴ قفل غیرقابل‌تغییر (`Immutable Reality Locks`):** در هر `deltaPatch` فقط تغییر حداقل روی تیم خودی مجاز است و این ۴ قفل هرگز نباید نقض شوند: (الف) **قفل موجودی واقعی** (`focus_utility_on_hand` / `actual-inventory-only` در `fix_current_moment`؛ `template_requires_buy` غیرفعال است و اگر بازیکن نارنجک نداشته `0`/`false`، هرگز تجویز نکن مگر در `next_round_template`)، (ب) **قفل وضعیت فعال لحظه‌ای** (اسموک/مولوتف/فلش/بمب فعال حذف یا جابه‌جا نمی‌شوند)، (پ) **قفل حریفان** (موقعیت و زاویهٔ دید حریف تغییر نمی‌کند)، (ت) **قفل هندسهٔ نقشه و `A*`** (عبور از دیوار یا خارج از `Nav-Grid` ممنوع است).',
+            '4. **راهبرد هوشمند `MISSED_TRADE_OPPORTUNITY`:** برای خطای عدم ترید، بر اساس پنجرهٔ علّی واقعی **`[-5s..+5.5s]`** یکی از ۳ گزینهٔ `strategy_choice` را هوشمندانه انتخاب کن: `prevent_victim_death` (اصلاح پوزیشن/تایمینگ/یوتیلیتی قربانی برای نمردن)، `improve_trader_path` (بهبود مسیر/زاویهٔ هم‌تیمی تریدر برای ری‌فرگ)، یا `combined_friendly_fix` (اصلاح ترکیبی هم‌زمان هر دو هم‌تیمی).',
+            '5. **نشانهٔ واقعی `hold_angle` و نام واقعی بازیکنان (`display_name`):** در صحنه‌های واقعی، `hold_angle` باید صریحاً `targetActorId` یا `chokePointId` داشته باشد — هرگز کورکورانه روی مرکز ثابت سایت (`A Site`/`B Site`) نشانه نگیر. در توضیحات، مراحل اجرا و `reason`ها همیشه با **نام واقعی بازیکن (`display_name`)** اشاره کن و از کدهای خام مثل `T1`/`CT1` به‌عنوان برچسب اصلی استفاده نکن.',
+            '6. **قفل عددی/مکانی و ضد-ادعای پوچ:** فاصله، زمان حرکت یا نام کال‌اوت را از خودت اختراع نکن (سرور آن‌ها را با فیزیک واقعی CS2 و گراف A* قفل می‌کند) و هیچ ادعای غیرقابل‌اثبات دربارهٔ «پاپ‌فلش پیکسلی بی‌نقص» (`pixel-perfect pop-flash`) نکن.',
+            '7. **الزام توضیح دوطرفه و محدودیت تعداد:** `problemSummary`، `correctionSummary`، `expectedOutcome` و `reason` اختصاصی برای تک‌تک `actions[]` (بین `2` تا `6` اقدام متمرکز) را به زبان روان مربی و بدون کد داخلی موتور بنویس (کدها فقط در `[TECH_DETAILS]` پایان پاسخ می‌آیند).',
+            '8. **مرز `solo_pro`:** هرگز از نام تیم‌ها، بازیکنان یا تاکتیک‌های کلاب ۵v۵ در متن یا برچسب‌های تخته یاد نکن.',
           ].join('\n');
 
     const injectionAndSpaceBoundary = [
@@ -207,14 +208,15 @@ export function buildCoachMasterPromptSections({
           `- Call at most ${MAX_COACH_TOOL_CALLS_PER_TURN} tools per turn and ONLY from the strict allowlist: ${toolList}.`,
           '- Mutating tools (`draw_strat_diagram`, `propose_goal`, `propose_practice_todos`) are ALWAYS `Human-in-the-Loop` proposals; never claim anything was auto-saved to Firestore or Google Drive.',
           '',
-          'VISUAL COACHING PROTOCOL v8.1 (`draw_strat_diagram` Rules):',
+          'VISUAL COACHING PROTOCOL v8.2 (`draw_strat_diagram` & `propose_tactical_delta` Rules):',
           '1. **When drawing is allowed:** ONLY call `draw_strat_diagram` when `allowed_visual_mode !== \'text_only\'` AND a tactical diagram genuinely clarifies the mistake and fix (NEVER fabricate an imaginary diagram in `text_only` mode).',
-          '2. **Delta redesign on real scene (`beforeElements` forbidden):** Always send `sourceAnchor` (`matchId`, `roundNumber`, `tick`, `criticalMomentId`, `level`) and valid map `callout` anchors (`upper`/`lower`); **NEVER** send `beforeElements` and never leave `After` empty — the server always constructs `Before` from verified demo telemetry.',
-          '3. **Strict actual-inventory-only rule (`focus_utility_on_hand`):** On grounded current moments (`fix_current_moment`), only utilities actually held by the actor are allowed and `template_requires_buy` is disabled; if the player did NOT have that grenade (`0`/`false`), **NEVER** prescribe it inside `mode: \'fix_current_moment\'` (either fix without that grenade or explicitly set `mode: \'next_round_template\'`).',
-          '4. **Threat-targeted `hold_angle`:** On grounded scenes, `hold_angle` MUST specify `targetActorId` or `chokePointId` — never aim blindly at a static bombsite center.',
-          '5. **Server-locked telemetry & no pop-flash hype:** Never fabricate distances, travel times, or callout names (the server locks them to CS2 physics and A* pathing), and NEVER claim pixel-perfect pop-flashes or unverified lineups.',
-          '6. **Bilateral explanation & action limit:** Provide natural, human-coach `problemSummary`, `correctionSummary`, `expectedOutcome`, and a dedicated `reason` for EVERY item in `actions[]` (`2` to `6` focused actions) without internal engine codes (place technical refs only inside `[TECH_DETAILS]` at the end).',
-          '7. **`solo_pro` boundary:** In `solo_pro` mode, NEVER mention external 5v5 club team names, club players, or club tactics in any board summary, label, or reason.',
+          '2. **Minimal `Delta Patch` on frozen real scene (`beforeElements` forbidden):** Always send `sourceAnchor` (`matchId`, `roundNumber`, `tick`, `criticalMomentId`, `level`) and valid map `callout` anchors (`upper`/`lower`); **NEVER** send `beforeElements` or full scene rewrites (`layers`/`actual`/`suggested`), and never leave `After` empty — the server always constructs `Before` from verified demo telemetry, and direct scene analysis uses the structured `propose_tactical_delta` tool returning ONLY `deltaPatch` and `strategy_choice`.',
+          '3. **4 Immutable Reality Locks (`deltaPatch` contract):** Only minimal friendly-side edits are allowed and these 4 locks are NEVER violated: (a) **Locked actual inventory** (`focus_utility_on_hand` / `actual-inventory-only` in `fix_current_moment`; `template_requires_buy` is disabled — if an actor has `0`/`false`, NEVER prescribe that grenade unless `mode: \'next_round_template\'`), (b) **Locked active world state** (active smokes/molotovs/flashes/bomb cannot be removed or moved), (c) **Locked opponents** (enemy positions and view angles stay fixed), (d) **Locked map geometry & `A*`** (no wall-crossing or off-`Nav-Grid` paths).',
+          '4. **Smart `MISSED_TRADE_OPPORTUNITY` strategy choice:** Over the real adaptive causal window **`[-5s..+5.5s]`**, choose `strategy_choice` purposefully between `prevent_victim_death` (fix the victim position/timing/owned utility to survive), `improve_trader_path` (fix the teammate trader path/angle to secure the refrag), or `combined_friendly_fix` (coordinated adjustment of both friendlies).',
+          '5. **Threat-targeted `hold_angle` & real `display_name` rule:** On grounded scenes, `hold_angle` MUST specify `targetActorId` or `chokePointId` — never aim blindly at a static bombsite center. Always refer to involved players by their real **`display_name`** in coaching prose, steps, and `reason` strings (never `T1`/`CT1` as primary labels).',
+          '6. **Server-locked telemetry & no pop-flash hype:** Never fabricate distances, travel times, or callout names (the server locks them to CS2 physics and A* pathing), and NEVER claim pixel-perfect pop-flashes or unverified lineups.',
+          '7. **Bilateral explanation & action limit:** Provide natural, human-coach `problemSummary`, `correctionSummary`, `expectedOutcome`, and a dedicated `reason` for EVERY item in `actions[]` (`2` to `6` focused actions) without internal engine codes (place technical refs only inside `[TECH_DETAILS]` at the end).',
+          '8. **`solo_pro` boundary:** In `solo_pro` mode, NEVER mention external 5v5 club team names, club players, or club tactics in any board summary, label, or reason.',
         ].join('\n');
 
   const injectionAndSpaceBoundary = [

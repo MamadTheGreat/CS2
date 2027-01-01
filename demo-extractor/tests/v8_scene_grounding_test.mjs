@@ -60,6 +60,7 @@ import {
   resolveSceneInventoryScope,
   selectSceneInvolvedPlayers,
 } from '../../server/services/ai-tools/scene-grounding.js';
+import { validateIncidentFrameInput } from '../../server/middleware/input-guard.js';
 import { compileStratDiagramToolCall } from '../../server/services/ai-tools/strat-compiler.js';
 import {
   CALLOUT_CATALOG,
@@ -1137,6 +1138,197 @@ export function runV8SceneGroundingTests({ quiet = false } = {}) {
     const badDoc = structuredClone(compiled.compiledBoardDoc);
     badDoc.layers.actual[0].role_tag = 'superhero';
     assert.ok(validateStratSemanticInvariants(badDoc).some((e) => e.includes('role_tag')));
+  });
+
+  check('13. v8.2 Action 8.2.5 — input-guard incident_frame_v2, 1-player rejection, unverified smoke drop & REPLAY_FRAMES_REQUIRED', () => {
+    const TICK = 43196;
+    const validAdaptive = validateIncidentFrameInput({
+      schema_version: 'incident_frame_v2',
+      matchId: 'match_nuke_r6',
+      mapName: 'de_nuke',
+      roundNumber: 6,
+      anchorTick: TICK,
+      tickrate: 64,
+      windowStartTick: TICK - 320,
+      windowEndTick: TICK + 352,
+      window_reason: 'missed_trade_5s_window',
+      window_before_sec: 5.0,
+      window_after_sec: 5.5,
+      is_frozen_snapshot: true,
+      causal_events: [
+        { tick: TICK, type: 'kill', actor_id: 'steam:shurd', target_id: 'steam:benny' },
+        { tick: TICK - 1000, type: 'smoke', end_tick: TICK - 460 },
+      ],
+      players: [
+        {
+          player_id: 'steam:benny',
+          name: 'Cpt.Benny14',
+          side: 'T',
+          frames: [{ tick: TICK, x: 471.8, y: 504.7, z: -300, radar_x: 471.8, radar_y: 504.7, level: 'upper', yaw: -42, pitch: 1, health: 100, armor: 100, alive: true, active_weapon: 'ak47' }],
+        },
+        {
+          player_id: 'steam:shurd',
+          name: 'shurdaslakt',
+          side: 'CT',
+          frames: [{ tick: TICK, x: 526.3, y: 560.7, z: -300, radar_x: 526.3, radar_y: 560.7, level: 'upper', yaw: 138, pitch: 0, health: 100, armor: 100, alive: true, active_weapon: 'm4a1_silencer' }],
+        },
+      ],
+    });
+    assert.equal(validAdaptive.schema_version, 'incident_frame_v2');
+    assert.equal(validAdaptive.window_reason, 'missed_trade_5s_window');
+    assert.equal(validAdaptive.is_frozen_snapshot, true);
+    assert.equal(validAdaptive.causal_events.length, 2);
+
+    // Rejects invalid schema_version & oversized window_before_sec
+    assert.throws(() => validateIncidentFrameInput({
+      ...validAdaptive,
+      schema_version: 'incident_frame_v999',
+    }), /schema_version/i);
+    assert.throws(() => validateIncidentFrameInput({
+      ...validAdaptive,
+      window_before_sec: 99,
+    }), /range/i);
+    assert.throws(() => validateIncidentFrameInput({
+      ...validAdaptive,
+      causal_events: [{ tick: TICK, type: 'kill', evil_key: 'bad' }],
+    }), /Unexpected field/i);
+
+    // Strict frozen mode WITHOUT incidentFrame MUST return REPLAY_FRAMES_REQUIRED (no fallback!)
+    const strictMissing = buildGroundedBeforeScene({
+      mapSlug: 'nuke',
+      mistakeCode: 'MISSED_TRADE_OPPORTUNITY',
+      isFrozenStrictMode: true,
+      coachSceneContext: {
+        roundNumber: 6,
+        tick: TICK,
+        sceneSnapshot: {
+          hasRealSnapshot: true,
+          mapSlug: 'nuke',
+          roundNumber: 6,
+          tick: TICK,
+          level: 'upper',
+          focusPlayer: { playerId: 'steam:benny', side: 'T', radarX: 471.8, radarY: 504.7, level: 'upper', yawDeg: -42 },
+          players: [
+            { playerId: 'steam:benny', side: 'T', radarX: 471.8, radarY: 504.7, level: 'upper', yawDeg: -42 },
+            { playerId: 'steam:shurd', side: 'CT', radarX: 526.3, radarY: 560.7, level: 'upper', yawDeg: 138 },
+          ],
+        },
+      },
+      anchor: { roundNumber: 6, tick: TICK, focusPlayerId: 'steam:benny' },
+    });
+    assert.equal(strictMissing.available, false);
+    assert.equal(strictMissing.error_code, 'REPLAY_FRAMES_REQUIRED');
+    assert.equal(strictMissing.http_status, 422);
+
+    // Strict frozen mode with is_frozen_snapshot: false also returns REPLAY_FRAMES_REQUIRED
+    const strictUnfrozen = buildGroundedBeforeScene({
+      mapSlug: 'nuke',
+      mistakeCode: 'MISSED_TRADE_OPPORTUNITY',
+      isFrozenStrictMode: true,
+      incidentFrame: { ...validAdaptive, is_frozen_snapshot: false },
+      anchor: { roundNumber: 6, tick: TICK, focusPlayerId: 'steam:benny' },
+    });
+    assert.equal(strictUnfrozen.available, false);
+    assert.equal(strictUnfrozen.error_code, 'REPLAY_FRAMES_REQUIRED');
+
+    // Non-strict mode rejects 1-player live_snapshot for team/duel mistake codes
+    const onePlayerRejected = buildGroundedBeforeScene({
+      mapSlug: 'nuke',
+      mistakeCode: 'MISSED_TRADE_OPPORTUNITY',
+      coachSceneContext: {
+        roundNumber: 6,
+        tick: TICK,
+        sceneSnapshot: {
+          hasRealSnapshot: true,
+          mapSlug: 'nuke',
+          roundNumber: 6,
+          tick: TICK,
+          level: 'upper',
+          focusPlayer: { playerId: 'steam:benny', side: 'T', radarX: 471.8, radarY: 504.7, level: 'upper' },
+          players: [{ playerId: 'steam:benny', side: 'T', radarX: 471.8, radarY: 504.7, level: 'upper' }],
+        },
+      },
+      anchor: { roundNumber: 6, tick: TICK, focusPlayerId: 'steam:benny' },
+    });
+    assert.equal(onePlayerRejected.available, false);
+    assert.equal(onePlayerRejected.error_code, 'INCOMPLETE_SCENE_SNAPSHOT');
+
+    // Live snapshot activeUtility drops expired, far-away, and wrong-deck smokes when deepRound proves expiry
+    const cleanedLive = buildGroundedBeforeScene({
+      mapSlug: 'nuke',
+      deepDoc: {
+        match: { map: 'de_nuke', tickrate: 64 },
+        rounds: [
+          {
+            round_number: 6,
+            utility_throws: [
+              {
+                throw_id: 'r6:u1',
+                utility_type: 'smokegrenade',
+                throw_tick: TICK - 64 * 26,
+                detonate_tick: TICK - 64 * 25,
+                end_radar_position: { radar_x: 490, radar_y: 520, level: 'upper' },
+              },
+              {
+                throw_id: 'r6:u_active',
+                utility_type: 'smokegrenade',
+                throw_tick: TICK - 64 * 5,
+                detonate_tick: TICK - 64 * 4,
+                end_tick: TICK + 64 * 10,
+                end_radar_position: { radar_x: 500, radar_y: 530, level: 'upper' },
+              },
+            ],
+            events: [
+              {
+                event_id: 'r6:s1',
+                type: 'smoke',
+                tick: TICK - 64 * 25,
+                data: { end_tick: TICK - 64 * 7 },
+                radar_position: { radar_x: 490, radar_y: 520, level: 'upper' },
+              },
+            ],
+          },
+        ],
+      },
+      coachSceneContext: {
+        roundNumber: 6,
+        tick: TICK,
+        sceneSnapshot: {
+          hasRealSnapshot: true,
+          mapSlug: 'nuke',
+          roundNumber: 6,
+          tick: TICK,
+          level: 'upper',
+          players: [
+            { playerId: 'steam:benny', side: 'T', radarX: 471.8, radarY: 504.7, level: 'upper', yawDeg: -42 },
+            { playerId: 'steam:shurd', side: 'CT', radarX: 526.3, radarY: 560.7, level: 'upper', yawDeg: 138 },
+          ],
+          activeUtility: [
+            { kind: 'smoke', radarX: 490, radarY: 520, level: 'upper' }, // expired in deepRound!
+            { kind: 'smoke', radarX: 820, radarY: 820, level: 'upper' }, // > 28m away!
+            { kind: 'smoke', radarX: 480, radarY: 510, level: 'lower' }, // wrong deck!
+            { kind: 'smoke', radarX: 500, radarY: 530, level: 'upper' }, // genuinely active!
+          ],
+        },
+      },
+      anchor: { roundNumber: 6, tick: TICK, focusPlayerId: 'steam:benny' },
+    });
+    assert.equal(cleanedLive.available, true);
+    assert.equal(cleanedLive.activeUtility.length, 1, `Expected only active smoke, got ${JSON.stringify(cleanedLive.activeUtility)}`);
+    assert.equal(Math.round(cleanedLive.activeUtility[0].radarX), 500);
+    assert.ok(cleanedLive.warnings.includes('UNVERIFIED_SNAPSHOT_UTILITY_DROPPED'));
+
+    // Strict frozen mode WITH valid adaptive incidentFrame succeeds and preserves metadata
+    const strictOk = buildGroundedBeforeScene({
+      mapSlug: 'nuke',
+      mistakeCode: 'MISSED_TRADE_OPPORTUNITY',
+      isFrozenStrictMode: true,
+      incidentFrame: validAdaptive,
+      anchor: { roundNumber: 6, tick: TICK, focusPlayerId: 'steam:benny' },
+    });
+    assert.equal(strictOk.available, true);
+    assert.equal(strictOk.is_frozen_snapshot, true);
+    assert.equal(strictOk.window_reason, 'missed_trade_5s_window');
   });
 
   if (!quiet) {

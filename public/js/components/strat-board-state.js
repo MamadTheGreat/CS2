@@ -113,6 +113,14 @@ export const STRAT_TOKEN_ROLE_TAGS_V2 = Object.freeze([
 ]);
 const TOKEN_ROLE_TAGS_SET_V2 = new Set(STRAT_TOKEN_ROLE_TAGS_V2);
 const TOKEN_INV_SOURCES_SET_V2 = new Set(['snapshot', 'kill_snapshot', 'event_death_inventory']);
+const PATCH_SOURCES_SET_V2 = new Set(['frozen_before', 'ai_delta', 'user']);
+const AI_PATCH_STATUSES_SET_V2 = new Set(['applied', 'partial', 'rejected', 'unavailable']);
+const DELTA_STRATEGY_CHOICES_SET_V2 = new Set([
+  'prevent_victim_death',
+  'improve_trader_path',
+  'combined_friendly_fix',
+  'general_friendly_fix',
+]);
 
 function sanitizeTokenInventoryV2(raw) {
   if (raw === null) return null;
@@ -358,6 +366,24 @@ function attachV2MetaFields(target, raw) {
     const s = String(raw.side || '').trim().toUpperCase();
     if (s === 'T' || s === 'CT') target.side = s;
   }
+  if (!target.role_tag && typeof raw.role_tag === 'string' && TOKEN_ROLE_TAGS_SET_V2.has(raw.role_tag)) {
+    target.role_tag = raw.role_tag;
+  }
+  if (typeof raw.locked === 'boolean') {
+    target.locked = raw.locked;
+  }
+  if (typeof raw.patch_source === 'string' && PATCH_SOURCES_SET_V2.has(raw.patch_source)) {
+    target.patch_source = raw.patch_source;
+  }
+  if (typeof raw.distance_m === 'number' && Number.isFinite(raw.distance_m) && raw.distance_m >= 0 && raw.distance_m <= 200) {
+    target.distance_m = Math.round(raw.distance_m * 10) / 10;
+  }
+  if (typeof raw.walkable_path_m === 'number' && Number.isFinite(raw.walkable_path_m) && raw.walkable_path_m >= 0 && raw.walkable_path_m <= 300) {
+    target.walkable_path_m = Math.round(raw.walkable_path_m * 10) / 10;
+  }
+  if (typeof raw.travel_sec === 'number' && Number.isFinite(raw.travel_sec) && raw.travel_sec >= 0 && raw.travel_sec <= 60) {
+    target.travel_sec = Math.round(raw.travel_sec * 100) / 100;
+  }
   return target;
 }
 
@@ -369,8 +395,8 @@ function sanitizeCoachingStepV2(raw) {
   const kind = typeof raw.kind === 'string' ? raw.kind.trim().toLowerCase() : '';
   if (!COACHING_STEP_KINDS_SET.has(kind)) return null;
   const actorId = cleanText(raw.actor_id || '', 64);
-  const actorLabel = cleanText(raw.actor_label || '', 24);
   const displayName = cleanText(raw.display_name || '', 32);
+  const actorLabel = cleanText(raw.actor_label || '', 24) || displayName;
   if (!actorId || !actorLabel || !displayName) return null;
   const step = {
     step_order: stepOrder,
@@ -379,6 +405,8 @@ function sanitizeCoachingStepV2(raw) {
     actor_label: actorLabel,
     display_name: displayName,
   };
+  const roleTagRaw = typeof raw.role_tag === 'string' ? raw.role_tag.trim().toLowerCase() : '';
+  if (roleTagRaw && TOKEN_ROLE_TAGS_SET_V2.has(roleTagRaw)) step.role_tag = roleTagRaw;
   const side = String(raw.side || '').trim().toUpperCase();
   if (side === 'T' || side === 'CT') step.side = side;
   if (typeof raw.callout_anchor === 'string') {
@@ -516,7 +544,7 @@ export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
     }
     const label = cleanText(raw.label || '', STRAT_LIMITS.maxLabelLen);
     if (label) item.label = label;
-    return item;
+    return attachV2MetaFields(item, raw);
   }
 
   if (kind === 'token') {
@@ -921,6 +949,16 @@ export function convertStratV1ToV2(raw = {}, { defaultScope = 'solo' } = {}) {
   const updatedAt = cleanText(src.updatedAt || now, 40) || now;
   const coachingSummary = sanitizeCoachingSummaryV2(src.coaching_summary ?? src.coachingSummary);
   const groundingReport = sanitizeGroundingReportV2(src.grounding_report ?? src.groundingReport);
+  const rawAiPatchStatus = typeof (src.ai_patch_status ?? src.aiPatchStatus) === 'string'
+    ? String(src.ai_patch_status ?? src.aiPatchStatus).trim().toLowerCase()
+    : '';
+  const aiPatchStatus = AI_PATCH_STATUSES_SET_V2.has(rawAiPatchStatus) ? rawAiPatchStatus : '';
+  const rawStrategyChoice = typeof (src.strategy_choice ?? src.strategyChoice) === 'string'
+    ? String(src.strategy_choice ?? src.strategyChoice).trim().toLowerCase()
+    : '';
+  const strategyChoice = DELTA_STRATEGY_CHOICES_SET_V2.has(rawStrategyChoice) ? rawStrategyChoice : '';
+  const unavailableReason = cleanText(src.unavailable_reason ?? src.unavailableReason ?? '', 64);
+  const unavailableMessage = cleanText(src.unavailable_message ?? src.unavailableMessage ?? '', 240);
 
   return {
     schema_version: STRAT_SCHEMA_V2_VERSION,
@@ -934,6 +972,10 @@ export function convertStratV1ToV2(raw = {}, { defaultScope = 'solo' } = {}) {
     ...(sourceContext ? { source_context: sourceContext } : {}),
     ...(compareMode ? { compare_mode: compareMode } : {}),
     ...(isCoachDraft ? { is_coach_draft: true } : {}),
+    ...(aiPatchStatus ? { ai_patch_status: aiPatchStatus } : {}),
+    ...(strategyChoice ? { strategy_choice: strategyChoice } : {}),
+    ...(unavailableReason ? { unavailable_reason: unavailableReason } : {}),
+    ...(unavailableMessage ? { unavailable_message: unavailableMessage } : {}),
     layers: { actual, suggested, utility, sightlines, timing },
     layer_visibility: layerVisibility,
     ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),
@@ -1523,32 +1565,127 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
     }
   }
 
-  // Active utility effects (smoke / molotov / flash / he) on actual layer
-  const rawActiveUtil = Array.isArray(src.activeUtility)
-    ? src.activeUtility.slice()
+  // Active utility effects (smoke / molotov / flash / he) on actual layer (v8.2 Action 8.2.4)
+  const UTIL_UNITS_PER_METER = 39.3701;
+  const UTIL_SPATIAL_RADIUS_M = 28;
+  const utilMapScale = STRAT_MAP_RADAR_META[`de_${slug}`]?.scale || 5.0;
+  const utilAllowedLevels = new Set();
+  if (multiLevel) {
+    for (const p of orderedPlayers) utilAllowedLevels.add(p.level);
+  }
+  const isUtilPointNearScene = (pt) => {
+    if (!pt) return false;
+    if (multiLevel && utilAllowedLevels.size > 0 && !utilAllowedLevels.has(pt.level)) return false;
+    if (!orderedPlayers.length) return true;
+    for (const p of orderedPlayers) {
+      if (multiLevel && p.level !== pt.level) continue;
+      const distM = (Math.hypot(pt.x - p.x, pt.y - p.y) * utilMapScale) / UTIL_UNITS_PER_METER;
+      if (distM <= UTIL_SPATIAL_RADIUS_M) return true;
+    }
+    return false;
+  };
+  const finiteUtilTick = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+
+  const srcUtilThrows = Array.isArray(src.utilityThrows) ? src.utilityThrows : [];
+  const srcThrowById = new Map();
+  for (const st of srcUtilThrows) {
+    if (st && typeof st === 'object' && st.throw_id) srcThrowById.set(String(st.throw_id), st);
+  }
+  const rawActiveUtil = (Array.isArray(src.activeUtility)
+    ? src.activeUtility
     : Array.isArray(src.active_utility)
-      ? src.active_utility.slice()
-      : [];
+      ? src.active_utility
+      : []).filter((au) => {
+        if (!au || typeof au !== 'object') return false;
+        const ap = resolveAnyRadarPoint(slug, au.radarPos || au.end_radar_position || au.radar_position, au.end_position || au.position, au.level);
+        const rawTid = String(au.throwId || au.throw_id || '').trim();
+        const pairedThrow = srcThrowById.get(rawTid) || srcThrowById.get(rawTid.replace(/_land$/, '')) || null;
+        const origPt = resolveAnyRadarPoint(
+          slug,
+          au.origin_radar_position || pairedThrow?.start_radar_position || (Array.isArray(au.trail) ? au.trail[0] : null),
+          au.origin || au.start_position || pairedThrow?.start_position,
+          au.level
+        );
+        if (!ap && !origPt) return true;
+        if (String(au.state || '').toLowerCase() === 'in_flight' || pairedThrow) {
+          return isUtilPointNearScene(origPt) || isUtilPointNearScene(ap);
+        }
+        return isUtilPointNearScene(ap);
+      });
   const rawUtilThrows = Array.isArray(src.utilityThrows) ? src.utilityThrows.slice() : [];
-  if (deepRound) {
-    const activeWindowTicks = Math.round(tickRate * 18);
+  if (deepRound && tick !== undefined && Number.isFinite(Number(tick))) {
+    const smokeDefaultTicks = Math.round(tickRate * 18);
+    const molotovDefaultTicks = Math.round(tickRate * 7);
+    const matchTolTicks = Math.round(tickRate * 1.5);
+    const transientBeforeTicks = Math.round(tickRate * 3.0);
+    const transientAfterTicks = Math.round(tickRate * 0.5);
+
+    const smokeFireEndIndex = [];
+    if (Array.isArray(deepRound.events)) {
+      for (const ev of deepRound.events) {
+        if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
+        const evStart = finiteUtilTick(ev.tick);
+        const evEnd = finiteUtilTick(ev.end_tick ?? ev.expire_tick ?? ev.data?.end_tick ?? ev.data?.expire_tick);
+        if (evStart === null || evEnd === null) continue;
+        const evPt = resolveAnyRadarPoint(slug, ev.radar_position, ev.position, ev.level);
+        smokeFireEndIndex.push({
+          kind: ev.type === 'smoke' ? 'smoke' : 'molotov',
+          startTick: evStart,
+          endTick: evEnd,
+          pt: evPt,
+        });
+      }
+    }
+    const findMatchedExpireTick = (kind, detTick, endPt) => {
+      if (detTick === null) return null;
+      for (const rec of smokeFireEndIndex) {
+        if (rec.kind !== kind) continue;
+        if (Math.abs(rec.startTick - detTick) > matchTolTicks) continue;
+        if (endPt && rec.pt) {
+          if (multiLevel && rec.pt.level !== endPt.level) continue;
+          if (Math.hypot(rec.pt.x - endPt.x, rec.pt.y - endPt.y) > 36) continue;
+        }
+        return rec.endTick;
+      }
+      return null;
+    };
+
     if (Array.isArray(deepRound.utility_throws)) {
       for (const ut of deepRound.utility_throws) {
         if (!ut || typeof ut !== 'object') continue;
-        const tTick = Number(ut.throw_tick);
-        const dTick = Number.isFinite(Number(ut.detonate_tick)) ? Number(ut.detonate_tick) : tTick;
-        if (tick !== undefined && Number.isFinite(tTick)) {
-          if (tTick > tick + tickRate) continue;
-          if (Number.isFinite(dTick) && tick > dTick + activeWindowTicks) continue;
-        }
-        rawUtilThrows.push(ut);
+        const tTick = finiteUtilTick(ut.throw_tick ?? ut.tick);
+        const dTick = finiteUtilTick(ut.detonate_tick);
+        if (tTick === null && dTick === null) continue;
         const gKind = normalizeUtilityStampKind(ut.utility_type || ut.subtype);
         if (!gKind) continue;
-        const inFlight = tick !== undefined && Number.isFinite(tTick) && Number.isFinite(dTick) && tick >= tTick && tick < dTick;
-        const posPt = inFlight
-          ? null
-          : resolveAnyRadarPoint(slug, ut.end_radar_position, ut.end_position, ut.level);
-        if ((posPt || inFlight) && !rawActiveUtil.some((au) => au.throwId && ut.throw_id && String(au.throwId) === String(ut.throw_id))) {
+
+        const startPt = resolveAnyRadarPoint(slug, ut.start_radar_position, ut.start_position, ut.level);
+        const posPt = resolveAnyRadarPoint(slug, ut.end_radar_position, ut.end_position, startPt?.level || ut.level);
+        let inFlight = false;
+        if (gKind === 'smoke' || gKind === 'molotov') {
+          const startT = tTick ?? dTick;
+          const baseDet = dTick ?? tTick;
+          const explicitExpire = finiteUtilTick(ut.expire_tick ?? ut.end_tick ?? ut.data?.end_tick ?? ut.data?.expire_tick)
+            ?? findMatchedExpireTick(gKind, dTick, posPt);
+          const expireT = explicitExpire ?? (baseDet + (gKind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks));
+          if (tick < startT || tick > expireT) continue;
+          inFlight = tTick !== null && dTick !== null && tick >= tTick && tick < dTick;
+        } else {
+          // Transient utility (flash / he / decoy) strictly bounded to [anchor - 3.0s .. anchor + 0.5s]
+          const minT = tick - transientBeforeTicks;
+          const maxT = tick + transientAfterTicks;
+          const inWin = (tTick !== null && tTick >= minT && tTick <= maxT) || (dTick !== null && dTick >= minT && dTick <= maxT);
+          if (!inWin) continue;
+          inFlight = tTick !== null && dTick !== null && tick >= tTick && tick < dTick;
+        }
+
+        const nearEnd = isUtilPointNearScene(posPt);
+        const nearStart = isUtilPointNearScene(startPt);
+        if (!nearEnd && !nearStart) continue;
+
+        rawUtilThrows.push(ut);
+        const emitPt = inFlight ? startPt : posPt;
+        if ((emitPt || inFlight) && (inFlight || nearEnd) && !rawActiveUtil.some((au) => au.throwId && ut.throw_id && String(au.throwId) === String(ut.throw_id))) {
           rawActiveUtil.push({
             throwId: ut.throw_id || undefined,
             subtype: ut.utility_type || gKind,
@@ -1559,7 +1696,7 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
             end_radar_position: ut.end_radar_position || undefined,
             radarPos: ut.end_radar_position || ut.start_radar_position || undefined,
             side: ut.side || ut.thrower_side || undefined,
-            level: posPt?.level || undefined,
+            level: (inFlight ? startPt?.level : posPt?.level) || undefined,
           });
         }
       }
@@ -1567,19 +1704,19 @@ export function buildStratSceneFromReplayMoment(deepDoc, frameOrMoment, focusPla
     if (Array.isArray(deepRound.events)) {
       for (const ev of deepRound.events) {
         if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
-        const startT = Number(ev.tick);
-        const endT = Number(ev.data?.end_tick);
-        if (tick !== undefined && Number.isFinite(startT)) {
-          if (startT > tick) continue;
-          if (Number.isFinite(endT) && tick > endT) continue;
-          if (!Number.isFinite(endT) && tick > startT + activeWindowTicks) continue;
-        }
-        const pt = resolveAnyRadarPoint(slug, ev.radar_position, ev.position, ev.level);
-        if (!pt) continue;
+        const startT = finiteUtilTick(ev.tick);
+        if (startT === null) continue;
         const gKind = normalizeUtilityStampKind(ev.type);
+        if (!gKind) continue;
+        const defaultTicks = gKind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks;
+        const endT = finiteUtilTick(ev.end_tick ?? ev.expire_tick ?? ev.data?.end_tick ?? ev.data?.expire_tick)
+          ?? (startT + defaultTicks);
+        if (tick < startT || tick > endT) continue;
+        const pt = resolveAnyRadarPoint(slug, ev.radar_position, ev.position, ev.level);
+        if (!pt || !isUtilPointNearScene(pt)) continue;
         const dup = rawActiveUtil.some((au) => {
           const ap = resolveAnyRadarPoint(slug, au.radarPos || au.end_radar_position || au.radar_position, au.end_position || au.position, au.level);
-          return ap && normalizeUtilityStampKind(au.state || au.subtype || au.kind) === gKind && Math.hypot(ap.x - pt.x, ap.y - pt.y) <= 18;
+          return ap && (!multiLevel || ap.level === pt.level) && normalizeUtilityStampKind(au.state || au.subtype || au.kind) === gKind && Math.hypot(ap.x - pt.x, ap.y - pt.y) <= 18;
         });
         if (!dup) {
           rawActiveUtil.push({
@@ -1991,6 +2128,10 @@ export function applyCoachDraftToSuggestedLayer(baseDoc = {}, coachDraftDoc = {}
 
   const coachingSummary = sanitizeCoachingSummaryV2(normDraft.coaching_summary || normBase.coaching_summary);
   const groundingReport = sanitizeGroundingReportV2(normDraft.grounding_report || normBase.grounding_report);
+  const aiPatchStatus = normDraft.ai_patch_status || normBase.ai_patch_status || '';
+  const strategyChoice = normDraft.strategy_choice || normBase.strategy_choice || '';
+  const unavailableReason = normDraft.unavailable_reason || normBase.unavailable_reason || '';
+  const unavailableMessage = normDraft.unavailable_message || normBase.unavailable_message || '';
 
   const out = {
     schema_version: STRAT_SCHEMA_V2_VERSION,
@@ -2004,6 +2145,10 @@ export function applyCoachDraftToSuggestedLayer(baseDoc = {}, coachDraftDoc = {}
     ...(sourceContext ? { source_context: sourceContext } : {}),
     ...(compareMode ? { compare_mode: compareMode } : {}),
     is_coach_draft: true,
+    ...(aiPatchStatus ? { ai_patch_status: aiPatchStatus } : {}),
+    ...(strategyChoice ? { strategy_choice: strategyChoice } : {}),
+    ...(unavailableReason ? { unavailable_reason: unavailableReason } : {}),
+    ...(unavailableMessage ? { unavailable_message: unavailableMessage } : {}),
     layers: { actual, suggested, utility, sightlines, timing },
     layer_visibility: layerVisibility,
     ...(coachingSummary ? { coaching_summary: coachingSummary } : {}),

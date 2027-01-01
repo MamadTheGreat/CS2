@@ -16,12 +16,13 @@ import { resolveCalloutAnchor } from './callout-catalog.js';
 import { scrubClubLeaksInValue } from './ownership-guard.js';
 import {
   STRAT_COMPILER_VERSION,
+  applyDeltaPatchToFrozenScene,
   compileStratDiagramToolCall,
   enrichCompiledSuggestedScene,
   resolveBeforeSceneForStrat,
 } from './strat-compiler.js';
 
-export const STRAT_HANDOFF_COMPILER_VERSION = '1.0.0';
+export const STRAT_HANDOFF_COMPILER_VERSION = '1.1.0';
 
 const DEFAULT_FALLBACK_CALLOUTS = Object.freeze({
   mirage: 'Mid',
@@ -277,9 +278,14 @@ export function synthesizeSemanticActionsFromScene({
     }
   }
 
-  // Preferred retreat/cover direction: away from enemy, or toward teammate, or toward map center
-  let prefDx = snappedStart.x > 512 ? -1 : 1;
-  let prefDy = snappedStart.y > 512 ? -0.6 : 0.6;
+  // v8.2 Action 8.2.9 — Never invent blind center-of-map movement or aim vectors
+  // when a grounded scene has no known opponent threat (nearestEnemy === null).
+  if (groundedBefore?.available && !nearestEnemy) {
+    return [];
+  }
+
+  let prefDx = null;
+  let prefDy = null;
   if (nearestEnemy && nearestEnemyDist >= 16) {
     prefDx = (snappedStart.x - nearestEnemy.radarX) / nearestEnemyDist;
     prefDy = (snappedStart.y - nearestEnemy.radarY) / nearestEnemyDist;
@@ -290,6 +296,10 @@ export function synthesizeSemanticActionsFromScene({
   } else if (nearestMate && nearestMateDist >= 20) {
     prefDx = (nearestMate.radarX - snappedStart.x) / nearestMateDist;
     prefDy = (nearestMate.radarY - snappedStart.y) / nearestMateDist;
+  }
+
+  if (prefDx === null || prefDy === null) {
+    return [];
   }
 
   const moveTarget = pickWalkableTargetNear(mapName, snappedStart, prefDx, prefDy, snappedStart.level);
@@ -310,9 +320,6 @@ export function synthesizeSemanticActionsFromScene({
   } else if (moveTarget && Math.hypot(snappedStart.x - holdOrigin.x, snappedStart.y - holdOrigin.y) >= 28) {
     aimX = clampRadar(snappedStart.x - prefDx * 60);
     aimY = clampRadar(snappedStart.y - prefDy * 60);
-  } else {
-    aimX = clampRadar(holdOrigin.x + (holdOrigin.x > 512 ? -120 : 120));
-    aimY = clampRadar(holdOrigin.y + (holdOrigin.y > 512 ? -75 : 75));
   }
 
   const code = String(mistakeCode || '').trim().toUpperCase();
@@ -341,7 +348,8 @@ export function synthesizeSemanticActionsFromScene({
     });
   }
 
-  if (Math.hypot(aimX - holdOrigin.x, aimY - holdOrigin.y) >= 20) {
+  const hasValidAim = aimX !== null && aimY !== null && Math.hypot(aimX - holdOrigin.x, aimY - holdOrigin.y) >= 20;
+  if (hasValidAim) {
     const holdAction = {
       step: stepCounter++,
       kind: 'hold_angle',
@@ -365,7 +373,7 @@ export function synthesizeSemanticActionsFromScene({
   }
 
   const utilKind = resolveUtilityToThrow(groundedBefore?.focusInventory || null, code, criticalMomentKind);
-  if (utilKind) {
+  if (utilKind && hasValidAim) {
     let utilToX = clampRadar((holdOrigin.x + aimX) * 0.5);
     let utilToY = clampRadar((holdOrigin.y + aimY) * 0.5);
     if (utilKind === 'flash') {
@@ -454,6 +462,9 @@ export function synthesizeAndCompileStratHandoff({
   coachSceneContext = null,
   deepDoc = null,
   overviewDoc = null,
+  incidentFrame = null,
+  deltaPatch = null,
+  frozenOnlyWhenNoPatch = false,
   scope = 'solo',
   locale = 'fa',
   dynamicClubTerms = [],
@@ -489,6 +500,8 @@ export function synthesizeAndCompileStratHandoff({
     deepDoc,
     overviewDoc,
     coachSceneContext,
+    incidentFrame,
+    locale: safeLocale,
   });
 
   const resolvedSide = normalizeSideStr(
@@ -525,6 +538,76 @@ export function synthesizeAndCompileStratHandoff({
   const explicitActions = Array.isArray(safePayload.actions) && safePayload.actions.length > 0
     ? safePayload.actions.slice(0, 12)
     : null;
+  const effectiveDeltaPatch = deltaPatch && typeof deltaPatch === 'object'
+    ? deltaPatch
+    : (safePayload.deltaPatch && typeof safePayload.deltaPatch === 'object' ? safePayload.deltaPatch : null);
+
+  const soloPreserveKeys = [
+    'id',
+    'scope',
+    'schema_version',
+    'slug',
+    'map',
+    'level',
+    'side',
+    'kind',
+    'compare_mode',
+    'grounding_mode',
+    'inventory_check',
+    'confidence',
+    'source_page',
+    'matchId',
+    'criticalMomentId',
+    'focusPlayerId',
+  ];
+
+  // v8.2 Action 8.2.9 — Direct Delta Patch path (or explicit frozen-only fallback without AI patch)
+  if (effectiveDeltaPatch || (frozenOnlyWhenNoPatch && !explicitActions)) {
+    const deltaRes = applyDeltaPatchToFrozenScene({
+      groundedBefore: preResolve.groundedBefore,
+      deltaPatch: effectiveDeltaPatch,
+      mapInfo: preResolve.mapInfo,
+      effectiveLevel: preResolve.effectiveLevel,
+      anchor: preResolve.anchor || (Object.keys(reqSourceAnchor).length ? reqSourceAnchor : null),
+      scope: safeScope,
+      locale: safeLocale,
+      title: title || `${(preResolve.mapInfo?.mapSlug || 'mirage').toUpperCase()} ${resolvedSide} Frozen Scene`,
+      problemSummary: summaries.problemSummary,
+      expectedOutcome: summaries.expectedOutcome,
+      nowIso,
+    });
+    let deltaDoc = deltaRes.compiledBoardDoc || null;
+    let deltaSummary = deltaRes.coachingSummary || null;
+    let deltaReport = deltaRes.groundingReport || null;
+    if (safeScope === 'solo') {
+      if (deltaDoc) {
+        deltaDoc = scrubClubLeaksInValue(deltaDoc, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+      if (deltaSummary) {
+        deltaSummary = scrubClubLeaksInValue(deltaSummary, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+      if (deltaReport) {
+        deltaReport = scrubClubLeaksInValue(deltaReport, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+    }
+    const status = deltaRes.aiPatchStatus === 'unavailable' ? 'ai_patch_unavailable' : deltaRes.aiPatchStatus;
+    return {
+      ok: Boolean(deltaDoc),
+      beforeReady: Boolean(preResolve.groundedBefore?.available),
+      aiPatchStatus: deltaRes.aiPatchStatus,
+      status,
+      strategyChoice: deltaRes.strategyChoice || null,
+      compilerVersion: deltaRes.compilerVersion || STRAT_COMPILER_VERSION,
+      handoffCompilerVersion: STRAT_HANDOFF_COMPILER_VERSION,
+      groundingSource: preResolve.groundedBefore?.grounding_fidelity || 'none',
+      compiledBoardDoc: deltaDoc,
+      coachingSummary: deltaSummary,
+      groundingReport: deltaReport,
+      acceptedPatches: deltaRes.acceptedPatches || [],
+      warnings: deltaRes.warnings || [],
+      rejectedReasons: deltaRes.rejectedReasons || [],
+    };
+  }
 
   let actions = explicitActions || synthesizeSemanticActionsFromScene({
     mapInfo: preResolve.mapInfo,
@@ -536,6 +619,55 @@ export function synthesizeAndCompileStratHandoff({
     callout: resolvedCallout,
     locale: safeLocale,
   });
+
+  // v8.2 Action 8.2.9 — If no AI delta patch or explicit actions exist and the grounded
+  // scene cannot produce a threat-anchored fix (e.g. nearestEnemy === null), return the
+  // frozen Before scene verbatim with status `ai_patch_unavailable` (zero guessed arrows).
+  if (!explicitActions && actions.length === 0 && preResolve.groundedBefore?.available) {
+    const frozenRes = applyDeltaPatchToFrozenScene({
+      groundedBefore: preResolve.groundedBefore,
+      deltaPatch: null,
+      mapInfo: preResolve.mapInfo,
+      effectiveLevel: preResolve.effectiveLevel,
+      anchor: preResolve.anchor || (Object.keys(reqSourceAnchor).length ? reqSourceAnchor : null),
+      scope: safeScope,
+      locale: safeLocale,
+      title: title || `${(preResolve.mapInfo?.mapSlug || 'mirage').toUpperCase()} ${resolvedSide} Frozen Scene`,
+      problemSummary: summaries.problemSummary,
+      expectedOutcome: summaries.expectedOutcome,
+      nowIso,
+    });
+    let frozenDoc = frozenRes.compiledBoardDoc || null;
+    let frozenSummary = frozenRes.coachingSummary || null;
+    let frozenReport = frozenRes.groundingReport || null;
+    if (safeScope === 'solo') {
+      if (frozenDoc) {
+        frozenDoc = scrubClubLeaksInValue(frozenDoc, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+      if (frozenSummary) {
+        frozenSummary = scrubClubLeaksInValue(frozenSummary, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+      if (frozenReport) {
+        frozenReport = scrubClubLeaksInValue(frozenReport, { dynamicClubTerms, includeClubCopy: true, preserveKeys: soloPreserveKeys });
+      }
+    }
+    return {
+      ok: Boolean(frozenDoc),
+      beforeReady: true,
+      aiPatchStatus: 'unavailable',
+      status: 'ai_patch_unavailable',
+      strategyChoice: null,
+      compilerVersion: frozenRes.compilerVersion || STRAT_COMPILER_VERSION,
+      handoffCompilerVersion: STRAT_HANDOFF_COMPILER_VERSION,
+      groundingSource: preResolve.groundedBefore?.grounding_fidelity || 'none',
+      compiledBoardDoc: frozenDoc,
+      coachingSummary: frozenSummary,
+      groundingReport: frozenReport,
+      acceptedPatches: [],
+      warnings: frozenRes.warnings || [],
+      rejectedReasons: frozenRes.rejectedReasons || [],
+    };
+  }
 
   const compileMode =
     safePayload.mode === 'next_round_template'

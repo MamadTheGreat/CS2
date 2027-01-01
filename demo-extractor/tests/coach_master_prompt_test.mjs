@@ -9,6 +9,11 @@ import {
   buildCoachMasterPromptSections,
   buildCoachMasterPromptBlock,
 } from '../../server/services/ai-context.js';
+import {
+  PROPOSE_TACTICAL_DELTA_TOOL,
+  getTacticalDeltaToolDeclaration,
+  validateProposeTacticalDeltaArgs,
+} from '../../server/services/ai-tools/registry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,13 +30,13 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
 
   // 1. Barrel exports & constants
   check(
-    COACH_MASTER_PROMPT_VERSION === '8.1.0'
+    COACH_MASTER_PROMPT_VERSION === '8.2.0'
       && MAX_COACH_TOOL_CALLS_PER_TURN === 3
       && COACH_RESPONSE_SECTIONS.length === 5
       && ALLOWLISTED_COACH_TOOL_NAMES.length === 6
       && typeof buildCoachMasterPromptSections === 'function'
       && typeof buildCoachMasterPromptBlock === 'function',
-    'ai-context barrel re-exports Coach Master Prompt v8.1.0 constants & builders'
+    'ai-context barrel re-exports Coach Master Prompt v8.2.0 constants & builders'
   );
 
   // 2. Bilingual null / neutral_insufficient / tactical_denial rules
@@ -142,12 +147,20 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
     'v7.0.0 FA/EN prompts enforce verified_verdicts, player/team/unfaulted distinction, economy parity & map isolation'
   );
 
-  // 10. v8.1.0 Visual Coaching Protocol (FA & EN symmetry, zero Persian in EN, inventory/sourceAnchor/delta/no-beforeElements/reasons)
+  // 10. v8.2.0 Visual Coaching Protocol (FA & EN symmetry, zero Persian in EN, 4 locks, Delta Patch, MISSED_TRADE_OPPORTUNITY, display_name)
   const hasPersianRe = /[\u0600-\u06FF]/;
   check(
     !hasPersianRe.test(enChat)
       && !hasPersianRe.test(enPa)
-      && faChat.includes('Visual Coaching Protocol v8.1')
+      && faChat.includes('Visual Coaching Protocol v8.2')
+      && faChat.includes('propose_tactical_delta')
+      && faChat.includes('deltaPatch')
+      && faChat.includes('MISSED_TRADE_OPPORTUNITY')
+      && faChat.includes('prevent_victim_death')
+      && faChat.includes('improve_trader_path')
+      && faChat.includes('combined_friendly_fix')
+      && faChat.includes('[-5s..+5.5s]')
+      && faChat.includes('display_name')
       && faChat.includes('sourceAnchor')
       && faChat.includes('beforeElements')
       && faChat.includes('targetActorId')
@@ -159,7 +172,16 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
       && faChat.includes('problemSummary')
       && faChat.includes('expectedOutcome')
       && faChat.includes('reason')
-      && enChat.includes('VISUAL COACHING PROTOCOL v8.1')
+      && enChat.includes('VISUAL COACHING PROTOCOL v8.2')
+      && enChat.includes('propose_tactical_delta')
+      && enChat.includes('deltaPatch')
+      && enChat.includes('4 Immutable Reality Locks')
+      && enChat.includes('MISSED_TRADE_OPPORTUNITY')
+      && enChat.includes('prevent_victim_death')
+      && enChat.includes('improve_trader_path')
+      && enChat.includes('combined_friendly_fix')
+      && enChat.includes('[-5s..+5.5s]')
+      && enChat.includes('display_name')
       && enChat.includes('sourceAnchor')
       && enChat.includes('beforeElements')
       && enChat.includes('targetActorId')
@@ -171,7 +193,58 @@ export function runCoachMasterPromptTests({ quiet = false } = {}) {
       && enChat.includes('problemSummary')
       && enChat.includes('expectedOutcome')
       && enChat.includes('reason'),
-    'v8.1.0 FA/EN prompts encode Visual Coaching Protocol v8.1 with zero Persian chars in EN'
+    'v8.2.0 FA/EN prompts encode Visual Coaching Protocol v8.2, 4 locks, Delta Patch, MISSED_TRADE_OPPORTUNITY & display_name with zero Persian in EN'
+  );
+
+  // 11. v8.2.0 propose_tactical_delta tool declaration & strict validator (forbids beforeElements / layers / proto keys)
+  const deltaDecl = getTacticalDeltaToolDeclaration();
+  const validDeltaRes = validateProposeTacticalDeltaArgs({
+    strategy_choice: 'improve_trader_path',
+    summary_reason: 'Move TraderOne closer to trade Cpt.Benny14 safely.',
+    patches: [
+      {
+        op: 'move_friendly',
+        player_id: '76561198000000002',
+        display_name: 'TraderOne',
+        to_x: 510,
+        to_y: 440,
+        level: 'upper',
+        reason: 'TraderOne narrows spacing to catch the refrag window.',
+      },
+    ],
+  });
+  const rejectRewriteRes = validateProposeTacticalDeltaArgs({
+    strategy_choice: 'prevent_victim_death',
+    beforeElements: [],
+    patches: [],
+  });
+  const rejectLayersRes = validateProposeTacticalDeltaArgs({
+    strategy_choice: 'combined_friendly_fix',
+    layers: { actual: [], suggested: [] },
+    patches: [],
+  });
+  const rejectUnknownOpRes = validateProposeTacticalDeltaArgs({
+    strategy_choice: 'prevent_victim_death',
+    patches: [{ op: 'remove_smoke', player_id: 'p1', reason: 'Try deleting smoke' }],
+  });
+  const rejectBadJsonRes = validateProposeTacticalDeltaArgs('{not-json');
+  check(
+    PROPOSE_TACTICAL_DELTA_TOOL.name === 'propose_tactical_delta'
+      && deltaDecl.type === 'function'
+      && deltaDecl.name === 'propose_tactical_delta'
+      && deltaDecl.parameters?.additionalProperties === false
+      && validDeltaRes.ok === true
+      && validDeltaRes.args?.strategy_choice === 'improve_trader_path'
+      && validDeltaRes.args?.patches?.length === 1
+      && rejectRewriteRes.ok === false
+      && rejectRewriteRes.errorCode === 'FORBIDDEN_SCENE_REWRITE'
+      && rejectLayersRes.ok === false
+      && rejectLayersRes.errorCode === 'FORBIDDEN_SCENE_REWRITE'
+      && rejectUnknownOpRes.ok === false
+      && rejectUnknownOpRes.errorCode === 'LOCKED_WORLD_STATE_VIOLATION'
+      && rejectBadJsonRes.ok === false
+      && rejectBadJsonRes.errorCode === 'INVALID_ARGUMENTS_JSON',
+    'v8.2.0 propose_tactical_delta declaration & strict validator accept minimal delta patches and reject beforeElements/layers/world mutations'
   );
 
   const passed = results.filter((r) => r.ok).length;
