@@ -29595,6 +29595,72 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
   );
 }
 
+// Regression [187]: v8.2 Action 8.2.19 — Frozen Real Scene, Identity & 4-Lock Delta Patch Contract Lock
+{
+  let ok187 = false;
+  let detail187 = '';
+  try {
+    const { runV82E2eNukeR6Tests } = await import('./v8_2_e2e_nuke_r6_test.mjs');
+    const summary187 = await runV82E2eNukeR6Tests({ quiet: true });
+    const e2eOk = Boolean(summary187 && summary187.passed >= 9 && summary187.passed === summary187.total);
+    if (!e2eOk) throw new Error(`v8_2_e2e_nuke_r6_test returned ${summary187?.passed}/${summary187?.total}`);
+
+    const matchesDataSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches/matches-data.js'), 'utf8');
+    const stratStateSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board-state.js'), 'utf8');
+    const radarSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/radar-map.js'), 'utf8');
+    const handoffCompSrc = fs.readFileSync(path.join(ROOT_DIR, 'server/services/ai-tools/strat-handoff-compiler.js'), 'utf8');
+    const deltaValSrc = fs.readFileSync(path.join(ROOT_DIR, 'server/services/ai-tools/delta-patch-validator.js'), 'utf8');
+    const stratBoardSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board.js'), 'utf8');
+    const directCoachSrc = fs.readFileSync(path.join(ROOT_DIR, 'server/services/ai-tools/direct-scene-coach.js'), 'utf8');
+
+    const staticChecks = [
+      [!matchesDataSrc.includes('attacker_radar_position'), 'attacker_radar_position must stay removed from matches-data.js'],
+      [!/\>\s*512\s*\?\s*(?:-1|-0\.6|-120|-75)\s*:/.test(handoffCompSrc), 'blind x>512 map-center fallback must stay removed from strat-handoff-compiler.js'],
+      [!matchesDataSrc.includes('activeWinTicks = 64 * 18') && !matchesDataSrc.includes('activeWindowTicks = Math.round(tickRate * 18)'), 'blind 18s utility window removed from matches-data.js'],
+      [!stratStateSrc.includes('activeWinTicks = 64 * 18') && !stratStateSrc.includes('activeWindowTicks = Math.round(tickRate * 18)'), 'blind 18s utility window removed from strat-board-state.js'],
+      [!radarSrc.includes('activeWinTicks = 64 * 18') && !radarSrc.includes('activeWindowTicks = Math.round(tickRate * 18)'), 'blind 18s utility window removed from radar-map.js'],
+      [
+        deltaValSrc.includes('export function buildImmutableLocksSnapshot') &&
+          deltaValSrc.includes('export function enforceDeltaPatchLocks') &&
+          deltaValSrc.includes('UTILITY_NOT_IN_INVENTORY') &&
+          deltaValSrc.includes('LOCKED_WORLD_STATE_VIOLATION') &&
+          deltaValSrc.includes('LOCKED_OPPONENT_VIOLATION') &&
+          deltaValSrc.includes('PATH_BLOCKED_BY_WALL'),
+        '4 immutable locks & error codes must remain enforced in delta-patch-validator.js',
+      ],
+      [
+        stratBoardSrc.includes('resolveTokenRoleVisualMeta') &&
+          stratBoardSrc.includes('resolveTokenDisplayNameText') &&
+          stratBoardSrc.includes('renderCoachLocksGuideHtml') &&
+          stratBoardSrc.includes('role_tag') &&
+          stratBoardSrc.includes('display_name'),
+        'strat-board.js must preserve real display_name, role_tag & 4-locks guide rendering',
+      ],
+      [
+        directCoachSrc.includes("DIRECT_SCENE_COACH_VERSION = '1.0.0'") &&
+          directCoachSrc.includes('propose_tactical_delta') &&
+          directCoachSrc.includes('tServer('),
+        'direct-scene-coach.js must preserve v1.0.0, propose_tactical_delta & i18n tServer wiring',
+      ],
+    ];
+    for (const [cond, msg] of staticChecks) {
+      if (!cond) throw new Error(msg);
+    }
+
+    ok187 = true;
+    detail187 = `e2e=${summary187.passed}/${summary187.total}, staticGuards=${staticChecks.length}/${staticChecks.length}`;
+  } catch (err) {
+    ok187 = false;
+    detail187 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok187,
+    'Regression [187]: v8.2 Action 8.2.19 — demo-extractor/tests/v8_2_e2e_nuke_r6_test.mjs + v8.2 contract locks (no attacker_radar_position, no x>512 blind fallback, no blind 18s utility window, 4 immutable locks, real display_name/role_tag & direct-scene coach)',
+    detail187,
+    'v8.2 Action 8.2.19 v8_2_e2e_nuke_r6_test.mjs + v8.2 invariants PASSED'
+  );
+}
+
 const passed = results.filter((r) => r.status === 'PASS').length;
 const warned = results.filter((r) => r.status === 'WARN').length;
 const failed = results.filter((r) => r.status === 'FAIL').length;

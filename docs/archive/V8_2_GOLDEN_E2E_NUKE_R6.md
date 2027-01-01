@@ -1,8 +1,9 @@
 # سند مکمل `v8.2`: پروندهٔ طلایی رگرسیون End-to-End واقعی (**`Nuke` راند ۶ روی `slim deep`**)
 
-> **وضعیت:** ⬜ **آمادهٔ اجرا — مرجع مستقیم اقدامات `8.2.3`, `8.2.4`, `8.2.14`, `8.2.18`**  
+> 📦 **سند تاریخی / بایگانی‌شده (`v8.2 — ۲۱ / ۲۱ ✅ — ۱۰۰٪`):** این پروندهٔ طلایی با تست واقعی `v8_2_e2e_nuke_r6_test.mjs` (`9/9`) و رگرسیون `[187]` در `smoke_contract_test.mjs` (`256/256`) قفل شده است؛ مرجع زندهٔ پروژه [`/STATUS.md`](../../STATUS.md) است.  
+> **وضعیت:** ✅ **بایگانی‌شده — تأییدشده با `v8_2_e2e_nuke_r6_test.mjs` (`9/9 PASS`) — مرجع اقدامات `8.2.3`, `8.2.4`, `8.2.14`, `8.2.18`**  
 > **سند اصلی:** [`./V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md`](./V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md) · **قرارداد فنی:** [`./V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md`](./V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md)  
-> **سابقهٔ قبلی:** مکمل مستقیم [`./archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./archive/V8_1_GOLDEN_CASE_NUKE_R6.md) (اصلاح شکاف تست مصنوعی `v8.1`)
+> **سابقهٔ قبلی:** مکمل مستقیم [`./V8_1_GOLDEN_CASE_NUKE_R6.md`](./V8_1_GOLDEN_CASE_NUKE_R6.md) (اصلاح شکاف تست مصنوعی `v8.1`)
 
 ---
 
@@ -57,23 +58,23 @@
 ## ۴. چک‌لیست شروط قبولی تست واقعی `v8_2_e2e_nuke_r6_test.mjs`
 
 ### الف) شروط مسیر اصلی (`slim deep` + هیدراتاسیون `replay.bin.gz`)
-- [ ] ورودی تست ابتدا یک **`slim deep`** واقعی است که `rounds[r6].snapshots_by_player` آن خالی (`[]`) است.
-- [ ] پس از هیدراتاسیون، `buildIncidentFrameWindow` پنجرهٔ تطبیقی با `window_before_sec >= 5`, `window_after_sec >= 5.5`, طول `<= 12s`, حجم `<= 64 KB` و حضور فریم دقیق `43196` تولید می‌کند.
-- [ ] در `layers.actual` (`Before`)، هر ۳ بازیگر درگیر با **`display_name` واقعی**، **`side` صحیح** (`CT` برای `shurdaslakt`، `T` برای `Cpt.Benny14` و تریدر)، **`role_tag` مجزا** (`victim`, `killer`, `trade_candidate`) و **`yaw_deg` واقعی** حاضر هستند.
-- [ ] در خروجی رندر `SVG` و `Canvas 2D` حالت `Before`، هر توکن دارای **نشان نقش داخل دایره**، **نام واقعی زیر دایره**، رنگ متمایز **CT/T** و مخروط `FOV` واقعی است (نه فقط کد `T1`/`CT1` با ظاهر یکسان).
-- [ ] در `layers.suggested` (`After`):
+- [x] ورودی تست ابتدا یک **`slim deep`** واقعی است که `rounds[r6].snapshots_by_player` آن خالی (`[]`) است.
+- [x] پس از هیدراتاسیون، `buildIncidentFrameWindow` پنجرهٔ تطبیقی با `window_before_sec >= 5`, `window_after_sec >= 5.5`, طول `<= 12s`, حجم `<= 64 KB` و حضور فریم دقیق `43196` تولید می‌کند.
+- [x] در `layers.actual` (`Before`)، هر ۳ بازیگر درگیر با **`display_name` واقعی**، **`side` صحیح** (`CT` برای `shurdaslakt`، `T` برای `Cpt.Benny14` و تریدر)، **`role_tag` مجزا** (`victim`, `killer`, `trade_candidate`) و **`yaw_deg` واقعی** حاضر هستند.
+- [x] در خروجی رندر `SVG` و `Canvas 2D` حالت `Before`، هر توکن دارای **نشان نقش داخل دایره**، **نام واقعی زیر دایره**، رنگ متمایز **CT/T** و مخروط `FOV` واقعی است (نه فقط کد `T1`/`CT1` با ظاهر یکسان).
+- [x] در `layers.suggested` (`After`):
   - مختصات و `yaw_deg` قاتل (`shurdaslakt`) نسبت به `Before` **دقیقاً ثابت** مانده (`locked: true`).
   - هیچ نارنجک ناموجود در `lockedInventoriesByPlayerId` تجویز نشده است.
   - مسیر حرکت اصلاحی هیچ بازیکنی را به سمت داخل موقعیت قاتل نمی‌فرستد و از `A*` ضدبرش دیوار عبور می‌کند.
   - مراحل اجرا دارای **نام واقعی بازیکن** و اعداد سازگار با فیزیک `UNITS_PER_METER = 39.3701` است.
 
 ### ب) شروط منفی (تضمین عدم بازگشت باگ‌ها)
-- [ ] نبود هیچ‌یک از ۳ اسموک مزاحم/منقضی‌شده، `r6:u5` (`Yard`) و `r6:u2` (`HE`) در `Before` و `After`.
-- [ ] روی دموی قدیمی بدون `replay.bin.gz`: **صفر صحنهٔ جعلی ۱نفره** و صدور صریح `REPLAY_FRAMES_REQUIRED`.
-- [ ] روی ارسال عمدی پچ مخرب برای تغییر موقعیت `shurdaslakt`: رد قطعی با `LOCKED_OPPONENT_VIOLATION`.
-- [ ] روی ارسال عمدی پچ حذف اسموک فعال: رد قطعی با `LOCKED_WORLD_STATE_VIOLATION`.
-- [ ] روی عدم دسترسی AI (`aiPatchStatus: 'unavailable'`): بازشدن فقط `Before` واقعی بدون هیچ فلش حرکت به سمت مرکز نقشه.
+- [x] نبود هیچ‌یک از ۳ اسموک مزاحم/منقضی‌شده، `r6:u5` (`Yard`) و `r6:u2` (`HE`) در `Before` و `After`.
+- [x] روی دموی قدیمی بدون `replay.bin.gz`: **صفر صحنهٔ جعلی ۱نفره** و صدور صریح `REPLAY_FRAMES_REQUIRED`.
+- [x] روی ارسال عمدی پچ مخرب برای تغییر موقعیت `shurdaslakt`: رد قطعی با `LOCKED_OPPONENT_VIOLATION`.
+- [x] روی ارسال عمدی پچ حذف اسموک فعال: رد قطعی با `LOCKED_WORLD_STATE_VIOLATION`.
+- [x] روی عدم دسترسی AI (`aiPatchStatus: 'unavailable'`): بازشدن فقط `Before` واقعی بدون هیچ فلش حرکت به سمت مرکز نقشه.
 
 ### پ) سناریوهای تکمیلی (پوشش تنوع پنجرهٔ تطبیقی)
-- [ ] **`Anubis`** (یک رویداد `FATAL_TEAM_FLASH` یا `BAD_UTILITY`): بررسی تنظیم خودکار بازه حول `throwTick` و `detonateTick` (نه بازهٔ ثابت `5.5s` ترید).
-- [ ] **`Mirage OT`** (یک رویداد `ISOLATED_DEATH` / `DRY_PEEK`): بررسی بازهٔ `[-5s..+2s]` و ثبات `Delta Patch` با ۴ قفل غیرقابل‌تغییر.
+- [x] **`Anubis`** (یک رویداد `FATAL_TEAM_FLASH` یا `BAD_UTILITY`): بررسی تنظیم خودکار بازه حول `throwTick` و `detonateTick` (نه بازهٔ ثابت `5.5s` ترید).
+- [x] **`Mirage OT`** (یک رویداد `ISOLATED_DEATH` / `DRY_PEEK`): بررسی بازهٔ `[-5s..+2s]` و ثبات `Delta Patch` با ۴ قفل غیرقابل‌تغییر.

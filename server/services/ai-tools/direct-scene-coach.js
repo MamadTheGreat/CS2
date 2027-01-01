@@ -15,7 +15,7 @@
  *   - Zero circular dependencies.
  */
 
-import { normalizeServerLocale } from '../../locales/registry.js';
+import { normalizeServerLocale, tServer } from '../../locales/registry.js';
 import { redactApiKeySecrets, extractGeminiErrorInfo } from '../byok.js';
 import {
   withTimeout,
@@ -94,37 +94,23 @@ function cleanShort(val, maxLen = 180) {
 }
 
 function defaultUnavailableMessage(locale, reasonCode) {
-  const isEn = normalizeServerLocale(locale) === 'en';
   if (reasonCode === 'quota_exceeded') {
-    return isEn
-      ? 'Daily AI quota reached. Showing the real frozen Before scene without guessed arrows.'
-      : 'سهمیهٔ روزانهٔ هوش مصنوعی به پایان رسیده است. صحنهٔ واقعی فریز‌شده بدون حرکت حدسی نمایش داده می‌شود.';
+    return tServer(locale, 'aiPatchQuotaExceeded');
   }
   if (reasonCode === 'missing_key') {
-    return isEn
-      ? 'AI service is currently unconfigured. Showing the real frozen Before scene only.'
-      : 'سرویس هوش مصنوعی در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده نمایش داده می‌شود.';
+    return tServer(locale, 'aiPatchMissingKey');
   }
   if (reasonCode === 'timeout') {
-    return isEn
-      ? 'AI analysis timed out. Showing the real frozen Before scene; please retry or edit manually.'
-      : 'زمان تحلیل هوش مصنوعی به پایان رسید. صحنهٔ واقعی فریز‌شده باز شد؛ می‌توانید دوباره تلاش کنید یا دستی اصلاح کنید.';
+    return tServer(locale, 'aiPatchTimeout');
   }
-  return isEn
-    ? 'AI tactical patch is temporarily unavailable. Showing the real frozen Before scene without guessed moves.'
-    : 'پیشنهاد هوش مصنوعی موقتاً در دسترس نیست. فقط صحنهٔ واقعی فریز‌شده بدون فلش حدسی نمایش داده می‌شود.';
+  return tServer(locale, 'aiPatchUnavailable');
 }
 
 function defaultMissingBeforeMessage(locale, errorCode) {
-  const isEn = normalizeServerLocale(locale) === 'en';
   if (errorCode === 'INCOMPLETE_SCENE_SNAPSHOT') {
-    return isEn
-      ? 'Incomplete player telemetry for this team/duel moment. Re-hydrate replay frames or re-upload the demo.'
-      : 'اطلاعات بازیکنان درگیر برای این خطای تیمی/دوئلی کامل نیست. بازپخش را بارگذاری کنید یا دمو را دوباره آپلود نمایید.';
+    return tServer(locale, 'incompleteSceneSnapshot');
   }
-  return isEn
-    ? 'Real replay frames are required to freeze this scene accurately. Please re-upload this demo.'
-    : 'برای فریزکردن دقیق این صحنه به فریم‌های واقعی بازپخش نیاز است. لطفاً این دمو را دوباره آپلود کنید.';
+  return tServer(locale, 'replayFramesRequired');
 }
 
 function sanitizeRoundEvidence(rawEvidence) {
