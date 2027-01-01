@@ -1,9 +1,10 @@
 # زیرسند توسعهٔ `v8.1`: یکپارچگی بازسازی صحنه، انطباق موجودی واقعی و اصلاح تخته تاکتیک (`Incident Scene Integrity & Visual Coach Fix`)
 
-> **وضعیت سند:** 🚧 **در حال پیاده‌سازی** · **پیشرفت کل: `۷ / ۱۶ ✅`**  
-> **سند بالادستی و مراجع:** [`/STATUS.md`](../STATUS.md) · [`/docs/PROJECT_MAP.md`](./PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](./DOCS_INDEX.md) · [`/docs/CODING_CONVENTIONS.md`](./CODING_CONVENTIONS.md) · [`/docs/archive/STATUS_V8.md`](./archive/STATUS_V8.md)  
-> **سند مکمل مرجع (Golden Regression Case):** [`/docs/V8_1_GOLDEN_CASE_NUKE_R6.md`](./V8_1_GOLDEN_CASE_NUKE_R6.md)  
-> **مبنای فنی فعلی:** `MASTER_PROMPT_VERSION = '8.0.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `SPATIAL_VALIDATOR_VERSION = '1.4.0'` · سرویس‌ورکر **`cs2-lobby-pwa-v214`**
+> 📦 **سند تاریخی / بایگانی‌شده (`v8.1 — ۱۶ / ۱۶ ✅ — ۱۰۰٪`):** این زیرسند به‌طور کامل پیاده‌سازی و راستی‌آزمایی شده است؛ مرجع زندهٔ وضعیت پروژه [`/STATUS.md`](../../STATUS.md) و کد واقعی روی دیسک است.  
+> **وضعیت سند:** ✅ **بایگانی‌شده (`v8.1` — تکمیل‌شده)** · **پیشرفت کل: `۱۶ / ۱۶ ✅`** (تمام ۵ فاز تکمیل، `v8_1_incident_scene_integrity_test` `7/7`، رگرسیون `[186]`، `smoke 255/255` و `cs2-lobby-pwa-v215`)  
+> **سند بالادستی و مراجع:** [`/STATUS.md`](../../STATUS.md) · [`/docs/PROJECT_MAP.md`](../PROJECT_MAP.md) · [`/docs/DOCS_INDEX.md`](../DOCS_INDEX.md) · [`/docs/CODING_CONVENTIONS.md`](../CODING_CONVENTIONS.md) · [`/docs/archive/STATUS_V8.md`](./STATUS_V8.md)  
+> **سند مکمل مرجع (Golden Regression Case):** [`/docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./V8_1_GOLDEN_CASE_NUKE_R6.md)  
+> **مبنای نهایی ثبت‌شده:** `MASTER_PROMPT_VERSION = '8.1.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `SPATIAL_VALIDATOR_VERSION = '1.4.0'` · سرویس‌ورکر **`cs2-lobby-pwa-v215`**
 
 ---
 
@@ -246,7 +247,7 @@
 
 ---
 
-## ۵. چک‌لیست کلان پیشرفت `v8.1` (`۷ / ۱۶ ✅`)
+## ۵. چک‌لیست کلان پیشرفت `v8.1` (`۱۶ / ۱۶ ✅`)
 
 | ردیف | کد | فاز | شرح اقدام | وضعیت |
 | :---: | :---: | :---: | :--- | :---: |
@@ -257,15 +258,15 @@
 | ۵ | `8.1.5` | ۲ | فیلتر زمانی/فضایی سخت یوتیلیتی و ممنوعیت دامپ کل راند وقتی `anchorTick === null` (`v8_scene_grounding 11/11`، `v8_strat_compiler 9/9`، `v8_1_incident_frame 7/7`، `smoke 254/254`، `redteam 43/43`، `lint 149 JS`) | ✅ انجام‌شده |
 | ۶ | `8.1.6` | ۲ | الصاق اجباری `side`, `actor_id`, `display_name`, `role_tag`, `level`, `inventory` به هر توکن (`v8_scene_grounding 12/12`، `strat_schema_v2 7/7`، `v8_strat_compiler 9/9`، `v8_1_incident_frame 7/7`، `smoke 254/254`، `redteam 43/43`، `lint 149 JS`) | ✅ انجام‌شده |
 | ۷ | `8.1.7` | ۳ | یکپارچه‌سازی `enrichCompiledSuggestedScene` درون `strat-compiler.js` (مدل Delta روی `Before`) (`v8_strat_compiler 10/10`، `v8_scene_grounding 12/12`، `strat_schema_v2 7/7`، `strat_open_handoff 5/5`، `smoke 254/254`، `redteam 43/43`، `lint 149 JS`) | ✅ انجام‌شده |
-| ۸ | `8.1.8` | ۳ | گارد سخت **فقط موجودی واقعی** (حذف/رد `throw_utility` ناموجود یا نامعلوم در `After`) | ⬜ در انتظار |
-| ۹ | `8.1.9` | ۳ | `hold_angle` تهدیدمحور (ممنوعیت نشانه روی مرکز استاتیک سایت) + `A*` اجباری | ⬜ در انتظار |
-| ۱۰ | `8.1.10` | ۳ | قفل سروری اعداد/کال‌آوت/نام بازیگر در مراحل اجرا + حذف `beforeElements` از ابزار LLM + پرامپت `v8.1.0` | ⬜ در انتظار |
-| ۱۱ | `8.1.11` | ۴ | حذف override شدن `layers.actual` در `coach-actions.js` و حذف fallback تیم در `strat-board.js` | ⬜ در انتظار |
-| ۱۲ | `8.1.12` | ۴ | اصلاح RTL تمام‌صفحه، حذف دکمهٔ تکراری فلش، رفع تداخل بج `Before/After` و بج بازیکن در مراحل | ⬜ در انتظار |
-| ۱۳ | `8.1.13` | ۴ | بازطراحی آیکون‌های تخصصی و گویای ابزارهای تخته تاکتیک (`getStratToolIconSvg`) | ⬜ در انتظار |
-| ۱۴ | `8.1.14` | ۵ | تست رگرسیون طلایی `v8_1_incident_scene_integrity_test.mjs` (`Nuke R6` + `Anubis` + `Mirage`) | ⬜ در انتظار |
-| ۱۵ | `8.1.15` | ۵ | عبور کامل گیت تأیید پروژه، ارتقای `sw.js` و ممیزی بصری موبایل/دسکتاپ | ⬜ در انتظار |
-| ۱۶ | `8.1.16` | ۵ | همگام‌سازی مستندات و بایگانی رسمی زیرسند `v8.1` | ⬜ در انتظار |
+| ۸ | `8.1.8` | ۳ | گارد سخت **فقط موجودی واقعی** (`UTILITY_INVENTORY_UNVERIFIED_BLOCKED`/`UTILITY_NOT_IN_INVENTORY`، غیرفعال‌سازی `template_requires_buy` روی لحظهٔ پایه‌گذاری‌شده، ثبت `grounding_report.inventory_note` دوزبانه) (`v8_spatial_validator 12/12`، `v8_strat_compiler 11/11`، `v8_scene_grounding 12/12`، `v8_1_incident_frame 7/7`، `strat_open_handoff 5/5`، `smoke 254/254`، `redteam 43/43`، `coach_prompt_golden 11/11`، `strat_schema_v2 7/7`، `strat_phase5_security 7/7`، `i18n 222/222`، `firestore.rules 14/14`، `lint`) | ✅ انجام‌شده |
+| ۹ | `8.1.9` | ۳ | `hold_angle` تهدیدمحور (`targetActorId`/`chokePointId` الزامی در صحنهٔ پایه‌گذاری‌شده، ممنوعیت نشانه روی مرکز استاتیک سایت، تغییر جهت به اولین دهانهٔ `A*` پشت مانع) + گارد ضدبرش دیوار روی `RDP` (`v8_strat_compiler 12/12`، `v8_spatial_validator 13/13`، `v8_scene_grounding 12/12`، `v8_1_incident_frame 7/7`، `strat_open_handoff 5/5`، `smoke 254/254`، `redteam 43/43`، `coach_prompt_golden 11/11`، `strat_schema_v2 7/7`، `strat_phase5_security 7/7`، `tactical_nav 23/23`، `nav_all_maps 11/11`، `firestore.rules 14/14`، `lint`) | ✅ انجام‌شده |
+| ۱۰ | `8.1.10` | ۳ | قفل سروری اعداد/کال‌آوت/نام بازیگر در مراحل اجرا (`steps[]` با `actor_id`/`actor_label`/`display_name`، بازنویسی خودکار `3m / 0.5s` و کال‌آوت متناقض با هشدار `STEP_TELEMETRY_LOCKED`، فیزیک `225/250 u/s`) + رد `beforeElements` از ابزار LLM (`BEFORE_ELEMENTS_FORBIDDEN_FOR_LLM`) + مستر پرامپت `v8.1.0` (`coach_master_prompt 10/10`، `coach_prompt_golden 11/11`، `v8_strat_compiler 13/13`، `v8_spatial_validator 13/13`، `strat_schema_v2 7/7`، `strat_phase5_security 7/7`، `coach_strat_before_after 7/7`، `strat_bounds_parity 5/5`، `coach_action_card 7/7`، `smoke 254/254`، `redteam 43/43`، `firestore.rules 14/14`، `i18n:check`، `lint 149 JS`) | ✅ انجام‌شده |
+| ۱۱ | `8.1.11` | ۴ | حذف override شدن `layers.actual` و `layers.suggested` در `coach-actions.js` (مرجع واحد سرور + رفع باگ حذف توکن‌های `kind: 'token'` در `derivePreviewElementsFromCompiledLayer`) و حذف fallback خاموش `boardSide` در `strat-board.js` (`MISSING_TOKEN_SIDE` + حفظ `side`/`actor_id`/`display_name` برای توکن `CT` بدون پیشوند) (`coach_strat_before_after 8/8`، `strat_bounds_parity 5/5`، `strat_phase5_security 7/7`، `coach_action_card 7/7`، `strat_schema_v2 7/7`، `strat_open_handoff 5/5`، `v8_strat_compiler 13/13`، `v8_spatial_validator 13/13`، `smoke 254/254`، `redteam 43/43`، `firestore.rules 14/14`، `i18n:check`، `lint 149 JS`) | ✅ انجام‌شده |
+| ۱۲ | `8.1.12` | ۴ | حذف دکمهٔ تکراری `.sb-fs-sidebar-edge-tab` در `strat-board.js`/`lineups.css`/`lobby.css`، افزودن نوار غیرمتداخل `.sb-fs-stage-hud` بالای صحنهٔ پن/زوم (صفر برخورد بین دکمه‌های کنترل، بج `Before/After` و پنل مراحل در `fa`/`RTL` و `en`/`LTR` روی دسکتاپ و موبایل)، حفظ `coaching_summary.steps[]` و فرادادهٔ بازیگر در `strat-board-state.js`/`strat-board.js`، نمایش بج رنگی تیم بازیکن (`.sb-step-actor-badge.is-ct`/`.is-t`) و پیوند دوطرفهٔ شناسهٔ توکن در مراحل اجرا (`strat_fullscreen 5/5`، `strat_compare_mode 4/4`، `strat_coach_hitl 4/4`، `strat_ux_png_legend 4/4`، `coach_strat_before_after 8/8`، `strat_phase5_security 7/7`، `strat_schema_v2 7/7`، `strat_bounds_parity 5/5`، `coach_action_card 7/7`، `strat_open_handoff 5/5`، `v8_strat_compiler 13/13`، `v8_spatial_validator 13/13`، `coach_master_prompt 10/10`، `coach_prompt_golden 11/11`، `tactical_nav 23/23`، `nav_all_maps 11/11`، `smoke 254/254`، `redteam 43/43`، `firestore.rules 14/14`، `i18n:check`، `lint 149 JS`) | ✅ انجام‌شده |
+| ۱۳ | `8.1.13` | ۴ | بازطراحی ۱۲ آیکون تخصصی خطی `SVG` در `getStratToolIconSvg` (`pan` دست باز، `smoke` کپسول دودزا با حلقه، `flash` بدنهٔ فلش‌بنگ با جرقه، `molotov` بطری آتشین، `he` نارنجک تخم‌مرغی شبکه‌ای، `utility_vector` قوس سهموی پرتاب با حلقهٔ فرود، `sightline` مخروط دید با کراس‌هیر، `token` شبح بازیکن داخل دایره، `arrow` فلش خمیده با مبدأ، `text` پین نقشه، `select` پیکان، `eraser` پاک‌کن زاویه‌دار) + `title`/`aria-label` دوزبانه در حالت عادی و تمام‌صفحه + `.sb-tool-svg` و `:focus-visible` در `lineups.css`/`lobby.css` (`strat_fullscreen 6/6`، `strat_compare_mode 4/4`، `strat_coach_hitl 4/4`، `strat_ux_png_legend 4/4`، `strat_phase5_security 7/7`، `smoke 254/254`، `redteam 43/43`، `firestore.rules 14/14`، `i18n:check`، `lint 149 JS`) | ✅ انجام‌شده |
+| ۱۴ | `8.1.14` | ۵ | ساخت تست رگرسیون طلایی `v8_1_incident_scene_integrity_test.mjs` (`Nuke R6` + `Anubis` + `Mirage OT`) همراه رفع ایزوله‌سازی طبقه در `collectRoundUtilityForMoment` و قفل `Regression [186]` در `smoke_contract_test.mjs` (`v8_1_incident_scene_integrity 7/7`، `v8_1_incident_frame 7/7`، `v8_scene_grounding 12/12`، `v8_spatial_validator 13/13`، `v8_strat_compiler 13/13`، `strat_fullscreen 6/6`، `coach_strat_before_after 8/8`، `smoke 255/255`، `redteam 43/43`، `firestore.rules 14/14`، `i18n 3573/222`، `lint 149 JS`) | ✅ انجام‌شده |
+| ۱۵ | `8.1.15` | ۵ | ارتقای سرویس‌ورکر به **`cs2-lobby-pwa-v215`** با پوشش ۱۰۰٪ دارایی‌های JS/CSS/JSON (`0` دارایی ثبت‌نشده)، رفع بودجهٔ کاراکتری `v8_handoff_wiring_test.mjs` برای `incidentFrame` و عبور کامل گیت تأیید (`63/63` فایل تست، `smoke 255/255`، `redteam 43/43`، `firestore.rules 14/14`، `i18n 3573/222`، `lint 149 JS`، `compile_applet`، `lint_applet`) | ✅ انجام‌شده |
+| ۱۶ | `8.1.16` | ۵ | همگام‌سازی مستندات (`STATUS.md`، `PROJECT_MAP.md`، `DOCS_INDEX.md`، `AGENTS.md`) و بایگانی رسمی `V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md` و `V8_1_GOLDEN_CASE_NUKE_R6.md` در `docs/archive/` (`i18n 3573/222`، `smoke 255/255`، `redteam 43/43`، `firestore.rules 14/14`، `lint 149 JS`) | ✅ انجام‌شده |
 
 ---
 

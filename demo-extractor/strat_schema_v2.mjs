@@ -153,6 +153,26 @@ const COACHING_SUMMARY_KEYS = new Set([
   'grounding_mode',
   'inventory_check',
   'confidence',
+  'steps',
+]);
+const COACHING_STEP_KEYS = new Set([
+  'step_order',
+  'kind',
+  'actor_id',
+  'actor_label',
+  'display_name',
+  'side',
+  'callout_anchor',
+  'distance_m',
+  'walkable_path_m',
+  'travel_sec',
+  'reason',
+]);
+const COACHING_STEP_KINDS = new Set([
+  'move_player',
+  'throw_utility',
+  'hold_angle',
+  'place_marker',
 ]);
 const GROUNDING_REPORT_KEYS = new Set([
   'snapped_count',
@@ -213,6 +233,48 @@ export function sanitizeStratCoachingSummary(raw) {
   }
   if (typeof raw.confidence === 'string' && CONFIDENCE_LEVEL_SET.has(raw.confidence)) {
     out.confidence = raw.confidence;
+  }
+  if (Array.isArray(raw.steps)) {
+    const allowedKinds = new Set(['move_player', 'throw_utility', 'hold_angle', 'place_marker']);
+    const cleanSteps = [];
+    for (let i = 0; i < raw.steps.length && cleanSteps.length < 12; i += 1) {
+      const st = raw.steps[i];
+      if (!isPlainObjectSafe(st) || findForbiddenPrototypeKeys(st).length > 0) continue;
+      if (!Number.isInteger(st.step_order) || st.step_order < 1 || st.step_order > STRAT_LIMITS.maxStepOrder) continue;
+      const kind = typeof st.kind === 'string' ? st.kind.trim().toLowerCase() : '';
+      if (!allowedKinds.has(kind)) continue;
+      const actorId = typeof st.actor_id === 'string' ? stripUnsafeControlChars(st.actor_id).trim().slice(0, 64) : '';
+      const actorLabel = typeof st.actor_label === 'string' ? stripUnsafeControlChars(st.actor_label).trim().slice(0, 24) : '';
+      const displayName = typeof st.display_name === 'string' ? stripUnsafeControlChars(st.display_name).trim().slice(0, 32) : '';
+      if (!actorId || !actorLabel || !displayName) continue;
+      const clean = {
+        step_order: st.step_order,
+        kind,
+        actor_id: actorId,
+        actor_label: actorLabel,
+        display_name: displayName,
+      };
+      if (st.side === 'T' || st.side === 'CT') clean.side = st.side;
+      if (typeof st.callout_anchor === 'string') {
+        const ca = stripUnsafeControlChars(st.callout_anchor).trim().slice(0, STRAT_LIMITS.maxCalloutAnchorLen);
+        if (ca) clean.callout_anchor = ca;
+      }
+      if (typeof st.distance_m === 'number' && Number.isFinite(st.distance_m) && st.distance_m >= 0 && st.distance_m <= 200) {
+        clean.distance_m = Math.round(st.distance_m * 10) / 10;
+      }
+      if (typeof st.walkable_path_m === 'number' && Number.isFinite(st.walkable_path_m) && st.walkable_path_m >= 0 && st.walkable_path_m <= 300) {
+        clean.walkable_path_m = Math.round(st.walkable_path_m * 10) / 10;
+      }
+      if (typeof st.travel_sec === 'number' && Number.isFinite(st.travel_sec) && st.travel_sec >= 0 && st.travel_sec <= 60) {
+        clean.travel_sec = Math.round(st.travel_sec * 100) / 100;
+      }
+      if (typeof st.reason === 'string') {
+        const r = stripUnsafeControlChars(st.reason).trim().slice(0, STRAT_LIMITS.maxReasonLen);
+        if (r) clean.reason = r;
+      }
+      cleanSteps.push(clean);
+    }
+    if (cleanSteps.length > 0) out.steps = cleanSteps;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -490,6 +552,57 @@ export function validateStratSemanticInvariants(doc) {
         }
         if (cs.confidence !== undefined && (typeof cs.confidence !== 'string' || !CONFIDENCE_LEVEL_SET.has(cs.confidence))) {
           errs.push(`coaching_summary.confidence "${String(cs.confidence)}" is invalid`);
+        }
+        if (cs.steps !== undefined) {
+          if (!Array.isArray(cs.steps) || cs.steps.length > 12) {
+            errs.push('coaching_summary.steps must be an array <= 12 items');
+          } else {
+            for (let si = 0; si < cs.steps.length; si += 1) {
+              const st = cs.steps[si];
+              if (!isPlainObjectSafe(st)) {
+                errs.push(`coaching_summary.steps[${si}] must be a plain object`);
+                continue;
+              }
+              for (const sk of Object.getOwnPropertyNames(st)) {
+                if (!COACHING_STEP_KEYS.has(sk)) {
+                  errs.push(`coaching_summary.steps[${si}] contains unknown field "${sk}"`);
+                }
+              }
+              if (!Number.isInteger(st.step_order) || st.step_order < 1 || st.step_order > STRAT_LIMITS.maxStepOrder) {
+                errs.push(`coaching_summary.steps[${si}].step_order must be an integer 1..${STRAT_LIMITS.maxStepOrder}`);
+              }
+              if (typeof st.kind !== 'string' || !COACHING_STEP_KINDS.has(st.kind)) {
+                errs.push(`coaching_summary.steps[${si}].kind "${String(st.kind)}" is invalid`);
+              }
+              if (typeof st.actor_id !== 'string' || !st.actor_id.trim() || st.actor_id.length > 64) {
+                errs.push(`coaching_summary.steps[${si}].actor_id must be a non-empty string <= 64 chars`);
+              }
+              if (typeof st.actor_label !== 'string' || !st.actor_label.trim() || st.actor_label.length > 24) {
+                errs.push(`coaching_summary.steps[${si}].actor_label must be a non-empty string <= 24 chars`);
+              }
+              if (typeof st.display_name !== 'string' || !st.display_name.trim() || st.display_name.length > 32) {
+                errs.push(`coaching_summary.steps[${si}].display_name must be a non-empty string <= 32 chars`);
+              }
+              if (st.side !== undefined && st.side !== 'T' && st.side !== 'CT') {
+                errs.push(`coaching_summary.steps[${si}].side must be T or CT`);
+              }
+              if (st.callout_anchor !== undefined && (typeof st.callout_anchor !== 'string' || st.callout_anchor.length > STRAT_LIMITS.maxCalloutAnchorLen)) {
+                errs.push(`coaching_summary.steps[${si}].callout_anchor invalid`);
+              }
+              if (st.distance_m !== undefined && (typeof st.distance_m !== 'number' || !Number.isFinite(st.distance_m) || st.distance_m < 0 || st.distance_m > 200)) {
+                errs.push(`coaching_summary.steps[${si}].distance_m invalid`);
+              }
+              if (st.walkable_path_m !== undefined && (typeof st.walkable_path_m !== 'number' || !Number.isFinite(st.walkable_path_m) || st.walkable_path_m < 0 || st.walkable_path_m > 300)) {
+                errs.push(`coaching_summary.steps[${si}].walkable_path_m invalid`);
+              }
+              if (st.travel_sec !== undefined && (typeof st.travel_sec !== 'number' || !Number.isFinite(st.travel_sec) || st.travel_sec < 0 || st.travel_sec > 60)) {
+                errs.push(`coaching_summary.steps[${si}].travel_sec invalid`);
+              }
+              if (st.reason !== undefined && (typeof st.reason !== 'string' || st.reason.length > STRAT_LIMITS.maxReasonLen)) {
+                errs.push(`coaching_summary.steps[${si}].reason invalid`);
+              }
+            }
+          }
         }
       }
     }

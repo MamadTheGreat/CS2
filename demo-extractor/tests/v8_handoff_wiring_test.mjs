@@ -298,13 +298,13 @@ export async function runV8HandoffWiringTests({ quiet = false } = {}) {
   const matchesSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/pages/matches.js'), 'utf8');
   assert.match(matchesSrc, /rpc\('aiCompileStratHandoff'/);
   assert.match(matchesSrc, /buildMistakeSceneSnapshot\(/);
-  assert.match(matchesSrc, /\[data-tp-ask\][\s\S]{0,1800}sceneSnapshot/);
+  assert.match(matchesSrc, /\[data-tp-ask\][\s\S]{0,2400}sceneSnapshot[\s\S]{0,400}incidentFrame/);
   assert.match(matchesSrc, /mistake-ask|data-mistake-ask/);
 
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
   const swVer = Number((swSrc.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/) || [])[1] || 0);
-  assert.ok(swVer >= 211, `sw.js CACHE_NAME must be >= v211 (got v${swVer})`);
-  pass('matches-data.js, matches.js & sw.js >= v211 wiring verified');
+  assert.ok(swVer >= 215, `sw.js CACHE_NAME must be >= v215 (got v${swVer})`);
+  pass('matches-data.js, matches.js & sw.js >= v215 wiring verified');
 
   if (!quiet) {
     console.log(`\nALL ${checks.length} CHECKS PASSED (v8.0 Handoff & Snapshot Wiring).`);

@@ -1348,13 +1348,14 @@ export function collectRoundUtilityForMoment({
     : [];
   const allowedLevels = new Set();
   if (isMultiLevel) {
-    for (const p of validPlayers) {
-      const lv = normalizeExplicitLevel(p.level);
-      if (lv) allowedLevels.add(lv);
-    }
-    if (!allowedLevels.size) {
-      const fb = normalizeExplicitLevel(sceneLevel);
-      if (fb) allowedLevels.add(fb);
+    const explicitSceneLevel = normalizeExplicitLevel(sceneLevel);
+    if (explicitSceneLevel) {
+      allowedLevels.add(explicitSceneLevel);
+    } else {
+      for (const p of validPlayers) {
+        const lv = normalizeExplicitLevel(p.level);
+        if (lv) allowedLevels.add(lv);
+      }
     }
   }
 

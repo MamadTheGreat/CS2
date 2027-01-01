@@ -21557,7 +21557,7 @@ console.log('\n[105] Checking v5.0 Action 5.1.3: Match Ownership, Round Bounds &
         { type: 'arrow', x: 250, y: 740, x2: 460, y2: 650, label: 'Ramp' },
         { type: 'flash', x: 400, y: 690, label: 'Pop' },
         { type: 'molotov', x: 520, y: 580, label: 'Sandwich' },
-        { type: 'player', x: 220, y: 760, label: 'Entry' },
+        { type: 'player', side: 'T', x: 220, y: 760, label: 'Entry' },
       ],
     };
     const boardDoc107 = stratBoardMod107.convertCoachStratDiagramToBoardDoc(stratArgs107, { idPrefix: 't107' });
@@ -29571,6 +29571,27 @@ console.log('\n136) Regression [136]: Action 2.1.3 — Trade/Untraded & Clutch w
     'Regression [185]: v7.1 Action 7.1.9 — demo-extractor/tests/nav_all_maps_test.mjs (all 9 CS2 maps nav_grids/*.json, 45 path assertions, 1-component integrity & multi-level missing-Z safety)',
     detail185,
     'v7.1 Action 7.1.9 nav_all_maps_test.mjs PASSED'
+  );
+}
+
+// Regression [186]: v8.1 Action 8.1.14 — Golden Incident Scene Integrity Suite (Nuke R6 + Anubis + Mirage OT)
+{
+  let ok186 = false;
+  let detail186 = '';
+  try {
+    const { runV81IncidentSceneIntegrityTests } = await import('./v8_1_incident_scene_integrity_test.mjs');
+    const summary186 = await runV81IncidentSceneIntegrityTests({ quiet: true });
+    ok186 = Boolean(summary186 && summary186.passed >= 7 && summary186.failed === 0 && summary186.passed === summary186.total);
+    detail186 = `passed=${summary186?.passed ?? 0}/${summary186?.total ?? 0}`;
+  } catch (err) {
+    ok186 = false;
+    detail186 = err?.stack || err?.message || String(err);
+  }
+  assert(
+    ok186,
+    'Regression [186]: v8.1 Action 8.1.14 — demo-extractor/tests/v8_1_incident_scene_integrity_test.mjs (Nuke R6 golden case + Anubis + Mirage OT, Before/After parity, inventory-only, A* & threat hold, client no-override & RTL/LTR HUD)',
+    detail186,
+    'v8.1 Action 8.1.14 v8_1_incident_scene_integrity_test.mjs PASSED'
   );
 }
 

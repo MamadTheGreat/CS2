@@ -1,7 +1,8 @@
 # سند مکمل مرجع `v8.1`: پروندهٔ طلایی رگرسیون **`Nuke` راند ۶ (`Cpt.Benny14` / `Trophy`)**
 
+> 📦 **سند تاریخی / بایگانی‌شده (`v8.1 — ۱۶ / ۱۶ ✅ — ۱۰۰٪`):** این سند مرجع هم‌زمان با اتمام کامل زیرسند `v8.1` بایگانی شده است؛ مرجع زندهٔ وضعیت پروژه [`/STATUS.md`](../../STATUS.md) و تست قفل‌شدهٔ آن [`v8_1_incident_scene_integrity_test.mjs`](../../demo-extractor/tests/v8_1_incident_scene_integrity_test.mjs) است.  
 > **هدف این سند:** ثبت دقیق واقعیت‌های زمینه‌گذاری‌شده، خطاهای گزارش‌شده توسط کاربر و شروط قبولیِ خودکار (`Assertions`) برای یکی از واقعی‌ترین موارد شکست مربی تصویری در `v8.0`. این سند مرجع مستقیم اقدام **`8.1.14`** در [`V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) است.  
-> **وضعیت:** 🟢 **مرجع فعال برای پیاده‌سازی `v8.1`** (پس از تکمیل `v8.1` همراه سند اصلی بایگانی می‌شود).
+> **وضعیت:** ✅ **بایگانی‌شده همراه سند اصلی `v8.1` (`۱۶ / ۱۶ ✅`)**
 
 ---
 
@@ -57,16 +58,16 @@
 ## ۴. چک‌لیست شروط قبولی خودکار (`v8_1_incident_scene_integrity_test.mjs`)
 
 ### شروط مثبت (باید برقرار باشند)
-- [ ] `Before.items` شامل حداقل ۳ بازیکن درگیر با `side` صحیح است: `Cpt.Benny14` (`T`, نقش `victim`)، `shurdaslakt` (`CT`, نقش `killer`) و نزدیک‌ترین هم‌تیمی ترید (`T`, نقش `trade_candidate`).
-- [ ] `After.items` شامل همان بازیکنان درگیر صحنه است (صفر نمودار بدون توکن بازیکن).
-- [ ] `move_player` در `After` از `A*` عبور کرده و هیچ پاره‌خطی دیوار صلب `Nuke` را قطع نمی‌کند.
-- [ ] `hold_angle` در `After` به سمت موقعیت/دهانهٔ تهدید `shurdaslakt` (`Squeaky`) است، نه مرکز ثابت `A Site`.
-- [ ] تمام گام‌های پنل «مراحل اجرا» دارای `actor_id` / `display_name` مشخص هستند.
-- [ ] `callout_anchor` و اعداد فاصله/زمان با دادهٔ رویداد (`Trophy` و مسیر واقعی `A*`) سازگارند.
+- [x] `Before.items` شامل حداقل ۳ بازیکن درگیر با `side` صحیح است: `Cpt.Benny14` (`T`, نقش `victim`)، `shurdaslakt` (`CT`, نقش `killer`) و نزدیک‌ترین هم‌تیمی ترید (`T`, نقش `trade_candidate`).
+- [x] `After.items` شامل همان بازیکنان درگیر صحنه است (صفر نمودار بدون توکن بازیکن).
+- [x] `move_player` در `After` از `A*` عبور کرده و هیچ پاره‌خطی دیوار صلب `Nuke` را قطع نمی‌کند.
+- [x] `hold_angle` در `After` به سمت موقعیت/دهانهٔ تهدید `shurdaslakt` (`Squeaky`) است، نه مرکز ثابت `A Site`.
+- [x] تمام گام‌های پنل «مراحل اجرا» دارای `actor_id` / `display_name` مشخص هستند.
+- [x] `callout_anchor` و اعداد فاصله/زمان با دادهٔ رویداد (`Trophy` و مسیر واقعی `A*`) سازگارند.
 
 ### شروط منفی (هرگز نباید رخ دهند)
-- [ ] **نبود `r6:u5`** (فلش `Yard`) و **`r6:u2`** (`HE` قدیمی) در `Before` و `After` — چه با `anchorTick` و چه در حالت `anchorTick: null`.
-- [ ] **نبود `CT` با برچسب یا تیم `T1`**.
-- [ ] **نبود هیچ `utility_vector` پیشنهادی در `After`** زمانی که موجودی هم‌تیمی ناموجود (`missing`) یا ثبت‌نشده (`victim_only` / `unavailable`) است.
-- [ ] **نبود بازیکنان غیرمرتبط** آن سوی مپ در صحنهٔ درگیر `Trophy`/`Squeaky`.
-- [ ] **نبود هم‌پوشانی** `.sb-stage-compare-badge` با `.sb-fs-coach-toggle` / `.sb-fs-steps-toggle` / `.sb-fs-steps-panel` در RTL و LTR.
+- [x] **نبود `r6:u5`** (فلش `Yard`) و **`r6:u2`** (`HE` قدیمی) در `Before` و `After` — چه با `anchorTick` و چه در حالت `anchorTick: null`.
+- [x] **نبود `CT` با برچسب یا تیم `T1`**.
+- [x] **نبود هیچ `utility_vector` پیشنهادی در `After`** زمانی که موجودی هم‌تیمی ناموجود (`missing`) یا ثبت‌نشده (`victim_only` / `unavailable`) است.
+- [x] **نبود بازیکنان غیرمرتبط** آن سوی مپ در صحنهٔ درگیر `Trophy`/`Squeaky`.
+- [x] **نبود هم‌پوشانی** `.sb-stage-compare-badge` با `.sb-fs-coach-toggle` / `.sb-fs-steps-toggle` / `.sb-fs-steps-panel` در RTL و LTR.

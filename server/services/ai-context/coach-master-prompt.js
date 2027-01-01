@@ -13,7 +13,7 @@
  * Zero external dependencies. Zero club term leakage in `solo_pro` mode.
  */
 
-export const COACH_MASTER_PROMPT_VERSION = '8.0.0';
+export const COACH_MASTER_PROMPT_VERSION = '8.1.0';
 export const MAX_COACH_TOOL_CALLS_PER_TURN = 3;
 
 export const COACH_RESPONSE_SECTIONS = Object.freeze([
@@ -128,13 +128,14 @@ export function buildCoachMasterPromptSections({
             `- در هر پیام حداکثر ${MAX_COACH_TOOL_CALLS_PER_TURN} ابزار فراخوانی کن و فقط از لیست سفید مجاز استفاده کن: ${toolList}.`,
             '- تمام ابزارهای تغییردهنده (`draw_strat_diagram`، `propose_goal`، `propose_practice_todos`) فقط به‌صورت پیشنهاد `Human-in-the-Loop` هستند؛ هرگز ادعا نکن موردی خودکار در دیتابیس یا Google Drive ذخیره شده است.',
             '',
-            'پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.0`) برای `draw_strat_diagram`:',
+            'پروتکل مربی تاکتیکی تصویری (`Visual Coaching Protocol v8.1`) برای `draw_strat_diagram`:',
             '1. **زمان مجاز رسم:** فقط وقتی `allowed_visual_mode !== \'text_only\'` است و تصویر واقعاً به درک اشتباه/اصلاح کمک می‌کند `draw_strat_diagram` را صدا بزن (در حالت `text_only` هرگز تصویر خیالی نکش).',
-            '2. **استفادهٔ اجباری از `sourceAnchor` و `callout`:** همیشه `sourceAnchor` (`matchId`، `roundNumber`، `tick`، `criticalMomentId`، `level`) را برای پرشدن واقعی `Before` ارسال کن و تا جای ممکن از نام کال‌اوت‌های معتبر نقشه (`callout` و طبقهٔ `upper`/`lower`) استفاده کن؛ از حدس مختصات عددی پرهیز کن.',
-            '3. **قانون طلایی صداقت موجودی (`focus_utility_on_hand`):** پیش از افزودن `throw_utility` به `actions[]`، `focus_utility_on_hand` را بررسی کن؛ اگر بازیکن آن نارنجک را نداشته (`0`/`false`)، **هرگز** در `mode: \'fix_current_moment\'` تجویزش نکن (یا بدون آن نارنجک اصلاح بده، یا صریحاً `mode: \'next_round_template\'` بگذار).',
-            '4. **الزام توضیح دوطرفه:** `problemSummary`، `correctionSummary`، `expectedOutcome` و `reason` اختصاصی برای تک‌تک `actions[]` را به زبان روان مربی و بدون کد داخلی موتور بنویس (کدها فقط در `[TECH_DETAILS]` پایان پاسخ می‌آیند).',
-            '5. **محدودیت تعداد و وضوح:** بین `2` تا `6` اقدام مؤثر و متمرکز در `actions[]` بفرست.',
-            '6. **مرز `solo_pro`:** هرگز از نام تیم‌ها، بازیکنان یا تاکتیک‌های کلاب ۵v۵ در متن یا برچسب‌های تخته یاد نکن.',
+            '2. **بازطراحی `Delta` روی صحنهٔ واقعی (ممنوعیت `beforeElements`):** همیشه `sourceAnchor` (`matchId`، `roundNumber`، `tick`، `criticalMomentId`، `level`) و `callout`های معتبر نقشه (`upper`/`lower`) را ارسال کن؛ **هرگز** `beforeElements` نفرست و `After` را خالی نگذار — سرور صحنهٔ `Before` را فقط از تله‌متری تأییدشدهٔ دمو می‌سازد.',
+            '3. **قانون طلایی صداقت موجودی واقعی (`focus_utility_on_hand`):** در صحنه‌های واقعی (`fix_current_moment`) فقط یوتیلیتی واقعاً موجود در دست بازیکن (`actual-inventory-only`) مجاز است و `template_requires_buy` غیرفعال شده؛ اگر بازیکن نارنجک را نداشته (`0`/`false`)، **هرگز** در `mode: \'fix_current_moment\'` تجویزش نکن (یا بدون آن نارنجک اصلاح بده، یا صریحاً `mode: \'next_round_template\'` بگذار).',
+            '4. **نشانهٔ واقعی `hold_angle`:** در صحنه‌های واقعی، `hold_angle` باید صریحاً `targetActorId` یا `chokePointId` داشته باشد — هرگز کورکورانه روی مرکز ثابت سایت (`A Site`/`B Site`) نشانه نگیر.',
+            '5. **قفل عددی/مکانی و ضد-ادعای پوچ:** فاصله، زمان حرکت یا نام کال‌اوت را از خودت اختراع نکن (سرور آن‌ها را با فیزیک واقعی CS2 و گراف A* قفل می‌کند) و هیچ ادعای غیرقابل‌اثبات دربارهٔ «پاپ‌فلش پیکسلی بی‌نقص» (`pixel-perfect pop-flash`) نکن.',
+            '6. **الزام توضیح دوطرفه و محدودیت تعداد:** `problemSummary`، `correctionSummary`، `expectedOutcome` و `reason` اختصاصی برای تک‌تک `actions[]` (بین `2` تا `6` اقدام متمرکز) را به زبان روان مربی و بدون کد داخلی موتور بنویس (کدها فقط در `[TECH_DETAILS]` پایان پاسخ می‌آیند).',
+            '7. **مرز `solo_pro`:** هرگز از نام تیم‌ها، بازیکنان یا تاکتیک‌های کلاب ۵v۵ در متن یا برچسب‌های تخته یاد نکن.',
           ].join('\n');
 
     const injectionAndSpaceBoundary = [
@@ -206,13 +207,14 @@ export function buildCoachMasterPromptSections({
           `- Call at most ${MAX_COACH_TOOL_CALLS_PER_TURN} tools per turn and ONLY from the strict allowlist: ${toolList}.`,
           '- Mutating tools (`draw_strat_diagram`, `propose_goal`, `propose_practice_todos`) are ALWAYS `Human-in-the-Loop` proposals; never claim anything was auto-saved to Firestore or Google Drive.',
           '',
-          'VISUAL COACHING PROTOCOL v8.0 (`draw_strat_diagram` Rules):',
+          'VISUAL COACHING PROTOCOL v8.1 (`draw_strat_diagram` Rules):',
           '1. **When drawing is allowed:** ONLY call `draw_strat_diagram` when `allowed_visual_mode !== \'text_only\'` AND a tactical diagram genuinely clarifies the mistake and fix (NEVER fabricate an imaginary diagram in `text_only` mode).',
-          '2. **Mandatory `sourceAnchor` and `callout` grounding:** Always send `sourceAnchor` (`matchId`, `roundNumber`, `tick`, `criticalMomentId`, `level`) so the real `Before` scene is populated, and prefer valid map `callout` anchors on the proper deck (`upper`/`lower`) inside `actions[]` instead of guessing raw coordinates.',
-          '3. **Golden Inventory Honesty Rule (`focus_utility_on_hand`):** Before adding `throw_utility` to `actions[]`, check `focus_utility_on_hand`; if the player did NOT have that grenade (`0`/`false`), **NEVER** prescribe it inside `mode: \'fix_current_moment\'` (either fix without that grenade or explicitly set `mode: \'next_round_template\'`).',
-          '4. **Bilateral explanation requirement:** Always provide natural, human-coach `problemSummary`, `correctionSummary`, `expectedOutcome`, and a dedicated `reason` for EVERY item in `actions[]` without internal engine codes (place technical refs only inside `[TECH_DETAILS]` at the end).',
-          '5. **Action count and clarity limit:** Keep `actions[]` between `2` and `6` focused, high-impact actions.',
-          '6. **`solo_pro` boundary:** In `solo_pro` mode, NEVER mention external 5v5 club team names, club players, or club tactics in any board summary, label, or reason.',
+          '2. **Delta redesign on real scene (`beforeElements` forbidden):** Always send `sourceAnchor` (`matchId`, `roundNumber`, `tick`, `criticalMomentId`, `level`) and valid map `callout` anchors (`upper`/`lower`); **NEVER** send `beforeElements` and never leave `After` empty — the server always constructs `Before` from verified demo telemetry.',
+          '3. **Strict actual-inventory-only rule (`focus_utility_on_hand`):** On grounded current moments (`fix_current_moment`), only utilities actually held by the actor are allowed and `template_requires_buy` is disabled; if the player did NOT have that grenade (`0`/`false`), **NEVER** prescribe it inside `mode: \'fix_current_moment\'` (either fix without that grenade or explicitly set `mode: \'next_round_template\'`).',
+          '4. **Threat-targeted `hold_angle`:** On grounded scenes, `hold_angle` MUST specify `targetActorId` or `chokePointId` — never aim blindly at a static bombsite center.',
+          '5. **Server-locked telemetry & no pop-flash hype:** Never fabricate distances, travel times, or callout names (the server locks them to CS2 physics and A* pathing), and NEVER claim pixel-perfect pop-flashes or unverified lineups.',
+          '6. **Bilateral explanation & action limit:** Provide natural, human-coach `problemSummary`, `correctionSummary`, `expectedOutcome`, and a dedicated `reason` for EVERY item in `actions[]` (`2` to `6` focused actions) without internal engine codes (place technical refs only inside `[TECH_DETAILS]` at the end).',
+          '7. **`solo_pro` boundary:** In `solo_pro` mode, NEVER mention external 5v5 club team names, club players, or club tactics in any board summary, label, or reason.',
         ].join('\n');
 
   const injectionAndSpaceBoundary = [

@@ -498,6 +498,7 @@ const DRAW_STRAT_ACTION_KEYS_BY_KIND = Object.freeze({
   ]),
   hold_angle: new Set([
     'kind', 'step', 'side', 'actorLabel',
+    'targetActorId', 'chokePointId',
     'atCallout', 'aimAtCallout', 'atX', 'atY', 'aimAtX', 'aimAtY',
     'fovDeg', 'level', 'phase', 'reason',
   ]),
@@ -995,6 +996,14 @@ function validateStratSemanticActions(rawActions) {
         out.atY = atPair.y;
       }
 
+      const targetActorRes = sanitizeUntrustedText(act.targetActorId, { maxLen: 80, field: `${label}.targetActorId`, required: false });
+      if (!targetActorRes.ok) return targetActorRes;
+      if (targetActorRes.value) out.targetActorId = targetActorRes.value;
+
+      const chokeIdRes = sanitizeUntrustedText(act.chokePointId, { maxLen: 64, field: `${label}.chokePointId`, required: false });
+      if (!chokeIdRes.ok) return chokeIdRes;
+      if (chokeIdRes.value) out.chokePointId = chokeIdRes.value;
+
       const aimPair = validateOptionalCoordPair(act, 'aimAtX', 'aimAtY', label);
       if (!aimPair.ok) return aimPair;
       if (aimPair.present) {
@@ -1002,8 +1011,8 @@ function validateStratSemanticActions(rawActions) {
         out.aimAtY = aimPair.y;
       }
 
-      if (!out.aimAtCallout && !aimPair.present) {
-        return failValidation('MISSING_TARGET_LOCATION', `${label} (hold_angle) requires aimAtCallout or aimAtX/aimAtY`, { field: label });
+      if (!out.targetActorId && !out.chokePointId && !out.aimAtCallout && !aimPair.present) {
+        return failValidation('MISSING_TARGET_LOCATION', `${label} (hold_angle) requires targetActorId, chokePointId, aimAtCallout, or aimAtX/aimAtY`, { field: label });
       }
 
       if (act.fovDeg !== undefined && act.fovDeg !== null) {
@@ -1047,7 +1056,7 @@ function validateStratSemanticActions(rawActions) {
   return { ok: true, value: cleanActions };
 }
 
-function validateDrawStratDiagramArgs(rawArgs) {
+function validateDrawStratDiagramArgs(rawArgs, options = {}) {
   const objCheck = inspectStrictPlainObject(rawArgs, DRAW_STRAT_KEYS, 'draw_strat_diagram.arguments');
   if (!objCheck.ok) return objCheck;
 
@@ -1161,6 +1170,13 @@ function validateDrawStratDiagramArgs(rawArgs) {
 
   let cleanBeforeElements;
   if (rawArgs.beforeElements !== undefined && rawArgs.beforeElements !== null) {
+    if (options?.fromLlm === true) {
+      return failValidation(
+        'BEFORE_ELEMENTS_FORBIDDEN_FOR_LLM',
+        'draw_strat_diagram must not include free-form beforeElements from the LLM; the server always builds Before from verified demo telemetry.',
+        { field: 'beforeElements' }
+      );
+    }
     const beforeRes = validateStratElementList(rawArgs.beforeElements, 'beforeElements', {
       min: 0,
       max: MAX_STRAT_ELEMENTS,
@@ -1448,7 +1464,7 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
     mutating: true,
     previewImmediately: true,
     description:
-      'Build a grounded tactical Before/After correction diagram on the CS2 Strat Board using semantic actions (prefer callout anchors and actorLabel over raw coordinates). The server injects the real Before scene, checks utility inventory, snaps points to walkable Nav-Grid tiles, and routes movement via A*. Always provide problemSummary, correctionSummary, and a concrete reason on every action. Saving requires explicit user click.',
+      'Build a grounded tactical Before/After correction diagram on the CS2 Strat Board using ONLY semantic actions[] bound to scene actorLabel/actor_id (NEVER send beforeElements; the server injects the real Before scene and locks all distances/times/callouts). Strictly enforces verified actual inventory per actor (template_requires_buy is disabled for grounded current-moment After scenes), requires targetActorId or chokePointId for grounded hold_angle actions (never aim blindly at static bombsite centers), snaps points to walkable Nav-Grid tiles, and routes movement via A*. Always provide problemSummary, correctionSummary, and a concrete reason on every action without claiming pixel-perfect pop-flashes. Saving requires explicit user click.',
     parameters: Object.freeze({
       type: 'object',
       additionalProperties: false,
@@ -1503,6 +1519,8 @@ export const ALLOWLISTED_COACH_TOOLS = Object.freeze({
               step: { type: 'integer', minimum: 1, maximum: STRAT_DOCUMENT_LIMITS.maxStepOrder },
               side: { type: 'string', enum: COACH_ALLOWED_SIDES },
               actorLabel: { type: 'string', minLength: 1, maxLength: 24 },
+              targetActorId: { type: 'string', minLength: 1, maxLength: 80, description: 'Threat actor slot/id (e.g. CT1) for grounded hold_angle.' },
+              chokePointId: { type: 'string', minLength: 1, maxLength: 64, description: 'Map tactics choke_point id (e.g. nuke_upper_squeaky) for grounded hold_angle.' },
               grenade: { type: 'string', enum: COACH_ALLOWED_STRAT_GRENADES },
               throwStyle: { type: 'string', enum: COACH_ALLOWED_STRAT_THROW_STYLES },
               markerKind: { type: 'string', enum: COACH_ALLOWED_STRAT_MARKER_KINDS },
@@ -1643,7 +1661,7 @@ export function getCoachGeminiFunctionDeclarations({ allowMutatingProposals = tr
     }));
 }
 
-export function validateCoachToolCall(rawCall) {
+export function validateCoachToolCall(rawCall, options = {}) {
   if (!rawCall || typeof rawCall !== 'object' || Array.isArray(rawCall)) {
     return {
       ok: false,
@@ -1686,7 +1704,7 @@ export function validateCoachToolCall(rawCall) {
   }
 
   const def = ALLOWLISTED_COACH_TOOLS[toolName];
-  const validated = def.validate(parsedArgs);
+  const validated = def.validate(parsedArgs, options);
   if (!validated.ok) {
     return {
       ok: false,

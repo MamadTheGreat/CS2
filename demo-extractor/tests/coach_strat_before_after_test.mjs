@@ -663,6 +663,126 @@ export async function runCoachStratBeforeAfterTests({ quiet = false } = {}) {
       'Symmetric fa/en i18n, RTL/LTR CSS, SW >= v162 & zero localStorage drafts/native dialogs verified',
       `missing=${missingKeys.length}, sw=v${swVer}`
     );
+
+    // ------------------------------------------------------------------------
+    // 8) Action 8.1.11 — compiledBoardDoc Source of Truth & zero silent boardSide token fallback
+    // ------------------------------------------------------------------------
+    const compiledTruthDoc = {
+      schema_version: '2.0.0',
+      id: 'strat_truth_8111',
+      scope: 'personal',
+      title: 'Nuke R6 Grounded Truth',
+      slug: 'nuke',
+      map: 'de_nuke',
+      level: 'upper',
+      side: 'T',
+      compare_mode: 'overlay',
+      is_coach_draft: true,
+      layers: {
+        actual: [
+          {
+            id: 'act_t1',
+            kind: 'token',
+            label: 'T1',
+            actor_id: 'steam:benny',
+            display_name: 'Cpt.Benny14',
+            side: 'T',
+            x: 472,
+            y: 504,
+            level: 'upper',
+          },
+          {
+            id: 'act_ct_enemy',
+            kind: 'token',
+            label: 'CT1',
+            actor_id: 'steam:shurd',
+            display_name: 'shurdaslakt',
+            side: 'CT',
+            x: 526,
+            y: 560,
+            level: 'upper',
+          },
+        ],
+        suggested: [
+          {
+            id: 'sug_t1',
+            kind: 'token',
+            label: 'T1',
+            actor_id: 'steam:benny',
+            display_name: 'Cpt.Benny14',
+            side: 'T',
+            x: 472,
+            y: 504,
+            level: 'upper',
+          },
+        ],
+        utility: [],
+        sightlines: [],
+        timing: [],
+      },
+      layer_visibility: { actual: true, suggested: true, utility: true, sightlines: true, timing: true },
+    };
+
+    const normTruth = actionsMod.normalizeCoachProposalAction(
+      {
+        id: 'prop_truth_8111',
+        toolName: 'draw_strat_diagram',
+        args: {
+          mapSlug: 'nuke',
+          side: 'T',
+          title: 'Nuke R6 Grounded Truth',
+          elements: [{ type: 'player', x: 100, y: 100, label: 'FAKE_OVERRIDE' }],
+          beforeElements: [{ type: 'player', x: 900, y: 900, label: 'FORGED_BEFORE' }],
+        },
+        compiledBoardDoc: compiledTruthDoc,
+      },
+      0,
+      { publicUser: true, lobbyMember: false }
+    );
+    const truthBeforeNames = (normTruth?.args?.beforeElements || []).map((e) => e.display_name || e.label);
+    const truthSvg = stratBoardMod.renderStratBoardSvgMarkup(normTruth.compiledBoardDoc, { clipId: 't8111', preview: true, compareMode: 'overlay' });
+
+    // Token with explicit CT side & enemy display name WITHOUT CT prefix in label
+    const noPrefixCtBoard = stratBoardMod.convertCoachStratDiagramToBoardDoc({
+      mapSlug: 'nuke',
+      side: 'T',
+      title: 'No Prefix CT Test',
+      elements: [
+        { type: 'player', side: 'CT', x: 526, y: 560, level: 'upper', label: 'shurdaslakt', display_name: 'shurdaslakt', actor_id: 'steam:shurd' },
+        { type: 'player', x: 480, y: 490, level: 'upper', label: 'MysteryNoSide' },
+      ],
+    });
+    const noPrefixCtTok = (noPrefixCtBoard.items || []).find((it) => it.kind === 'token' && it.display_name === 'shurdaslakt');
+    const noPrefixSvg = stratBoardMod.renderStratBoardSvgMarkup(noPrefixCtBoard, { clipId: 'np8111', preview: true, compareMode: 'after' });
+    const missingSideRejected = (noPrefixCtBoard.grounding_report?.rejected || []).some((r) => r.errorCode === 'MISSING_TOKEN_SIDE');
+    const sanitizedEnemyTok = stratBoardMod.sanitizeStratItem({
+      id: 'tok_enemy_raw',
+      kind: 'token',
+      label: 'shurdaslakt',
+      side: 'CT',
+      display_name: 'shurdaslakt',
+      actor_id: 'steam:shurd',
+      x: 526,
+      y: 560,
+      level: 'upper',
+    });
+
+    assert(
+      normTruth?.compiledBoardDoc?.layers?.actual?.length === 2 &&
+        truthBeforeNames.includes('shurdaslakt') &&
+        !truthBeforeNames.includes('FORGED_BEFORE') &&
+        truthSvg.includes('is-ct') &&
+        noPrefixCtTok?.side === 'CT' &&
+        noPrefixCtTok?.label === 'CT1' &&
+        noPrefixSvg.includes('cs2-sb-token is-ct') &&
+        noPrefixSvg.includes('#0ea5e9') &&
+        missingSideRejected &&
+        sanitizedEnemyTok?.side === 'CT' &&
+        sanitizedEnemyTok?.label === 'CT1' &&
+        sanitizedEnemyTok?.display_name === 'shurdaslakt',
+      'Action 8.1.11: server layers.actual Source-of-Truth preserved, no-prefix CT token stays CT/#0ea5e9 & MISSING_TOKEN_SIDE blocks silent T1 fallback',
+      `beforeNames=${truthBeforeNames.join(',')}, ctSide=${noPrefixCtTok?.side}, ctLbl=${noPrefixCtTok?.label}, missingSideRej=${missingSideRejected}, sanSide=${sanitizedEnemyTok?.side}`
+    );
   } finally {
     try { stateMod?.resetAll?.(); } catch {}
     globalThis.window = prevWin;

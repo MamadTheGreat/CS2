@@ -29,7 +29,9 @@ import {
   renderStratBoardHtml,
   renderStratBoardSvgMarkup,
   mountStratBoard,
+  extractBoardCoachSteps,
 } from '../../public/js/components/strat-board.js';
+import { sanitizeCoachingSummaryV2 } from '../../public/js/components/strat-board-state.js';
 
 function createMiniDomElement(tag = 'div') {
   const attrs = new Map();
@@ -445,8 +447,178 @@ console.log('=== MatchMind CS2 — Strat Board Fullscreen, Icon Rail & Pan/Zoom 
 
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf8');
   const swVer = Number(swSrc.match(/CACHE_NAME\s*=\s*['"]cs2-lobby-pwa-v(\d+)['"]/)?.[1] || 0);
-  assert.ok(swVer >= 214, `sw.js CACHE_NAME must be >= v214 (got v${swVer})`);
+  assert.ok(swVer >= 215, `sw.js CACHE_NAME must be >= v215 (got v${swVer})`);
   pass(`CSS logical rules, i18n symmetry & sw.js v${swVer} verified`);
+}
+
+// 4. Action 8.1.12: Deduplicated HUD, zero overlap in FA(RTL)/EN(LTR), player badges & bidirectional token highlight
+{
+  const lineupsCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lineups.css'), 'utf8');
+  const lobbyCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lobby.css'), 'utf8');
+  const stratBoardSrc = fs.readFileSync(path.join(ROOT_DIR, 'public/js/components/strat-board.js'), 'utf8');
+
+  // Duplicate edge tab completely gone
+  assert.ok(!lineupsCss.includes('sb-fs-sidebar-edge-tab'), 'lineups.css must not contain .sb-fs-sidebar-edge-tab');
+  assert.ok(!lobbyCss.includes('sb-fs-sidebar-edge-tab'), 'lobby.css must not contain .sb-fs-sidebar-edge-tab');
+  assert.ok(!stratBoardSrc.includes('sb-fs-sidebar-edge-tab'), 'strat-board.js must not render .sb-fs-sidebar-edge-tab');
+
+  // Non-overlapping HUD bar & team-colored badge styles in both stylesheets
+  for (const [name, css] of [['lineups.css', lineupsCss], ['lobby.css', lobbyCss]]) {
+    assert.match(css, /\.sb-fs-stage-hud\b/, `${name} missing .sb-fs-stage-hud`);
+    assert.match(css, /\.sb-fs-stage-hud\s+\.sb-stage-compare-badge\s*\{[^}]*position:\s*static/s, `${name} compare badge inside HUD must use position: static to prevent overlap`);
+    assert.match(css, /\.sb-fs-stage-hud\s+\.sb-stage-compare-badge\s*\{[^}]*margin-inline-start:\s*auto/s, `${name} compare badge must auto-align to opposite inline end`);
+    assert.match(css, /\.sb-step-actor-badge\.is-ct\b/, `${name} missing CT step badge style`);
+    assert.match(css, /\.sb-step-actor-badge\.is-t\b/, `${name} missing T step badge style`);
+  }
+
+  // sanitizeCoachingSummaryV2 preserves coaching_summary.steps[] safely
+  const cleanSummary = sanitizeCoachingSummaryV2({
+    grounding_mode: 'demo_snapshot',
+    problem_summary: 'Exposed peek',
+    correction_summary: 'Reposition behind box',
+    expected_outcome: 'Survive duel',
+    steps: [
+      {
+        step_order: 1,
+        kind: 'move_player',
+        actor_id: '76561198000000001',
+        actor_label: 'CT1',
+        display_name: '<script>x</script>shurdaslakt',
+        side: 'CT',
+        callout_anchor: 'Hut',
+        distance_m: 3.4,
+        walkable_path_m: 4.1,
+        travel_sec: 1.98,
+        reason: 'Fall back behind Hut cover',
+      },
+    ],
+  });
+  assert.ok(cleanSummary && Array.isArray(cleanSummary.steps) && cleanSummary.steps.length === 1, 'sanitizeCoachingSummaryV2 must preserve steps[]');
+  assert.ok(!cleanSummary.steps[0].display_name.includes('<'), 'sanitizeCoachingSummaryV2 must strip angle brackets from step display_name');
+  assert.equal(cleanSummary.steps[0].walkable_path_m, 4.1);
+  assert.equal(cleanSummary.steps[0].travel_sec, 1.98);
+
+  // extractBoardCoachSteps resolves actor identity & links player token ID for bidirectional highlight
+  const multiDoc = {
+    slug: 'nuke',
+    side: 'CT',
+    isCoachDraft: true,
+    beforeItems: [
+      { id: 'b_ct1', kind: 'token', label: 'CT1', side: 'CT', x: 520, y: 490, level: 'upper' },
+    ],
+    items: [
+      { id: 'tok_ct1', kind: 'token', actor_id: '76561198000000001', label: 'CT1', display_name: 'shurdaslakt', side: 'CT', x: 540, y: 510, level: 'upper' },
+      { id: 'tok_t2', kind: 'token', actor_id: '76561198000000002', label: 'T2', display_name: 'NearMate', side: 'T', x: 380, y: 460, level: 'upper' },
+      { id: 'arr_ct1', kind: 'arrow', side: 'CT', actor_id: '76561198000000001', actor_label: 'CT1', display_name: 'shurdaslakt', points: [{ x: 520, y: 490 }, { x: 540, y: 510 }], level: 'upper', step_order: 1, reason: 'Step back' },
+      { id: 'smk_t2', kind: 'smoke', side: 'T', actor_id: '76561198000000002', actor_label: 'T2', display_name: 'NearMate', x: 420, y: 480, level: 'upper', step_order: 2, reason: 'Smoke cross' },
+    ],
+    coaching_summary: cleanSummary,
+  };
+  const steps = extractBoardCoachSteps(multiDoc);
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].side, 'CT');
+  assert.equal(steps[0].actorLabel, 'CT1');
+  assert.ok(steps[0].displayName.includes('shurdaslakt'));
+  assert.equal(steps[0].walkablePathM, 4.1);
+  assert.ok(steps[0].itemIds.includes('arr_ct1') && steps[0].itemIds.includes('tok_ct1'), 'Step 1 itemIds must link both arrow and matching player token for bidirectional highlight');
+  assert.equal(steps[1].side, 'T');
+  assert.ok(steps[1].itemIds.includes('smk_t2') && steps[1].itemIds.includes('tok_t2'), 'Step 2 itemIds must link both utility and matching player token');
+
+  // Verify FA (RTL) and EN (LTR) fullscreen renders place HUD strictly before pan/zoom stage with only 2 buttons and no edge tab
+  for (const [loc, expectedDir] of [['fa', 'rtl'], ['en', 'ltr']]) {
+    const fsHtml = renderStratBoardHtml({
+      doc: multiDoc,
+      activeTool: 'select',
+      isFullscreen: true,
+      fsStepsOpen: true,
+    }, loc);
+    assert.ok(!fsHtml.includes('sb-fs-sidebar-edge-tab'), `${loc}: duplicate edge tab must not render`);
+    const hudIdx = fsHtml.indexOf(`class="sb-fs-stage-hud" data-sb-fs-stage-hud dir="${expectedDir}"`);
+    const ctrlIdx = fsHtml.indexOf(`data-sb-fs-left-controls dir="${expectedDir}"`);
+    const badgeIdx = fsHtml.indexOf('class="sb-stage-compare-badge is-overlay"');
+    const panelIdx = fsHtml.indexOf(`data-sb-fs-steps-panel dir="${expectedDir}"`);
+    const pzIdx = fsHtml.indexOf('class="sb-fs-panzoom-stage');
+    assert.ok(hudIdx > 0 && ctrlIdx > hudIdx && badgeIdx > ctrlIdx && panelIdx > badgeIdx && pzIdx > panelIdx, `${loc}: HUD order must be hud -> controls -> badge -> stepsPanel -> panzoomStage`);
+
+    // Exactly 2 buttons inside .sb-fs-left-controls
+    const leftBlockEnd = fsHtml.indexOf('</div>', ctrlIdx);
+    const leftBlock = fsHtml.slice(ctrlIdx, leftBlockEnd);
+    const btnCount = (leftBlock.match(/<button\b/g) || []).length;
+    assert.equal(btnCount, 2, `${loc}: .sb-fs-left-controls must contain exactly 2 buttons (Coach Panel + Coach Steps), got ${btnCount}`);
+
+    // Team-colored actor badges rendered with linked token IDs inside steps panel
+    const panelBlock = fsHtml.slice(panelIdx, pzIdx);
+    assert.ok(panelBlock.includes('sb-step-actor-badge is-ct'), `${loc}: CT badge missing in steps panel`);
+    assert.ok(panelBlock.includes('sb-step-actor-badge is-t'), `${loc}: T badge missing in steps panel`);
+    assert.ok(panelBlock.includes('shurdaslakt') && panelBlock.includes('NearMate'), `${loc}: player names missing in steps panel`);
+    assert.ok(panelBlock.includes('tok_ct1') && panelBlock.includes('tok_t2'), `${loc}: linked token IDs missing from data-sb-coach-step-ids`);
+  }
+
+  pass('Action 8.1.12 deduplicated HUD, FA(RTL)/EN(LTR) non-overlapping layout, player badges & bidirectional token highlight verified');
+}
+
+// 5. Action 8.1.13: Redesigned tactical SVG tool icons & bilingual title/aria-label coverage
+{
+  const lineupsCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lineups.css'), 'utf8');
+  const lobbyCss = fs.readFileSync(path.join(ROOT_DIR, 'public/css/pages/lobby.css'), 'utf8');
+  assert.match(lineupsCss, /\.sb-tool-svg\b/, 'lineups.css missing .sb-tool-svg');
+  assert.match(lobbyCss, /\.sb-tool-svg\b/, 'lobby.css missing .sb-tool-svg');
+
+  const toolIds = ['pan', 'arrow', 'smoke', 'flash', 'molotov', 'he', 'utility_vector', 'token', 'sightline', 'text', 'select', 'eraser'];
+  const baseDoc = { slug: 'mirage', side: 'T', items: [] };
+  const faFs = renderStratBoardHtml({ doc: baseDoc, activeTool: 'select', isFullscreen: true }, 'fa');
+  const enFs = renderStratBoardHtml({ doc: baseDoc, activeTool: 'select', isFullscreen: true }, 'en');
+  const enCol = renderStratBoardHtml({ doc: baseDoc, activeTool: 'select', isFullscreen: false }, 'en');
+  const faCol = renderStratBoardHtml({ doc: baseDoc, activeTool: 'select', isFullscreen: false }, 'fa');
+
+  const seenSvgInner = new Map();
+  for (const tid of toolIds) {
+    const btnRe = new RegExp(`<button[^>]*data-sb-tool="${tid}"[^>]*>([\\s\\S]*?)</button>`);
+    for (const [loc, html] of [['fa', faFs], ['en', enFs]]) {
+      const m = html.match(btnRe);
+      assert.ok(m, `${loc}: fullscreen button missing for tool "${tid}"`);
+      const openTag = m[0].slice(0, m[0].indexOf('>') + 1);
+      const titleM = openTag.match(/title="([^"]+)"/);
+      const ariaM = openTag.match(/aria-label="([^"]+)"/);
+      assert.ok(titleM && titleM[1].trim().length > 0, `${loc}: fullscreen tool "${tid}" missing title`);
+      assert.ok(ariaM && ariaM[1].trim().length > 0, `${loc}: fullscreen tool "${tid}" missing aria-label`);
+      if (loc === 'en') {
+        assert.ok(!/[\u0600-\u06FF]/.test(titleM[1]), `en: tool "${tid}" title contains Persian text: ${titleM[1]}`);
+        assert.ok(!/[\u0600-\u06FF]/.test(ariaM[1]), `en: tool "${tid}" aria-label contains Persian text: ${ariaM[1]}`);
+      }
+      assert.ok(m[1].includes('class="sb-tool-svg"'), `${loc}: tool "${tid}" missing .sb-tool-svg`);
+      assert.ok(m[1].includes('viewBox="0 0 24 24"'), `${loc}: tool "${tid}" missing 24x24 viewBox`);
+      assert.ok(m[1].includes('width="19"') && m[1].includes('height="19"'), `${loc}: fullscreen tool "${tid}" should render at 19px`);
+      if (loc === 'en') {
+        const inner = m[1].replace(/^[\s\S]*?<svg[^>]*>|<\/svg>[\s\S]*$/g, '');
+        assert.ok(!seenSvgInner.has(inner), `Tool "${tid}" duplicates SVG icon of "${seenSvgInner.get(inner)}"`);
+        seenSvgInner.set(inner, tid);
+      }
+    }
+    if (tid !== 'pan') {
+      for (const [loc, html] of [['fa', faCol], ['en', enCol]]) {
+        const m = html.match(btnRe);
+        assert.ok(m, `${loc}: collapsed button missing for tool "${tid}"`);
+        const openTag = m[0].slice(0, m[0].indexOf('>') + 1);
+        assert.ok(/title="[^"]+"/.test(openTag), `${loc}: collapsed tool "${tid}" missing title`);
+        assert.ok(/aria-label="[^"]+"/.test(openTag), `${loc}: collapsed tool "${tid}" missing aria-label`);
+      }
+    }
+  }
+  assert.equal(seenSvgInner.size, toolIds.length, 'All 12 tools must have distinct SVG icons');
+
+  // Verify ambiguous legacy silhouettes were replaced
+  const getIcon = (tid) => {
+    const m = enFs.match(new RegExp(`<button[^>]*data-sb-tool="${tid}"[^>]*>([\\s\\S]*?)</button>`));
+    return m ? m[1] : '';
+  };
+  assert.ok(getIcon('smoke').includes('<rect '), 'smoke icon must show canister cylinder');
+  assert.ok(getIcon('flash').includes('<rect '), 'flash icon must show slim flashbang body');
+  assert.ok(getIcon('he').includes('<ellipse '), 'he icon must show oval frag grenade body');
+  assert.ok(getIcon('utility_vector').includes('stroke-dasharray='), 'utility_vector icon must show dashed throw arc');
+  assert.ok(getIcon('sightline').includes('stroke-dasharray='), 'sightline icon must show FOV arc');
+  assert.ok(!getIcon('pan').includes('M12 2v20'), 'pan icon must use grab hand instead of 4-way arrows');
+  pass('Action 8.1.13 redesigned 12 unique tactical SVG tool icons & bilingual aria-label/title verified');
 }
 
 console.log(`\nALL ${passCount} CHECKS PASSED.`);

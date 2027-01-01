@@ -319,6 +319,13 @@ export function normalizeSourceContextV2(raw) {
   return Object.keys(out).length ? out : null;
 }
 
+const COACHING_STEP_KINDS_SET = new Set([
+  'move_player',
+  'throw_utility',
+  'hold_angle',
+  'place_marker',
+]);
+
 function attachV2MetaFields(target, raw) {
   if (!target || !raw || typeof raw !== 'object') return target;
   if (raw.step_order !== undefined && raw.step_order !== null && raw.step_order !== '') {
@@ -335,7 +342,63 @@ function attachV2MetaFields(target, raw) {
     const anchor = cleanText(raw.callout_anchor, STRAT_LIMITS.maxCalloutAnchorLen);
     if (anchor) target.callout_anchor = anchor;
   }
+  if (!target.actor_id && typeof raw.actor_id === 'string') {
+    const aid = cleanText(raw.actor_id, 64);
+    if (aid) target.actor_id = aid;
+  }
+  if (!target.actor_label && typeof raw.actor_label === 'string') {
+    const al = cleanText(raw.actor_label, 24);
+    if (al) target.actor_label = al;
+  }
+  if (!target.display_name && typeof raw.display_name === 'string') {
+    const dn = cleanText(raw.display_name, 32);
+    if (dn) target.display_name = dn;
+  }
+  if (!target.side) {
+    const s = String(raw.side || '').trim().toUpperCase();
+    if (s === 'T' || s === 'CT') target.side = s;
+  }
   return target;
+}
+
+function sanitizeCoachingStepV2(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (hasForbiddenStratKey(raw)) return null;
+  const stepOrder = Number(raw.step_order);
+  if (!Number.isInteger(stepOrder) || stepOrder < 1 || stepOrder > STRAT_LIMITS.maxStepOrder) return null;
+  const kind = typeof raw.kind === 'string' ? raw.kind.trim().toLowerCase() : '';
+  if (!COACHING_STEP_KINDS_SET.has(kind)) return null;
+  const actorId = cleanText(raw.actor_id || '', 64);
+  const actorLabel = cleanText(raw.actor_label || '', 24);
+  const displayName = cleanText(raw.display_name || '', 32);
+  if (!actorId || !actorLabel || !displayName) return null;
+  const step = {
+    step_order: stepOrder,
+    kind,
+    actor_id: actorId,
+    actor_label: actorLabel,
+    display_name: displayName,
+  };
+  const side = String(raw.side || '').trim().toUpperCase();
+  if (side === 'T' || side === 'CT') step.side = side;
+  if (typeof raw.callout_anchor === 'string') {
+    const ca = cleanText(raw.callout_anchor, STRAT_LIMITS.maxCalloutAnchorLen);
+    if (ca) step.callout_anchor = ca;
+  }
+  if (typeof raw.distance_m === 'number' && Number.isFinite(raw.distance_m) && raw.distance_m >= 0 && raw.distance_m <= 200) {
+    step.distance_m = Math.round(raw.distance_m * 10) / 10;
+  }
+  if (typeof raw.walkable_path_m === 'number' && Number.isFinite(raw.walkable_path_m) && raw.walkable_path_m >= 0 && raw.walkable_path_m <= 300) {
+    step.walkable_path_m = Math.round(raw.walkable_path_m * 10) / 10;
+  }
+  if (typeof raw.travel_sec === 'number' && Number.isFinite(raw.travel_sec) && raw.travel_sec >= 0 && raw.travel_sec <= 60) {
+    step.travel_sec = Math.round(raw.travel_sec * 100) / 100;
+  }
+  if (typeof raw.reason === 'string') {
+    const r = cleanText(raw.reason, STRAT_LIMITS.maxReasonLen);
+    if (r) step.reason = r;
+  }
+  return step;
 }
 
 export function sanitizeCoachingSummaryV2(raw) {
@@ -360,6 +423,14 @@ export function sanitizeCoachingSummaryV2(raw) {
   if (INVENTORY_CHECK_SET.has(invCheck)) out.inventory_check = invCheck;
   const conf = typeof raw.confidence === 'string' ? raw.confidence.trim().toLowerCase() : '';
   if (CONFIDENCE_LEVELS_SET.has(conf)) out.confidence = conf;
+  if (Array.isArray(raw.steps)) {
+    const steps = [];
+    for (let i = 0; i < raw.steps.length && steps.length < 12; i += 1) {
+      const cleanStep = sanitizeCoachingStepV2(raw.steps[i]);
+      if (cleanStep) steps.push(cleanStep);
+    }
+    if (steps.length) out.steps = steps;
+  }
   return Object.keys(out).length ? out : null;
 }
 

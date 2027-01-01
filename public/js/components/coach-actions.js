@@ -1418,6 +1418,17 @@ function normalizeStratElementsList(rawElements, maxItems = 40) {
     }
     const lbl = cleanUntrustedText(el.label || '', 40);
     if (lbl) cleanEl.label = lbl;
+    const rawSide = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
+    if (rawSide === 'CT' || rawSide === 'T') cleanEl.side = rawSide;
+    if (type === 'player' || type === 'token') {
+      if (typeof el.actor_id === 'string' && el.actor_id.trim()) cleanEl.actor_id = cleanUntrustedText(el.actor_id, 64);
+      if (typeof el.display_name === 'string' && el.display_name.trim()) cleanEl.display_name = cleanUntrustedText(el.display_name, 32);
+      if (typeof el.player_label === 'string' && el.player_label.trim()) cleanEl.player_label = cleanUntrustedText(el.player_label, 24);
+      if (el.yaw_deg !== undefined && el.yaw_deg !== null && Number.isFinite(Number(el.yaw_deg))) {
+        cleanEl.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
+      }
+      if (typeof el.is_bomb_carrier === 'boolean') cleanEl.is_bomb_carrier = el.is_bomb_carrier;
+    }
     elements.push(cleanEl);
   }
   return elements;
@@ -1533,11 +1544,29 @@ function derivePreviewElementsFromCompiledLayer(list, maxItems = 40) {
       }
       continue;
     }
-    if (ALLOWED_STRAT_EL_TYPES.has(kind)) {
+    if (kind === 'token' || kind === 'player' || ALLOWED_STRAT_EL_TYPES.has(kind)) {
       const px = optNum(el.x, 0, 1024);
       const py = optNum(el.y, 0, 1024);
       if (px !== null && py !== null) {
-        out.push({ type: kind, x: Math.round(px * 10) / 10, y: Math.round(py * 10) / 10, ...(lbl ? { label: lbl } : {}) });
+        const rawSide = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
+        const outType = kind === 'token' ? 'player' : kind;
+        const itemOut = {
+          type: outType,
+          x: Math.round(px * 10) / 10,
+          y: Math.round(py * 10) / 10,
+          ...(lbl ? { label: lbl } : {}),
+          ...(rawSide === 'CT' || rawSide === 'T' ? { side: rawSide } : {}),
+        };
+        if (outType === 'player') {
+          if (typeof el.actor_id === 'string' && el.actor_id.trim()) itemOut.actor_id = cleanUntrustedText(el.actor_id, 64);
+          if (typeof el.display_name === 'string' && el.display_name.trim()) itemOut.display_name = cleanUntrustedText(el.display_name, 32);
+          if (typeof el.player_label === 'string' && el.player_label.trim()) itemOut.player_label = cleanUntrustedText(el.player_label, 24);
+          if (el.yaw_deg !== undefined && el.yaw_deg !== null && Number.isFinite(Number(el.yaw_deg))) {
+            itemOut.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
+          }
+          if (typeof el.is_bomb_carrier === 'boolean') itemOut.is_bomb_carrier = el.is_bomb_carrier;
+        }
+        out.push(itemOut);
       }
     }
   }
@@ -1632,21 +1661,26 @@ export function normalizeCoachProposalAction(
       ? rawCompiledDoc.layers
       : null;
     const notes = cleanUntrustedText(rawArgs.notes || rawCompiledDoc?.notes || '', 600);
-    let elements = normalizeStratElementsList(rawArgs.elements, 40);
+    // Action 8.1.11: Server compiledBoardDoc.layers is ALWAYS the single Source of Truth.
+    // Raw args (elements / beforeElements) must NEVER override or drop grounded server tokens.
+    let elements = rawCompiledLayers
+      ? [
+          ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.suggested, 20),
+          ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.utility, 12),
+          ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.sightlines, 8),
+          ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.timing, 8),
+        ].slice(0, 40)
+      : normalizeStratElementsList(rawArgs.elements, 40);
     if (!elements.length && rawCompiledLayers) {
-      elements = [
-        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.suggested, 20),
-        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.utility, 12),
-        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.sightlines, 8),
-        ...derivePreviewElementsFromCompiledLayer(rawCompiledLayers.timing, 8),
-      ].slice(0, 40);
+      elements = normalizeStratElementsList(rawArgs.elements, 40);
     }
-    if (!elements.length) return null;
+    if (!elements.length && !(Array.isArray(rawCompiledLayers?.actual) && rawCompiledLayers.actual.length > 0)) {
+      return null;
+    }
 
-    let beforeElements = normalizeStratElementsList(rawArgs.beforeElements || rawArgs.actualElements, 30);
-    if (!beforeElements.length && rawCompiledLayers?.actual) {
-      beforeElements = derivePreviewElementsFromCompiledLayer(rawCompiledLayers.actual, 30);
-    }
+    const beforeElements = rawCompiledLayers
+      ? derivePreviewElementsFromCompiledLayer(rawCompiledLayers.actual, 30)
+      : normalizeStratElementsList(rawArgs.beforeElements || rawArgs.actualElements, 30);
     const rawSummary = raw.coaching_summary || rawCompiledDoc?.coaching_summary || null;
     const coachingSummary = rawSummary ? sanitizeCoachingSummaryV2(rawSummary) : null;
     const rawGrounding = raw.grounding_report || rawCompiledDoc?.grounding_report || null;
@@ -1893,7 +1927,9 @@ export function renderCoachProposalCardsHtml(
       const actionType = act.actionType || resolveCanonicalCoachActionType(act.toolName);
 
       if (act.toolName === 'draw_strat_diagram') {
-        const hasBefore = (Array.isArray(act.compiledBoardDoc?.layers?.actual) && act.compiledBoardDoc.layers.actual.length > 0) || (Array.isArray(act.args.beforeElements) && act.args.beforeElements.length > 0);
+        const hasBefore = act.compiledBoardDoc?.layers
+          ? (Array.isArray(act.compiledBoardDoc.layers.actual) && act.compiledBoardDoc.layers.actual.length > 0)
+          : (Array.isArray(act.args.beforeElements) && act.args.beforeElements.length > 0);
         const reqCompareMode = String(rawUi.compareMode || '').trim().toLowerCase();
         const activeCompareMode = hasBefore
           ? (['overlay', 'before', 'after'].includes(reqCompareMode) ? reqCompareMode : 'overlay')

@@ -426,6 +426,22 @@ function attachV2StepMeta(target, raw) {
     const ca = raw.callout_anchor.replace(/[<>]/g, '').trim().slice(0, STRAT_LIMITS.maxCalloutAnchorLen || 60);
     if (ca) target.callout_anchor = ca;
   }
+  if (!target.actor_id && typeof raw.actor_id === 'string') {
+    const aid = cleanCoachDiagramText(raw.actor_id, 64);
+    if (aid) target.actor_id = aid;
+  }
+  if (!target.actor_label && typeof raw.actor_label === 'string') {
+    const al = cleanCoachDiagramText(raw.actor_label, 24);
+    if (al) target.actor_label = al;
+  }
+  if (!target.display_name && typeof raw.display_name === 'string') {
+    const dn = cleanCoachDiagramText(raw.display_name, 32);
+    if (dn) target.display_name = dn;
+  }
+  if (!target.side) {
+    const s = String(raw.side || '').trim().toUpperCase();
+    if (s === 'T' || s === 'CT') target.side = s;
+  }
   return target;
 }
 export function sanitizeStratItem(raw) {
@@ -480,9 +496,24 @@ export function sanitizeStratItem(raw) {
   }
 
   if (kind === 'token') {
-    const rawLabel = String(raw.label || 'T1').trim().toUpperCase();
-    const label = STRAT_TOKEN_ROSTER.includes(rawLabel) ? rawLabel : 'T1';
-    const side = label.startsWith('CT') ? 'CT' : 'T';
+    const rawSideStr = typeof raw.side === 'string' ? raw.side.trim().toUpperCase() : '';
+    const explicitSide = rawSideStr === 'CT' || rawSideStr === 'T' ? rawSideStr : null;
+    const rawLabelClean = cleanCoachDiagramText(raw.label || '', 28);
+    const rawLabel = rawLabelClean.toUpperCase();
+    const prefixSide = /^CT(?:[1-5]|\b)/i.test(rawLabelClean)
+      ? 'CT'
+      : (/^T(?:[1-5]|\b)/i.test(rawLabelClean) ? 'T' : null);
+    let label = '';
+    if (STRAT_TOKEN_ROSTER.includes(rawLabel) && (!explicitSide || rawLabel.startsWith(explicitSide))) {
+      label = rawLabel;
+    } else if (explicitSide) {
+      label = `${explicitSide}1`;
+    } else if (prefixSide) {
+      label = `${prefixSide}1`;
+    } else {
+      label = 'T1';
+    }
+    const side = explicitSide || prefixSide || (label.startsWith('CT') ? 'CT' : 'T');
     const roleRaw = String(raw.role || '').trim().toLowerCase();
     const item = {
       id,
@@ -500,6 +531,20 @@ export function sanitizeStratItem(raw) {
     if (typeof raw.player_label === 'string') {
       const pLbl = cleanCoachDiagramText(raw.player_label, 24);
       if (pLbl) item.player_label = pLbl;
+    } else if (typeof raw.display_name === 'string' && raw.display_name.trim()) {
+      const dLbl = cleanCoachDiagramText(raw.display_name, 24);
+      if (dLbl) item.player_label = dLbl;
+    } else if (rawLabelClean && !STRAT_TOKEN_ROSTER.includes(rawLabel)) {
+      item.player_label = rawLabelClean.slice(0, 24);
+    }
+    if (typeof raw.actor_id === 'string' && raw.actor_id.trim()) {
+      item.actor_id = cleanCoachDiagramText(raw.actor_id, 64);
+    }
+    if (typeof raw.display_name === 'string' && raw.display_name.trim()) {
+      item.display_name = cleanCoachDiagramText(raw.display_name, 32);
+    }
+    if (typeof raw.role_tag === 'string' && raw.role_tag.trim()) {
+      item.role_tag = cleanCoachDiagramText(raw.role_tag, 32);
     }
     if (typeof raw.is_bomb_carrier === 'boolean') {
       item.is_bomb_carrier = raw.is_bomb_carrier;
@@ -748,14 +793,14 @@ function convertStratElementsToItems(
   const layerTag = isBefore ? 'bef' : 'aft';
   const fallbackLevel = multiLevel && defaultLevel === 'lower' ? 'lower' : 'upper';
 
-  const pushRejected = (index, elType, reason, rawLabel = '') => {
+  const pushRejected = (index, elType, reason, rawLabel = '', errorCode = 'OUT_OF_MAP_BOUNDS') => {
     if (!Array.isArray(rejected)) return;
     const cleanLbl = cleanCoachDiagramText(rawLabel || '', 24);
     rejected.push({
       index,
       layer,
       type: String(elType || 'unknown').slice(0, 32) || 'unknown',
-      errorCode: 'OUT_OF_MAP_BOUNDS',
+      errorCode,
       reason,
       ...(cleanLbl ? { label: cleanLbl } : {}),
     });
@@ -965,22 +1010,42 @@ function convertStratElementsToItems(
     }
 
     if (type === 'player' || type === 'token') {
-      const rawLbl = cleanCoachDiagramText(el.label || '', 28);
+      const rawLbl = cleanCoachDiagramText(el.label || el.display_name || '', 28);
       const upperLbl = rawLbl.toUpperCase();
       const explicitSideRaw = typeof el.side === 'string' ? el.side.trim().toUpperCase() : '';
       const explicitSide = explicitSideRaw === 'CT' || explicitSideRaw === 'T' ? explicitSideRaw : null;
+      const actorHint = String(el.actor_id || '').trim().toUpperCase();
+      const prefixSide = /^CT(?:[1-5]|\b)/i.test(rawLbl) || /^CT[1-5]$/.test(actorHint)
+        ? 'CT'
+        : (/^T(?:[1-5]|\b)/i.test(rawLbl) || /^T[1-5]$/.test(actorHint) ? 'T' : null);
+
+      const resolvedSide = explicitSide || prefixSide;
+      if (!resolvedSide) {
+        // Action 8.1.11: Remove silent boardSide fallback that turned enemy CT tokens into T1.
+        pushRejected(
+          i,
+          'token',
+          'Token is missing an explicit side (T/CT) and has no T/CT slot prefix; silent fallback to boardSide is disabled.',
+          rawLbl,
+          'MISSING_TOKEN_SIDE'
+        );
+        continue;
+      }
+
       let tokenLabel = '';
       let extraText = '';
-      if (STRAT_TOKEN_ROSTER.includes(upperLbl) && (!explicitSide || upperLbl.startsWith(explicitSide))) {
+      if (STRAT_TOKEN_ROSTER.includes(upperLbl) && upperLbl.startsWith(resolvedSide)) {
         tokenLabel = upperLbl;
         usedSideSlots.add(tokenLabel);
+      } else if (STRAT_TOKEN_ROSTER.includes(actorHint) && actorHint.startsWith(resolvedSide)) {
+        tokenLabel = actorHint;
+        usedSideSlots.add(tokenLabel);
+        if (rawLbl && !STRAT_TOKEN_ROSTER.includes(upperLbl)) extraText = rawLbl.slice(0, 24);
       } else {
-        const resolvedSide =
-          explicitSide || (/^CT\b/i.test(rawLbl) ? 'CT' : /^T\b/i.test(rawLbl) ? 'T' : side);
         tokenLabel = pickNextToken(resolvedSide);
         if (rawLbl && !STRAT_TOKEN_ROSTER.includes(upperLbl)) extraText = rawLbl.slice(0, 24);
       }
-      const tokenSide = explicitSide || (tokenLabel.startsWith('CT') ? 'CT' : 'T');
+      const tokenSide = resolvedSide;
       const tokenItem = {
         id: `${safeElId}_${layerTag}_tok_${i + 1}`,
         kind: 'token',
@@ -993,11 +1058,20 @@ function convertStratElementsToItems(
       if (el.yaw_deg !== undefined && el.yaw_deg !== null && el.yaw_deg !== '' && Number.isFinite(Number(el.yaw_deg))) {
         tokenItem.yaw_deg = Math.max(-360, Math.min(360, Math.round(Number(el.yaw_deg) * 10) / 10));
       }
-      const pLbl = cleanCoachDiagramText(el.player_label || extraText || '', 24);
+      const pLbl = cleanCoachDiagramText(el.player_label || el.display_name || extraText || '', 24);
       if (pLbl) tokenItem.player_label = pLbl;
+      if (typeof el.actor_id === 'string' && el.actor_id.trim()) {
+        tokenItem.actor_id = cleanCoachDiagramText(el.actor_id, 64);
+      }
+      if (typeof el.display_name === 'string' && el.display_name.trim()) {
+        tokenItem.display_name = cleanCoachDiagramText(el.display_name, 32);
+      }
+      if (typeof el.role_tag === 'string' && el.role_tag.trim()) {
+        tokenItem.role_tag = cleanCoachDiagramText(el.role_tag, 32);
+      }
       if (typeof el.is_bomb_carrier === 'boolean') tokenItem.is_bomb_carrier = el.is_bomb_carrier;
       items.push(attachV2StepMeta(tokenItem, el));
-      if (extraText && !el.player_label) {
+      if (extraText && !el.player_label && !el.display_name) {
         items.push({
           id: `${safeElId}_${layerTag}_plbl_${i + 1}`,
           kind: 'text',
@@ -1151,8 +1225,9 @@ export function convertCoachStratDiagramToBoardDoc(args = {}, opts = {}) {
   };
   const mergedRejected = [...(baseGrounding.rejected || []), ...rejected].slice(0, 60);
   const mergedWarnings = [...(baseGrounding.warnings || [])];
-  if (rejected.length && !mergedWarnings.includes('OUT_OF_MAP_BOUNDS')) {
-    mergedWarnings.push('OUT_OF_MAP_BOUNDS');
+  for (const r of rejected) {
+    const code = typeof r?.errorCode === 'string' && r.errorCode.trim() ? r.errorCode.trim() : 'OUT_OF_MAP_BOUNDS';
+    if (!mergedWarnings.includes(code)) mergedWarnings.push(code);
   }
   const groundingReport = {
     ...baseGrounding,
@@ -2196,61 +2271,223 @@ function formatBoardStepKindLabel(kind, isFa, locale = getLocale()) {
   return trBoard(locale, pair[0], pair[1]);
 }
 
+function cleanStepText(val, maxLen = 64) {
+  if (typeof val !== 'string') return '';
+  return val.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function normalizeStepSide(val) {
+  const s = String(val || '').trim().toUpperCase();
+  return s === 'CT' || s === 'T' ? s : '';
+}
+
+function renderStepActorBadgeHtml(st) {
+  if (!st || typeof st !== 'object') return '';
+  const actorLabel = cleanStepText(st.actorLabel, 24);
+  const displayName = cleanStepText(st.displayName, 32);
+  const side = normalizeStepSide(st.side);
+  const parts = [];
+  if (actorLabel) parts.push(actorLabel);
+  if (displayName && displayName.toLowerCase() !== actorLabel.toLowerCase()) {
+    parts.push(displayName);
+  }
+  if (!parts.length && !side) return '';
+  const labelText = parts.join(' · ') || side;
+  const sideCls = side === 'CT' ? ' is-ct' : side === 'T' ? ' is-t' : ' is-neutral';
+  const roleMeta = st.role ? getClubRoleMeta(st.role) : null;
+  const roleChip = roleMeta
+    ? ` <span class="sb-step-actor-role">${esc(roleMeta.badge)}</span>`
+    : '';
+  return `<span class="sb-step-actor-badge${sideCls}" dir="ltr"${side ? ` data-sb-step-side="${esc(side)}"` : ''}>${esc(labelText)}${roleChip}</span>`;
+}
+
+function formatStepTelemetrySuffix(st) {
+  const parts = [];
+  const pathM = Number(st?.walkablePathM);
+  const distM = Number(st?.distanceM);
+  if (Number.isFinite(pathM) && pathM > 0) parts.push(`${Math.round(pathM * 10) / 10}m`);
+  else if (Number.isFinite(distM) && distM > 0) parts.push(`${Math.round(distM * 10) / 10}m`);
+  const sec = Number(st?.travelSec);
+  if (Number.isFinite(sec) && sec > 0) parts.push(`${Math.round(sec * 10) / 10}s`);
+  return parts;
+}
+
 export function extractBoardCoachSteps(doc = {}) {
   if (!doc || typeof doc !== 'object') return [];
   const norm = doc.items ? doc : normalizeStratDocument(doc);
-  const pool = [
-    ...(Array.isArray(norm.items) ? norm.items : []),
-    ...(Array.isArray(norm.utilityItems) ? norm.utilityItems : []),
-    ...(Array.isArray(norm.sightlineItems) ? norm.sightlineItems : []),
-    ...(Array.isArray(norm.timingItems) ? norm.timingItems : []),
-  ];
+  const itemsArr = Array.isArray(norm.items) ? norm.items : [];
+  const utilityArr = Array.isArray(norm.utilityItems) ? norm.utilityItems : [];
+  const sightlineArr = Array.isArray(norm.sightlineItems) ? norm.sightlineItems : [];
+  const timingArr = Array.isArray(norm.timingItems) ? norm.timingItems : [];
+  const pool = [...itemsArr, ...utilityArr, ...sightlineArr, ...timingArr];
+  const boardTokens = itemsArr.filter((it) => it && it.kind === 'token');
+
+  const summarySteps = Array.isArray(norm.coaching_summary?.steps) ? norm.coaching_summary.steps : [];
+  const summaryStepByOrder = new Map();
+  for (const s of summarySteps) {
+    if (!s || typeof s !== 'object') continue;
+    const ord = Number(s.step_order);
+    if (Number.isInteger(ord) && ord >= 1 && ord <= 10 && !summaryStepByOrder.has(ord)) {
+      summaryStepByOrder.set(ord, s);
+    }
+  }
+
+  const findMatchingTokens = ({ actorId = '', actorLabel = '', displayName = '', side = '' } = {}) => {
+    const wantId = cleanStepText(actorId, 64).toLowerCase();
+    const wantLbl = cleanStepText(actorLabel, 24).toLowerCase();
+    const wantName = cleanStepText(displayName, 32).toLowerCase();
+    const wantSide = normalizeStepSide(side);
+    if (!wantId && !wantLbl && !wantName) return [];
+    const matched = [];
+    for (const tok of boardTokens) {
+      const tokSide = normalizeStepSide(tok.side);
+      if (wantSide && tokSide && tokSide !== wantSide) continue;
+      const tActorId = cleanStepText(tok.actor_id, 64).toLowerCase();
+      const tLabel = cleanStepText(tok.label, 24).toLowerCase();
+      const tDisplay = cleanStepText(tok.display_name || tok.player_label, 32).toLowerCase();
+      const hit =
+        (wantId && (tActorId === wantId || tLabel === wantId)) ||
+        (wantLbl && (tLabel === wantLbl || tActorId === wantLbl)) ||
+        (wantName && (tDisplay === wantName || tLabel === wantName));
+      if (hit) matched.push(tok);
+    }
+    return matched;
+  };
+
+  const applyActorMeta = (entry, source) => {
+    if (!entry || !source || typeof source !== 'object') return;
+    if (!entry.actorId) entry.actorId = cleanStepText(source.actor_id, 64);
+    if (!entry.actorLabel) {
+      const rawLbl = source.actor_label || (source.kind === 'token' ? source.label : '');
+      entry.actorLabel = cleanStepText(rawLbl, 24);
+    }
+    if (!entry.displayName) {
+      entry.displayName = cleanStepText(source.display_name || source.player_label, 32);
+    }
+    if (!entry.side) {
+      entry.side = normalizeStepSide(source.side);
+      if (!entry.side && entry.actorLabel) {
+        if (/^CT(?:[1-5]|\b)/i.test(entry.actorLabel)) entry.side = 'CT';
+        else if (/^T(?:[1-5]|\b)/i.test(entry.actorLabel)) entry.side = 'T';
+      }
+    }
+    if (!entry.role && typeof source.role === 'string' && STRAT_CLUB_ROLES.includes(source.role.trim().toLowerCase())) {
+      entry.role = source.role.trim().toLowerCase();
+    }
+  };
+
   const numbered = new Map();
   const unnumbered = [];
   for (const it of pool) {
     if (!it || typeof it !== 'object') continue;
     const rawStep = Number(it.step_order);
     const hasStep = Number.isInteger(rawStep) && rawStep >= 1 && rawStep <= 10;
-    const reason = typeof it.reason === 'string' ? it.reason.replace(/[<>]/g, '').trim() : '';
+    const reason = cleanStepText(it.reason, 180);
     if (!hasStep && !reason) continue;
     const itemId = String(it.id || '').trim();
     const kind = it.kind === 'utility_vector' && it.grenade ? String(it.grenade) : String(it.kind || '');
-    const callout = typeof it.callout_anchor === 'string' ? it.callout_anchor.replace(/[<>]/g, '').trim() : '';
+    const callout = cleanStepText(it.callout_anchor, 60);
     const offsetSec = it.offset_sec !== undefined && Number.isFinite(Number(it.offset_sec))
       ? Math.max(0, Math.min(120, Math.round(Number(it.offset_sec) * 10) / 10))
       : null;
     if (hasStep) {
       if (!numbered.has(rawStep)) {
-        numbered.set(rawStep, {
+        const entry = {
           stepOrder: rawStep,
           glyph: formatStratStepBadgeGlyph(rawStep),
           kind,
           reason,
           callout,
           offsetSec,
+          actorId: '',
+          actorLabel: '',
+          displayName: '',
+          side: '',
+          role: '',
+          distanceM: null,
+          walkablePathM: null,
+          travelSec: null,
           itemIds: itemId ? [itemId] : [],
-        });
+        };
+        applyActorMeta(entry, it);
+        const sStep = summaryStepByOrder.get(rawStep);
+        if (sStep) {
+          applyActorMeta(entry, sStep);
+          if (!entry.callout && sStep.callout_anchor) entry.callout = cleanStepText(sStep.callout_anchor, 60);
+          if (!entry.reason && sStep.reason) entry.reason = cleanStepText(sStep.reason, 180);
+          if (Number.isFinite(Number(sStep.distance_m))) entry.distanceM = Number(sStep.distance_m);
+          if (Number.isFinite(Number(sStep.walkable_path_m))) entry.walkablePathM = Number(sStep.walkable_path_m);
+          if (Number.isFinite(Number(sStep.travel_sec))) entry.travelSec = Number(sStep.travel_sec);
+        }
+        numbered.set(rawStep, entry);
       } else {
         const entry = numbered.get(rawStep);
         if (itemId && !entry.itemIds.includes(itemId)) entry.itemIds.push(itemId);
         if (!entry.reason && reason) entry.reason = reason;
         if (!entry.callout && callout) entry.callout = callout;
         if (entry.offsetSec === null && offsetSec !== null) entry.offsetSec = offsetSec;
+        applyActorMeta(entry, it);
       }
     } else {
-      unnumbered.push({
+      const entry = {
         stepOrder: null,
         glyph: '•',
         kind,
         reason,
         callout,
         offsetSec,
+        actorId: '',
+        actorLabel: '',
+        displayName: '',
+        side: '',
+        role: '',
+        distanceM: null,
+        walkablePathM: null,
+        travelSec: null,
         itemIds: itemId ? [itemId] : [],
-      });
+      };
+      applyActorMeta(entry, it);
+      unnumbered.push(entry);
     }
   }
+
+  for (const [ord, sStep] of summaryStepByOrder.entries()) {
+    if (numbered.has(ord)) continue;
+    const entry = {
+      stepOrder: ord,
+      glyph: formatStratStepBadgeGlyph(ord),
+      kind: cleanStepText(sStep.kind, 32),
+      reason: cleanStepText(sStep.reason, 180),
+      callout: cleanStepText(sStep.callout_anchor, 60),
+      offsetSec: null,
+      actorId: '',
+      actorLabel: '',
+      displayName: '',
+      side: '',
+      role: '',
+      distanceM: Number.isFinite(Number(sStep.distance_m)) ? Number(sStep.distance_m) : null,
+      walkablePathM: Number.isFinite(Number(sStep.walkable_path_m)) ? Number(sStep.walkable_path_m) : null,
+      travelSec: Number.isFinite(Number(sStep.travel_sec)) ? Number(sStep.travel_sec) : null,
+      itemIds: [],
+    };
+    applyActorMeta(entry, sStep);
+    numbered.set(ord, entry);
+  }
+
   const ordered = [...numbered.values()].sort((a, b) => a.stepOrder - b.stepOrder);
-  return [...ordered, ...unnumbered].slice(0, 12);
+  const combined = [...ordered, ...unnumbered].slice(0, 12);
+
+  for (const entry of combined) {
+    const tokens = findMatchingTokens(entry);
+    if (tokens.length) {
+      for (const tok of tokens) {
+        applyActorMeta(entry, tok);
+        const tid = String(tok.id || '').trim();
+        if (tid && !entry.itemIds.includes(tid)) entry.itemIds.push(tid);
+      }
+    }
+  }
+  return combined;
 }
 
 function formatGroundingWarningLabel(code, isFa, locale) {
@@ -2372,9 +2609,11 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
         <span class="sb-coach-steps__heading">${esc(trBoard(locale, 'stratBoard.coachStepsHeading', isFa ? 'گام‌های روی نقشه' : 'Map Steps'))}</span>
         <ol class="sb-coach-steps-list" data-sb-coach-steps>
           ${steps.map((st) => {
+            const actorBadgeHtml = renderStepActorBadgeHtml(st);
             const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
             if (st.callout) metaParts.push(st.callout);
             if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);
+            metaParts.push(...formatStepTelemetrySuffix(st));
             const isStepActive =
               (st.stepOrder !== null && activeStepOrder === st.stepOrder) ||
               (st.stepOrder === null && Array.isArray(activeItemIds) && st.itemIds.some((id) => activeItemIds.includes(id)));
@@ -2388,7 +2627,7 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
               >
                 <span class="sb-coach-step-glyph" aria-hidden="true">${esc(st.glyph)}</span>
                 <span class="sb-coach-step-body">
-                  <span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span>
+                  <span class="sb-coach-step-head">${actorBadgeHtml}<span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span></span>
                   ${st.reason ? `<span class="sb-coach-step-reason" dir="auto">${esc(st.reason)}</span>` : ''}
                 </span>
               </button>
@@ -2409,35 +2648,47 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
   </section>`;
 }
 
-function getStratToolIconSvg(toolId, size = 18) {
-  const s = Number(size) || 18;
+function getStratToolIconSvg(toolId, size = 19) {
+  const s = Number(size) || 19;
   const wrap = (inner) =>
-    `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+    `<svg class="sb-tool-svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   switch (String(toolId || '')) {
     case 'pan':
-      return wrap('<path d="M12 2v20"/><path d="M2 12h20"/><path d="m9 5 3-3 3 3"/><path d="m9 19 3 3 3-3"/><path d="m5 9-3 3 3 3"/><path d="m19 9 3 3-3 3"/>');
-    case 'arrow':
-      return wrap('<path d="M4 18C8 14 11 9 19 5"/><path d="M13 5h6v6"/>');
-    case 'smoke':
-      return wrap('<path d="M7 18h10a4 4 0 0 0 .7-7.9A5 5 0 0 0 8 8.6 3.5 3.5 0 0 0 7 18Z"/>');
-    case 'flash':
-      return wrap('<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="m4.9 4.9 2.2 2.2"/><path d="m16.9 16.9 2.2 2.2"/><path d="m19.1 4.9-2.2 2.2"/><path d="m7.1 16.9-2.2 2.2"/>');
-    case 'molotov':
-      return wrap('<path d="M12 2.5c2.2 3 4.5 5.4 4.5 8.8a4.5 4.5 0 1 1-9 0c0-2 .9-3.6 2-5 .3 1.4 1.2 2.2 2.1 2.2.8 0 1.4-.9 1.4-2.1 0-1.3-.4-2.6-1-3.9Z"/>');
-    case 'he':
-      return wrap('<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M10 8V5h4v3"/><path d="M12 5V3h3"/><path d="M8 13.5h8"/>');
-    case 'utility_vector':
-      return wrap('<circle cx="5" cy="18" r="2"/><path d="M6.5 16.5Q11 7 16 7.5" stroke-dasharray="2.5 2.5"/><circle cx="18.5" cy="7.5" r="3"/>');
-    case 'token':
-      return wrap('<circle cx="12" cy="8.5" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>');
-    case 'sightline':
-      return wrap('<path d="M5 18 19 6"/><path d="M5 18 20 15"/><path d="M15.8 9.2a11 11 0 0 1 1.7 6.3"/><circle cx="5" cy="18" r="2" fill="currentColor"/>');
-    case 'text':
-      return wrap('<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>');
+      // Open grab hand
+      return wrap('<path d="M18 11.2V6.6a1.4 1.4 0 0 0-2.8 0V10"/><path d="M15.2 9.8V4.6a1.4 1.4 0 0 0-2.8 0V10"/><path d="M12.4 9.8V5.6a1.4 1.4 0 0 0-2.8 0V12"/><path d="M9.6 12.2v-1.4a1.4 1.4 0 0 0-2.8 0v4.1a6 6 0 0 0 11.2 2.9c.7-1.1 1-2.4 1-3.7v-2.9a1.4 1.4 0 0 0-2.8 0"/>');
     case 'select':
-      return wrap('<path d="m5 3 14 8-6.2 1.6L11 19Z"/>');
+      // Clean pointer arrow
+      return wrap('<path d="M5 3.5 18.8 11l-6.1 1.7-2.2 6.2L5 3.5Z"/>');
+    case 'token':
+      // Player silhouette inside circular badge
+      return wrap('<circle cx="12" cy="12" r="9.4"/><circle cx="12" cy="9.2" r="2.8"/><path d="M6.9 18.1a5.4 5.4 0 0 1 10.2 0"/>');
+    case 'arrow':
+      // Tactical curved movement arrow with origin node
+      return wrap('<circle cx="5" cy="18.5" r="2"/><path d="M6.7 17.1C8.6 12.6 11.7 8.4 18.5 6"/><path d="m13.8 4.8 4.9 1.1-1.2 4.8"/>');
+    case 'sightline':
+      // Clear FOV cone with crosshair at aim tip
+      return wrap('<circle cx="4.5" cy="18.5" r="1.8" fill="currentColor" stroke="none"/><path d="M6 17 15.6 7.4"/><path d="M6.3 18.5 19.6 15.9"/><path d="M13.9 9.1a11 11 0 0 1 2.7 7.3" stroke-dasharray="2.1 2"/><path d="M18.2 3.1v5.6M15.4 5.9h5.6"/>');
+    case 'smoke':
+      // Smoke canister cylinder with curling smoke plume and ring
+      return wrap('<rect x="7.8" y="12.4" width="7.4" height="8.8" rx="1.6"/><path d="M7.8 16h7.4"/><path d="M9.8 12.4v-2h3.4v2"/><path d="M13.2 10.4h2.1v1.7"/><path d="M11.6 8.2c0-1.6 2.8-1.9 2.8-3.5"/><circle cx="17.2" cy="5.1" r="1.7"/>');
+    case 'flash':
+      // Slim flashbang canister with directional pop sparks
+      return wrap('<rect x="8.5" y="10.2" width="7" height="10.8" rx="1.8"/><path d="M8.5 13.7h7M8.5 17.4h7"/><path d="M10.4 10.2V8h3.2v2.2"/><path d="m13.6 8 2 .8"/><path d="M12 2.4v2.3M6.1 4.5l1.6 1.6M17.9 4.5l-1.6 1.6M3.9 10h2.1M18 10h2.1"/>');
+    case 'molotov':
+      // Fire bottle with liquid level and wick flame
+      return wrap('<path d="M10.1 10V6.8h3.8V10c1.9 1.1 3.1 2.9 3.1 5.2v3.3A2.5 2.5 0 0 1 14.5 21h-5A2.5 2.5 0 0 1 7 18.5v-3.3C7 12.9 8.2 11.1 10.1 10Z"/><path d="M7.2 16h9.6"/><path d="M12 6.8c1.4-.9 1.9-2.2 1.2-3.8-.7.9-1.5 1.2-1.9.4-.9 1.1-.9 2.6.7 3.4Z"/>');
+    case 'he':
+      // Oval frag grenade with grid seams and pull ring
+      return wrap('<ellipse cx="12" cy="14.6" rx="5.7" ry="6.6"/><path d="M6.7 12.6h10.6M6.7 16.6h10.6M12 8v13.2"/><path d="M9.8 8V5.4h4.4V8"/><path d="M14.2 5.6h2.1v2.6"/><circle cx="7.9" cy="4.4" r="1.4"/>');
+    case 'utility_vector':
+      // Parabolic throw arc with arrowhead into landing ring
+      return wrap('<circle cx="4.2" cy="18.4" r="1.9" fill="currentColor" stroke="none"/><path d="M5.2 16.3C7.2 5.9 15.6 5.1 18.3 13.4" stroke-dasharray="2.2 2"/><path d="m15.7 11.5 2.7 2.4 1.6-3.2"/><circle cx="18.8" cy="18.2" r="2.6"/>');
+    case 'text':
+      // Clean map callout pin with note mark
+      return wrap('<path d="M12 21s6.5-5.7 6.5-10.4a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21Z"/><path d="M9.5 9.4h5M12 9.4v4.6"/>');
     case 'eraser':
-      return wrap('<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19"/><path d="M4 21h17"/><path d="m10 10 6 6"/>');
+      // Crisp angled eraser on baseline
+      return wrap('<path d="m7.2 20.5-3.7-3.7a1.6 1.6 0 0 1 0-2.3l8.5-8.5a1.6 1.6 0 0 1 2.3 0l4.9 4.9a1.6 1.6 0 0 1 0 2.3L11.8 20.5Z"/><path d="M4 20.5h16.5"/><path d="m9.5 10.6 5.5 5.5"/>');
     default:
       return wrap('<circle cx="12" cy="12" r="4"/>');
   }
@@ -2791,14 +3042,14 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
   const toolsButtonsHtml = baseToolDefs
     .map(
       (tl) =>
-        `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}"><span class="sb-tool-btn__icon" aria-hidden="true">${getStratToolIconSvg(tl.id, 15)}</span><span class="sb-tool-btn__lbl">${esc(tl.label)}</span></button>`
+        `<button type="button" class="sb-tool-btn${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}" title="${esc(tl.label)}" aria-label="${esc(tl.label)}"><span class="sb-tool-btn__icon" aria-hidden="true">${getStratToolIconSvg(tl.id, 17)}</span><span class="sb-tool-btn__lbl">${esc(tl.label)}</span></button>`
     )
     .join('');
 
   const fsToolsButtonsHtml = fsToolDefs
     .map(
       (tl) =>
-        `<button type="button" class="sb-tool-btn sb-tool-btn--icon${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}" title="${esc(tl.label)}" aria-label="${esc(tl.label)}">${getStratToolIconSvg(tl.id, 18)}</button>`
+        `<button type="button" class="sb-tool-btn sb-tool-btn--icon${activeTool === tl.id ? ' is-active' : ''}" data-sb-tool="${tl.id}" aria-pressed="${activeTool === tl.id ? 'true' : 'false'}" title="${esc(tl.label)}" aria-label="${esc(tl.label)}">${getStratToolIconSvg(tl.id, 19)}</button>`
     )
     .join('');
 
@@ -3125,9 +3376,11 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
               ? `<ol class="sb-fs-steps-list" data-sb-coach-steps>
                   ${coachSteps.map((st, idx) => {
                     const stepNum = st.stepOrder !== null ? st.stepOrder : idx + 1;
+                    const actorBadgeHtml = renderStepActorBadgeHtml(st);
                     const metaParts = [formatBoardStepKindLabel(st.kind, isFa, locale)];
                     if (st.callout) metaParts.push(st.callout);
                     if (st.offsetSec !== null) metaParts.push(`+${st.offsetSec}s`);
+                    metaParts.push(...formatStepTelemetrySuffix(st));
                     const isStepActive =
                       (st.stepOrder !== null && activeStepOrder === st.stepOrder) ||
                       (st.stepOrder === null && Array.isArray(activeItemIds) && st.itemIds.some((id) => activeItemIds.includes(id)));
@@ -3141,7 +3394,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
                       >
                         <span class="sb-fs-step-num num" aria-hidden="true">${esc(String(stepNum))}</span>
                         <span class="sb-coach-step-body">
-                          <span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span>
+                          <span class="sb-coach-step-head">${actorBadgeHtml}<span class="sb-coach-step-meta" dir="auto">${esc(metaParts.join(' · '))}</span></span>
                           ${st.reason ? `<span class="sb-coach-step-reason" dir="auto">${esc(st.reason)}</span>` : ''}
                         </span>
                       </button>
@@ -3174,7 +3427,6 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           <span>${esc(toggleStepsLabel)}</span>
           ${coachSteps.length ? `<span class="sb-fs-steps-count num">${coachSteps.length}</span>` : ''}
         </button>
-        ${fsStepsPanelHtml}
       </div>`;
 
     return `
@@ -3214,19 +3466,15 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
           <div class="sb-fs-stage" dir="${isFa ? 'rtl' : 'ltr'}">
             ${textPromptHtml}
             ${selectedItemBarHtml}
-            <div class="sb-fs-panzoom-stage${activeTool === 'pan' ? ' is-pan-tool' : ''}" data-sb-fs-stage>
+            <div class="sb-fs-stage-hud" data-sb-fs-stage-hud dir="${isFa ? 'rtl' : 'ltr'}">
               ${fsLeftControlsHtml}
               ${compareBadgeHtml}
+              ${fsStepsPanelHtml}
+            </div>
+            <div class="sb-fs-panzoom-stage${activeTool === 'pan' ? ' is-pan-tool' : ''}" data-sb-fs-stage>
               <div class="sb-fs-viewport" data-sb-fs-viewport>
                 ${stageWrapHtml}
               </div>
-              ${
-                !fsSidebarOpen
-                  ? `<button type="button" class="sb-fs-sidebar-edge-tab${hasCoachNotice ? ' has-coach' : ''}" data-sb-action="toggle-fs-sidebar" aria-label="${esc(toggleCoachLabel)}" title="${esc(toggleCoachLabel)}">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-                    </button>`
-                  : ''
-              }
             </div>
             <p class="sb-hint sb-hint--fs">${esc(panZoomHintText)}</p>
           </div>

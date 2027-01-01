@@ -179,6 +179,24 @@
       "type": "string",
       "enum": ["verified", "partial", "template_requires_buy", "unverified"]
     },
+    "coachingStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step_order", "kind", "actor_id", "actor_label", "display_name"],
+      "properties": {
+        "step_order": { "$ref": "#/$defs/stepOrder" },
+        "kind": { "type": "string", "enum": ["move_player", "throw_utility", "hold_angle", "place_marker"] },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "actor_label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "side": { "$ref": "#/$defs/side" },
+        "callout_anchor": { "$ref": "#/$defs/calloutAnchor" },
+        "distance_m": { "type": "number", "minimum": 0, "maximum": 200 },
+        "walkable_path_m": { "type": "number", "minimum": 0, "maximum": 300 },
+        "travel_sec": { "type": "number", "minimum": 0, "maximum": 60 },
+        "reason": { "$ref": "#/$defs/reasonText" }
+      }
+    },
     "coachingSummary": {
       "type": "object",
       "additionalProperties": false,
@@ -188,7 +206,12 @@
         "expected_outcome": { "type": "string", "maxLength": 200 },
         "grounding_mode": { "type": "string", "enum": ["demo_snapshot", "callout_anchored", "schematic"] },
         "inventory_check": { "$ref": "#/$defs/inventoryCheck" },
-        "confidence": { "type": "string", "enum": ["high", "medium", "low"] }
+        "confidence": { "type": "string", "enum": ["high", "medium", "low"] },
+        "steps": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/coachingStep" }
+        }
       }
     },
     "groundingReport": {
@@ -242,6 +265,12 @@
         "offset_sec": { "type": "number", "minimum": 0, "maximum": 120 },
         "role": { "$ref": "#/$defs/clubRole" },
         "label": { "type": "string", "maxLength": 40 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "actor_label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "display_name": { "type": "string", "maxLength": 32 },
+        "distance_m": { "type": "number", "minimum": 0, "maximum": 200 },
+        "walkable_path_m": { "type": "number", "minimum": 0, "maximum": 300 },
+        "travel_sec": { "type": "number", "minimum": 0, "maximum": 60 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
         "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
@@ -353,6 +382,9 @@
         "throw_style": { "type": "string", "enum": ["stand", "jumpthrow", "runthrow", "crouch", "popflash"] },
         "inventory_check": { "$ref": "#/$defs/inventoryCheck" },
         "label": { "type": "string", "maxLength": 40 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "actor_label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "display_name": { "type": "string", "maxLength": 32 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
         "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }
@@ -374,6 +406,9 @@
         "side": { "$ref": "#/$defs/side" },
         "color": { "$ref": "#/$defs/hexColor" },
         "label": { "type": "string", "maxLength": 40 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "actor_label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "display_name": { "type": "string", "maxLength": 32 },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },
         "callout_anchor": { "$ref": "#/$defs/calloutAnchor" }

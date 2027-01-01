@@ -56,6 +56,7 @@ export const MAX_STRAT_SELF_CORRECTIONS = 1;
 
 export const HARD_STRAT_COMPILER_ERROR_CODES = new Set([
   'UTILITY_NOT_IN_INVENTORY',
+  'UTILITY_INVENTORY_UNVERIFIED_BLOCKED',
   'OFF_MAP_VOID',
   'UNREACHABLE_PATH',
   'OUT_OF_MAP_BOUNDS',
@@ -66,6 +67,11 @@ export const HARD_STRAT_COMPILER_ERROR_CODES = new Set([
   'UNKNOWN_CALLOUT',
   'MISSING_LOCATION',
   'ZERO_LENGTH_SIGHTLINE',
+  'HOLD_ANGLE_TARGET_REQUIRED',
+  'UNKNOWN_TARGET_ACTOR',
+  'UNKNOWN_CHOKE_POINT',
+  'HOLD_ANGLE_BLOCKED_BY_WALL',
+  'BEFORE_ELEMENTS_FORBIDDEN_FOR_LLM',
 ]);
 
 export const COACH_TOOL_DEFAULTS = Object.freeze({
@@ -723,7 +729,7 @@ export function processCoachToolCallBatch(
     for (let j = 0; j < coachCandidates.length; j++) {
       const origIdx = coachCandidateOriginalIndices[j];
       const rawCandidate = coachCandidates[j];
-      const validated = validateCoachToolCall(rawCandidate);
+      const validated = validateCoachToolCall(rawCandidate, { fromLlm: true });
       if (!validated.ok) {
         const rej = { index: j, ...validated };
         rejectedCalls.push(rej);
@@ -768,6 +774,20 @@ export function processCoachToolCallBatch(
       let effectiveValidated = validated;
       let groundingNotice = '';
       if (validated.toolName === 'draw_strat_diagram') {
+        const rawToolArgs = rawCandidate?.arguments && typeof rawCandidate.arguments === 'object' ? rawCandidate.arguments : rawCandidate?.args;
+        if (rawToolArgs && typeof rawToolArgs === 'object' && Object.prototype.hasOwnProperty.call(rawToolArgs, 'beforeElements')) {
+          const rej = {
+            index: j,
+            ok: false,
+            needsCorrection: true,
+            errorCode: 'BEFORE_ELEMENTS_FORBIDDEN_FOR_LLM',
+            reason: 'LLM must not supply beforeElements; send semantic actions[] only and let the server inject the verified Before scene.',
+            toolName: validated.toolName,
+          };
+          rejectedCalls.push(rej);
+          outcomesByCallIndex.set(origIdx, { ok: false, rejected: rej });
+          continue;
+        }
         if (allowedVisualMode === 'text_only') {
           const rej = {
             index: j,

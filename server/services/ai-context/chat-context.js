@@ -2034,6 +2034,9 @@ export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars 
         parts.push(`\n[${tServer(locale, noteKey)}]`);
       }
     }
+    parts.push(locale === 'fa'
+      ? '\n[قید v8.1: برای draw_strat_diagram هرگز beforeElements نفرست؛ فقط از موجودی واقعی استفاده کن؛ hold_angle باید targetActorId یا chokePointId داشته باشد؛ فاصله/زمان/کال‌اوت را اختراع نکن و ادعای پاپ‌فلش پیکسلی نکن.]'
+      : '\n[v8.1 Guard: Never send beforeElements to draw_strat_diagram; use actual inventory only; hold_angle requires targetActorId or chokePointId; do not invent distances/times/callouts or claim pixel-perfect pop-flashes.]');
   }
 
   if (contextObj.tacticalFactSheet) {

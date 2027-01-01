@@ -1,36 +1,42 @@
 # ردیاب وضعیت پروژهٔ **`MatchMind CS2`** (`STATUS.md`)
 
-> **وضعیت فعلی پروژه:** 🚧 **زیرسند `v8.1` در حال پیاده‌سازی (`۷ / ۱۶ ✅`)** — نقشهٔ راه **`MatchMind CS2 v8.0`** (**`۴۷ / ۴۷ ✅ — ۱۰۰٪`**) تکمیل و در [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) بایگانی شده است.  
-> **اقدام عملی بعدی:** ادامهٔ فاز ۳ زیرسند [`docs/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) (اقدام **`8.1.8`** — گارد سخت **فقط موجودی واقعی** و مسدودکردن ترسیم یوتیلیتی فرضی `template_requires_buy` در `After`).  
-> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v214`** ([`public/sw.js`](./public/sw.js))  
-> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.0.0'` (هدف `v8.1`: `'8.1.0'`) · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`)
+> **وضعیت فعلی پروژه:** ✅ **زیرسند `v8.1` تکمیل و بایگانی شد (`۱۶ / ۱۶ ✅ — ۱۰۰٪`)** — نقشهٔ راه **`MatchMind CS2 v8.0`** (**`۴۷ / ۴۷ ✅ — ۱۰۰٪`**) نیز در [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) بایگانی شده است.  
+> **زیرسندهای تکمیل‌شدهٔ اخیر:** [`docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) (**`۱۶ / ۱۶ ✅`**) · [`docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md)  
+> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v215`** ([`public/sw.js`](./public/sw.js))  
+> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.1.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `STRAT_COMPILER_VERSION = '1.4.0'`
 
 ---
 
-## ۱. خلاصهٔ آخرین دستاوردهای تکمیل‌شده (`v8.0 — ۴۷ / ۴۷ ✅`)
+## ۱. خلاصهٔ آخرین دستاوردهای تکمیل‌شده (`v8.1 — ۱۶ / ۱۶ ✅` و `v8.0 — ۴۷ / ۴۷ ✅`)
 
-1. **پایه‌گذاری صحنهٔ واقعی و تبدیل مختصات سمت سرور (فاز ۱ — `۱۱ / ۱۱ ✅`):**
-   - مختصات `radar_1024` (`[0..1024]`) بدون هیچ مختصات خام در `queries.js`، پیوست `inventory` بدون توهم (`null`)، تفکیک سخت طبقات `upper/lower` در مپ‌های چندطبقه، کاتالوگ ۱۷۱ کال‌آوت در ۹ مپ (`callout-catalog.js`)، و گارد عددی بدون `clampCoord` در `registry.js`.
-2. **اعتبارسنج فضایی `Nav-Grid`، مسیریابی `A*` و گارد دارایی (فاز ۲ — `۷ / ۷ ✅`):**
-   - اتصال کامل `tactical_nav.mjs` در `spatial-validator.js`، اسنپ هوشمند نقاط نزدیک دیوار با ثبت `snappedItems[]`، مسیریابی `A*` + هموارسازی `RDP` ضدبرش گوشه، پورتال‌های `de_nuke/train/vertigo`، خط دید ضددیوار (`occlusion_walls`) و جلوگیری قطعی از تجویز بی‌صدای نارنجک ناموجود.
-3. **اسکیمای `v2.1`، ابزار معنایی و کامپایلر قطعی تخته تاکتیک (فاز ۳ — `۱۰ / ۱۰ ✅`):**
-   - تکامل `strat.schema.v2.json` با `coaching_summary`، `grounding_report` و فرادادهٔ گام‌به‌گام (`step_order 1..10`، `reason`، `callout_anchor`)، بازطراحی `draw_strat_diagram` بر پایهٔ `actions[]` بدون مختصات خام، و کامپایلر قطعی `strat-compiler.js` همراه `ownership-guard.js`.
-4. **پایپ‌لاین مربی هوشمند، خوداصلاحی و مستر پرامپت `v8.0.0` (فاز ۴ — `۸ / ۸ ✅`):**
-   - تشخیص `wantsVisualCoaching`، افزایش پویای سقف ابزارها به ۴ گام و `thinking_level: 'low'` در حالت تصویری، حلقهٔ `Self-Correction` یک‌باره روی خطاهای فضایی/دارایی، مستر پرامپت `v8.0.0` و تزریق فشردهٔ `callout_catalog` بدون نشت کلاب ۵v۵.
-5. **رابط کاربری توضیحی، انتقال بدون افت و ممیزی زنده (فاز ۵ — `۱۱ / ۱۱ ✅`):**
-   - کارت توضیحی سه‌بخشی روی چت (`coach-actions.js`)، رندر نشان‌های `①..⑩` روی SVG و Canvas 2D همراه فوتر دوزبانهٔ PNG، انتقال بدون افت `v2.1` به تخته تاکتیک با پنل گام‌های `①..⑩` و هایلایت دوطرفه، بنر `grounding_report` و ذخیرهٔ کامل در Drive (`strats.json`)، و ممیزی زنده روی دموهای واقعی `Anubis`، `Nuke`، `Inferno`، `Dust2` و `Mirage`.
+### دستاوردهای زیرسند `v8.1` (`۱۶ / ۱۶ ✅` — یکپارچگی بازسازی صحنه، موجودی واقعی و اصلاح تخته تاکتیک)
+1. **دادهٔ واقعی دمو و پل سبک `incident_frame` (فاز ۱ — `۳ / ۳ ✅`):**
+   - نگهداری موجودی تمام بازیکنان زنده در تیک مرگ (`alive_inventories_at_death` و `support_teammate_ids` در `node_pipeline.mjs`)، استخراج برش سبک `incidentFrame` (`[tick-3s..tick+1s]`, `<= 16` بازیکن، `<= 64 KB`) از `replay.bin.gz` در مرورگر (`matches.js` + `input-guard.js`)، و افزودن پرچم‌های صداقت داده (`frame_source`, `inventory_scope`).
+2. **بازسازی دقیق و فیلتر سخت `Before` (فاز ۲ — `۳ / ۳ ✅`):**
+   - اولویت اول `incident_frame` و فیلتر `selectSceneInvolvedPlayers()` (فقط بازیکنان درگیر و هم‌طبقه بدون بازیکنان دورِ آن سوی مپ)، فیلتر زمانی/فضایی و طبقه‌ای سخت یوتیلیتی (ممنوعیت مطلق دامپ کل راند وقتی `anchorTick === null`، حذف فلش/HE منقضی‌شده و جداسازی طبقات `upper/lower`) و الصاق اجباری `side`, `actor_id`, `display_name`, `role_tag`, `level`, `inventory`.
+3. **کامپایلر واحد `After`، قید موجودی و قفل اعداد (فاز ۳ — `۴ / ۴ ✅`):**
+   - یکپارچه‌سازی `enrichCompiledSuggestedScene` درون `strat-compiler.js` (مدل Delta روی `Before`)، گارد سخت **`Strict Actual-Inventory-Only`** بدون `template_requires_buy` در صحنهٔ پایه‌گذاری‌شده، `hold_angle` تهدیدمحور + مسیر اجباری `A*`، قفل سروری نام بازیکن/کال‌آوت/فیزیک (`225/250 u/s`) در مراحل اجرا، حذف `beforeElements` آزاد LLM و ارتقای مستر پرامپت به **`8.1.0`**.
+4. **یکپارچگی کلاینت، UI تمام‌صفحه `RTL/LTR` و آیکون‌های تخصصی (فاز ۴ — `۳ / ۳ ✅`):**
+   - مرجع واحد قرارداد سرور در `coach-actions.js` و حذف fallback خطرناک تیم در `strat-board.js` (`MISSING_TOKEN_SIDE`)، حذف دکمهٔ تکراری لبه، نوار غیرمتداخل `.sb-fs-stage-hud` در `fa/RTL` و `en/LTR` و بج رنگی/لینک دوطرفهٔ بازیگر در مراحل اجرا، و بازطراحی ۱۲ آیکون تخصصی `SVG` نوار ابزار.
+5. **رگرسیون طلایی `Nuke R6`، گیت کامل و بایگانی (فاز ۵ — `۳ / ۳ ✅`):**
+   - ساخت تست یکپارچهٔ `v8_1_incident_scene_integrity_test.mjs` (`Nuke R6`, `Anubis`, `Mirage OT`) همراه قفل `Regression [186]` در `smoke_contract_test.mjs`، ارتقای سرویس‌ورکر به **`cs2-lobby-pwa-v215`** (`95` دارایی، پوشش ۱۰۰٪)، عبور کامل گیت و بایگانی اسناد `v8.1`.
+
+### دستاوردهای مبنای `v8.0` (`۴۷ / ۴۷ ✅` — آرشیو در `docs/archive/STATUS_V8.md`)
+- پایه‌گذاری مختصات رادار `radar_1024` (`[0..1024]`) و کاتالوگ `171` زون، اتصال `Nav-Grid + A*` (`tactical_nav.mjs`) با `occlusion_walls` و گارد دارایی، اسکیمای `strat.schema.v2` (`v2.1`) و کامپایلر `actions[]`، حلقهٔ `Self-Correction` مربی تصویری و انتقال بدون افت روی کارت چت، تخته تاکتیک و PNG.
 
 ---
 
 ## ۲. آخرین وضعیت گیت تأیید و سلامت پروژه
 
-- **`npm run i18n:check`:** عبور کامل (`fa=3555 / en=3555` در `57` فضای نام · `541` ارجاع HTML · سرور `217/217` · `0` فارسی در `en`) ✅
-- **`npm run build` و `npm run lint`:** عبور کامل (`148` فایل JS بدون خطای سینتکس + `eslint firestore.rules`) ✅
-- **`smoke_contract_test.mjs --strict`:** **`254 / 254`** ✅
+- **`npm run i18n:check`:** عبور کامل (`fa=3573 / en=3573` در `57` فضای نام · `541` ارجاع HTML · سرور `222/222` · `0` فارسی در `en`) ✅
+- **`npm run build` و `npm run lint`:** عبور کامل (`149` فایل JS بدون خطای سینتکس + `eslint firestore.rules`) ✅
+- **`smoke_contract_test.mjs --strict`:** **`255 / 255`** (شامل رگرسیون `[186]` برای `v8.1`) ✅
 - **`security_redteam_test.mjs --strict`:** **`43 / 43`** (`0 FINDINGS` در `RT-1..RT-10`) ✅
-- **بسته‌های تخصصی `v8.0` و قوانین Firestore:**
-  - `v8_scene_grounding_test.mjs` (**`8/8`** ✅) · `v8_spatial_validator_test.mjs` (**`11/11`** ✅) · `v8_strat_compiler_test.mjs` (**`9/9`** ✅)
-  - `v8_visual_coach_audit_test.mjs` (**`9/9`** روی دموهای واقعی ✅) · `coach_prompt_golden_test.mjs` (**`11/11`** ✅)
+- **بسته‌های تخصصی `v8.1`، `v8.0` و قوانین Firestore:**
+  - `v8_1_incident_scene_integrity_test.mjs` (**`7/7`** ✅) · `v8_1_incident_frame_test.mjs` (**`7/7`** ✅)
+  - `v8_scene_grounding_test.mjs` (**`12/12`** ✅) · `v8_spatial_validator_test.mjs` (**`13/13`** ✅) · `v8_strat_compiler_test.mjs` (**`13/13`** ✅)
+  - `v8_handoff_wiring_test.mjs` (**`6/6`** ✅) · `strat_fullscreen_test.mjs` (**`6/6`** ✅) · `coach_strat_before_after_test.mjs` (**`8/8`** ✅)
+  - `coach_master_prompt_test.mjs` (**`10/10`** ✅) · `coach_prompt_golden_test.mjs` (**`11/11`** ✅) · `v8_visual_coach_audit_test.mjs` (`9/9` هنگام حضور `fixtures/raw/`)
   - `strat_phase5_security_contract_test.mjs` (**`7/7`** ✅) · `strat_schema_v2_test.mjs` (**`7/7`** ✅) · `bun test firestore.rules.test.ts` (**`14/14`**, `257 expect()` ✅)
 - **بسته‌های رگرسیون کالیبراسیون و پایپ‌لاین:**
   - `tactical_nav_test.mjs` (**`23/23`** ✅) · `nav_all_maps_test.mjs` (**`11/11`**, `45` مسیر، `55,618 B` ✅) · `v7_verdict_calibration_test.mjs` (**`11/11`** ✅)
@@ -43,6 +49,7 @@
 
 | نسخه | وضعیت | سند آرشیو | اسناد مشخصات مکمل |
 | :---: | :---: | :--- | :--- |
+| **`v8.1`** | **`۱۶ / ۱۶ ✅`** | [`docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) | [`docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md) · `v8_1_incident_scene_integrity_test.mjs` · `v8_1_incident_frame_test.mjs` |
 | **`v8.0`** | **`۴۷ / ۴۷ ✅`** | [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) | [`docs/archive/V8_PHASE1..5_*_SPEC.md`](./docs/archive/) · [`v8_visual_coach_audit_test.mjs`](./demo-extractor/tests/v8_visual_coach_audit_test.mjs) |
 | **`v7.1`** | **`۱۱ / ۱۱ ✅`** | [`docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md`](./docs/archive/V7_1_SPATIAL_NAV_GRID_SPEC.md) | `demo-extractor/data/nav_grids/*.json` (`9` مپ، `55,618 B`) · `nav_all_maps_test.mjs` · `tactical_nav_test.mjs` |
 | **`v7.0`** | **`۴۲ / ۴۲ ✅`** | [`docs/archive/STATUS_V7.md`](./docs/archive/STATUS_V7.md) | [`docs/archive/V7_PHASE1..5_*_SPEC.md`](./docs/archive/) (مرجع Golden Set: [`docs/AUDIT_NUKE_ANUBIS.md`](./docs/AUDIT_NUKE_ANUBIS.md)) |

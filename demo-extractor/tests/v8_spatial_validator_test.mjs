@@ -43,6 +43,9 @@ import {
   UTILITY_LANDING_SNAP_RADIUS_PX,
   checkUtilityInventoryFeasibility,
   createEmptyGroundingReport,
+  doesSegmentCrossBlockingWall,
+  findFirstClearWaypointAlongPath,
+  resolveChokePointById,
   simplifyPolylineRdp,
   validateMovePlayerElement,
   validateSightlineConeElement,
@@ -528,6 +531,89 @@ export function runV8SpatialValidatorTests() {
     assert.equal(nullHpRes.ok, true);
 
     return `rot=${longMove.est_travel_sec}s, mirDist=${mirPair.distPx}px, warnings=${report.warnings.length}`;
+  });
+
+  // 12. v8.1 Action 8.1.8 — Strict Actual-Inventory-Only Guard (per-actor, victim_only & grounded template block)
+  check('12. v8.1 Strict Actual-Inventory-Only: per-actor, victim_only & grounded template block', () => {
+    const report = createEmptyGroundingReport();
+    const groundedAllAlive = {
+      available: true,
+      inventory_scope: 'all_alive',
+      focusPlayerId: 'p_t1',
+      focusSlot: 'T1',
+      focusInventory: { has_smoke: 1, has_flash: 0, has_molotov: 0, has_he: 0, source: 'snapshot' },
+      focusPlayer: { actor_id: 'p_t1', slotLabel: 'T1', side: 'T', hp: 100, isFocus: true, inventory: { has_smoke: 1, has_flash: 0, has_molotov: 0, has_he: 0, source: 'snapshot' } },
+      players: [
+        { actor_id: 'p_t1', slotLabel: 'T1', side: 'T', hp: 100, isFocus: true, inventory: { has_smoke: 1, has_flash: 0, has_molotov: 0, has_he: 0, source: 'snapshot' } },
+        { actor_id: 'p_t2', slotLabel: 'T2', side: 'T', hp: 100, isFocus: false, inventory: { has_smoke: 0, has_flash: 1, has_molotov: 0, has_he: 0, source: 'snapshot' } },
+      ],
+    };
+
+    const batch = validateSpatialElements(
+      'de_inferno',
+      [
+        { id: 't1_fl_no', kind: 'utility_vector', grenade: 'flash', actor_id: 'p_t1', actorLabel: 'T1', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+        { id: 't2_fl_1', kind: 'utility_vector', grenade: 'flash', actor_id: 'p_t2', actorLabel: 'T2', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+        { id: 't2_fl_2', kind: 'utility_vector', grenade: 'flash', actor_id: 'p_t2', actorLabel: 'T2', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+        { id: 't1_sm_tpl', kind: 'utility_vector', grenade: 'flash', mode: 'next_round_template', actor_id: 'p_t1', actorLabel: 'T1', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+      ],
+      { report, groundedBefore: groundedAllAlive }
+    );
+    assert.equal(batch.accepted.length, 1);
+    assert.equal(batch.accepted[0].id, 't2_fl_1');
+    assert.equal(batch.accepted[0].inventory_check, 'verified');
+    assert.equal(batch.rejected.length, 3);
+    assert.equal(batch.rejected.every((r) => r.code === SPATIAL_ERROR_CODES.UTILITY_NOT_IN_INVENTORY), true);
+
+    // Legacy victim_only demo: teammate T2 MUST be rejected with UTILITY_INVENTORY_UNVERIFIED_BLOCKED; victim T1 checked against kill_snapshot
+    const groundedVictimOnly = {
+      available: true,
+      inventory_scope: 'victim_only',
+      focusPlayerId: 'p_v',
+      focusSlot: 'T1',
+      focusInventory: { has_smoke: 0, has_flash: 1, has_molotov: 0, has_he: 0, source: 'kill_snapshot' },
+      focusPlayer: { actor_id: 'p_v', slotLabel: 'T1', side: 'T', hp: 100, isFocus: true, inventory: { has_smoke: 0, has_flash: 1, has_molotov: 0, has_he: 0, source: 'kill_snapshot' } },
+      players: [
+        { actor_id: 'p_v', slotLabel: 'T1', side: 'T', hp: 100, isFocus: true, inventory: { has_smoke: 0, has_flash: 1, has_molotov: 0, has_he: 0, source: 'kill_snapshot' } },
+        { actor_id: 'p_mate', slotLabel: 'T2', side: 'T', hp: 100, isFocus: false, inventory: null },
+      ],
+    };
+    const vBatch = validateSpatialElements(
+      'de_inferno',
+      [
+        { id: 'mate_fl', kind: 'utility_vector', grenade: 'flash', actor_id: 'p_mate', actorLabel: 'T2', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+        { id: 'v_sm', kind: 'utility_vector', grenade: 'smoke', actor_id: 'p_v', actorLabel: 'T1', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 560, y: 400 }, level: 'upper' },
+        { id: 'v_fl', kind: 'utility_vector', grenade: 'flash', actor_id: 'p_v', actorLabel: 'T1', side: 'T', origin: { x: 492, y: 432 }, landing: { x: 540, y: 410 }, level: 'upper' },
+      ],
+      { report: createEmptyGroundingReport(), groundedBefore: groundedVictimOnly }
+    );
+    assert.equal(vBatch.accepted.length, 1);
+    assert.equal(vBatch.accepted[0].id, 'v_fl');
+    const mateRej = vBatch.rejected.find((r) => r.id === 'mate_fl');
+    const vSmRej = vBatch.rejected.find((r) => r.id === 'v_sm');
+    assert.equal(mateRej?.code, SPATIAL_ERROR_CODES.UTILITY_INVENTORY_UNVERIFIED_BLOCKED);
+    assert.equal(vSmRej?.code, SPATIAL_ERROR_CODES.UTILITY_NOT_IN_INVENTORY);
+
+    return 'per-actor + victim_only + grounded template blocked';
+  });
+
+  // 13. v8.1 Action 8.1.9 — Choke lookup, blocking wall check & A* opening redirection
+  check('13. v8.1 Action 8.1.9: resolveChokePointById, occlusion wall check & A* opening waypoint', () => {
+    const sq = resolveChokePointById('de_nuke', 'nuke_upper_squeaky', 'upper');
+    assert.ok(sq && sq.id === 'nuke_upper_squeaky' && sq.level === 'upper');
+    assert.equal(resolveChokePointById('de_nuke', 'does_not_exist'), null);
+
+    const wallHit = doesSegmentCrossBlockingWall('de_nuke', { x: 530, y: 486 }, { x: 530, y: 520 }, 'upper', { forSight: true });
+    assert.ok(wallHit && wallHit.wallId === 'nuke_wall_hut_lobby_north');
+
+    const opening = findFirstClearWaypointAlongPath('de_nuke', { x: 530, y: 486 }, { x: 530, y: 520 }, 'upper');
+    assert.ok(opening && opening.viaAStar && opening.point);
+    assert.equal(
+      doesSegmentCrossBlockingWall('de_nuke', { x: 530, y: 486 }, opening.point, 'upper', { forSight: true, marginPx: 1 }),
+      null,
+      'A* opening waypoint must have clear line-of-sight'
+    );
+    return `wall=${wallHit.wallId}, opening=(${opening.point.x},${opening.point.y})`;
   });
 
   console.log(`RESULT: PASSED (${results.length} passed, 0 failed)`);

@@ -20,8 +20,19 @@ import {
   compactTokenInventory,
   resolveSceneMapMeta,
 } from './scene-grounding.js';
-import { resolveAngleDegBetweenPoints, resolveCalloutAnchor } from './callout-catalog.js';
-import { MAX_GROUNDING_WARNINGS, UTILITY_MODES, validateSpatialElements } from './spatial-validator.js';
+import { getMapCalloutEntries, resolveAngleDegBetweenPoints, resolveCalloutAnchor } from './callout-catalog.js';
+import {
+  MAX_GROUNDING_WARNINGS,
+  SIGHTLINE_IMMEDIATE_BLOCK_PX,
+  SPATIAL_ERROR_CODES,
+  SPATIAL_WARNING_CODES,
+  UTILITY_MODES,
+  doesSegmentCrossBlockingWall,
+  findFirstClearWaypointAlongPath,
+  resolveChokePointById,
+  validateSpatialElements,
+} from './spatial-validator.js';
+import { normalizeServerLocale, tServer } from '../../locales/registry.js';
 import {
   DEFAULT_STRAT_LAYER_VISIBILITY,
   STRAT_LIMITS,
@@ -30,8 +41,15 @@ import {
   sanitizeStratCoachingSummary,
   sanitizeStratGroundingReport,
 } from '../../../demo-extractor/strat_schema_v2.mjs';
+import { UNITS_PER_METER, loadMapTactics } from '../../../demo-extractor/tactical_geometry.mjs';
+import { DEFAULT_COMBAT_SPEED_U_PER_S } from '../../../demo-extractor/tactical_nav.mjs';
 
-export const STRAT_COMPILER_VERSION = '1.1.0';
+export const STRAT_COMPILER_VERSION = '1.4.0';
+
+const CS2_MAX_SPRINT_SPEED_U_PER_S = 250.0;
+const CS2_MIN_ACCEL_REACTION_SEC = 0.16;
+const DEFAULT_FALLBACK_RADAR_SCALE = 5.0;
+const STEP_TELEMETRY_LOCKED_WARNING = 'STEP_TELEMETRY_LOCKED';
 
 const DEFAULT_SIGHTLINE_FOV_DEG = 45;
 const MIN_SIGHTLINE_LENGTH_PX = 80;
@@ -47,6 +65,283 @@ function toFiniteNumber(val) {
 
 function round1(n) {
   return Math.round(n * 10) / 10;
+}
+
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function normalizeAsciiDigits(str) {
+  return String(str || '')
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/٫/g, '.');
+}
+
+function getMapRadarScale(mapName) {
+  try {
+    const tactics = loadMapTactics(mapName);
+    const scale = Number(tactics?.radar_meta?.scale);
+    if (Number.isFinite(scale) && scale > 0) return scale;
+  } catch {
+    // Fallback below when tactics JSON is unavailable
+  }
+  return DEFAULT_FALLBACK_RADAR_SCALE;
+}
+
+function computeLockedMoveTelemetry(el, mapName) {
+  const scale = getMapRadarScale(mapName);
+  const rawPts = Array.isArray(el?.points) && el.points.length >= 2
+    ? el.points
+    : [
+        { x: el?.fromX, y: el?.fromY },
+        { x: el?.toX, y: el?.toY },
+      ];
+  const pts = rawPts.filter((pt) => pt && toFiniteNumber(pt.x) !== null && toFiniteNumber(pt.y) !== null);
+  if (pts.length < 2) {
+    return { distance_m: null, walkable_path_m: null, travel_sec: null };
+  }
+  const start = pts[0];
+  const end = pts[pts.length - 1];
+  const straightPx = Math.hypot(end.x - start.x, end.y - start.y);
+  const distanceM = Math.max(0, Math.min(200, round1((straightPx * scale) / UNITS_PER_METER)));
+
+  let polyPx = 0;
+  for (let i = 1; i < pts.length; i += 1) {
+    polyPx += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  const polyM = (polyPx * scale) / UNITS_PER_METER;
+  const validatorPathM = toFiniteNumber(el?.path_m);
+  const walkableM = Math.max(
+    distanceM,
+    Math.min(300, round1(validatorPathM !== null && validatorPathM > 0 ? Math.max(validatorPathM, polyM) : polyM))
+  );
+
+  const combatSec = (walkableM * UNITS_PER_METER) / DEFAULT_COMBAT_SPEED_U_PER_S;
+  const sprintFloorSec = walkableM >= 0.5
+    ? (walkableM * UNITS_PER_METER) / CS2_MAX_SPRINT_SPEED_U_PER_S + CS2_MIN_ACCEL_REACTION_SEC
+    : 0;
+  const validatorSec = toFiniteNumber(el?.est_travel_sec);
+  const rawSec = Math.max(validatorSec !== null && validatorSec > 0 ? validatorSec : 0, combatSec, sprintFloorSec);
+  const travelSec = Math.max(0, Math.min(60, Math.ceil(rawSec * 100) / 100));
+
+  return {
+    distance_m: distanceM,
+    walkable_path_m: walkableM,
+    travel_sec: round2(travelSec),
+  };
+}
+
+function resolveLockedActorIdentity(el, groundedPlayers = [], defaultSide = 'T') {
+  const safePlayers = Array.isArray(groundedPlayers) ? groundedPlayers : [];
+  const side = normalizeSide(el?.side, defaultSide);
+  const lookupSlot = String(el?.actor_id || el?.actorSlot || el?.actorLabel || el?.label || '').trim().toUpperCase();
+  const lookupId = String(el?.player_id || el?.playerId || '').trim().toLowerCase();
+  const lookupName = String(el?.display_name || el?.player_label || '').trim().toLowerCase();
+
+  const matched = safePlayers.find((p) => {
+    if (!p) return false;
+    if (lookupSlot && String(p.slotLabel || '').trim().toUpperCase() === lookupSlot) return true;
+    if (lookupId && String(p.playerId || '').trim().toLowerCase() === lookupId) return true;
+    if (lookupName && String(p.displayName || '').trim().toLowerCase() === lookupName) return true;
+    return false;
+  }) || null;
+
+  const actorLabelRaw = matched?.slotLabel || el?.actor_label || el?.actorSlot || el?.actorLabel || el?.label || `${side}1`;
+  const actorLabel = sanitizeShortLabel(String(actorLabelRaw), 24) || `${side}1`;
+  const actorId = sanitizeShortLabel(String(matched?.playerId || el?.player_id || el?.actor_id || matched?.slotLabel || actorLabel), 64) || actorLabel;
+  const displayName = sanitizeShortLabel(String(matched?.displayName || el?.display_name || el?.player_label || actorLabel), 32) || actorLabel;
+  return {
+    actor_id: actorId,
+    actor_label: actorLabel,
+    display_name: displayName,
+    side: matched?.side || side,
+  };
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function minRealisticSecForMeters(meters) {
+  if (!Number.isFinite(meters) || meters <= 0) return 0;
+  return ((meters * UNITS_PER_METER) / CS2_MAX_SPRINT_SPEED_U_PER_S) + (meters >= 0.5 ? CS2_MIN_ACCEL_REACTION_SEC : 0);
+}
+
+/**
+ * Rewrites physically impossible distance/time claims (e.g., "3m / 0.5s") and
+ * contradictory map callout names (e.g., "Hut" in a grounded "Trophy" step)
+ * using server-verified A* telemetry and callout catalog entries.
+ */
+function lockTelemetryClaimsInText(text, {
+  mapSlug = '',
+  level = null,
+  distance_m = null,
+  walkable_path_m = null,
+  travel_sec = null,
+  callout_anchor = '',
+  allowedCallouts = [],
+  hasGroundedCallout = false,
+} = {}) {
+  if (typeof text !== 'string' || !text.trim()) {
+    return { text: typeof text === 'string' ? text : '', locked: false };
+  }
+
+  let out = text;
+  let locked = false;
+
+  // 1. Distance + travel-time pairs: "3m / 0.5s", "3 m in 0.4s", "3m (0.5s)", "۳ متر در ۰.۵ ثانیه"
+  const pairRe = /([0-9\u06F0-\u06F9]+(?:[.,٫][0-9\u06F0-\u06F9]+)?)\s*(m|meters?|متر)\s*(?:\/|\(|-|in|در|با)\s*([0-9\u06F0-\u06F9]+(?:[.,٫][0-9\u06F0-\u06F9]+)?)\s*(s|sec|seconds?|ثانیه)(\)?)/gi;
+  out = out.replace(pairRe, (fullMatch, rawDist, distUnit, rawTime, timeUnit, closeParen) => {
+    const claimedDist = Number(normalizeAsciiDigits(rawDist).replace(',', '.'));
+    const claimedSec = Number(normalizeAsciiDigits(rawTime).replace(',', '.'));
+    if (!Number.isFinite(claimedDist) || !Number.isFinite(claimedSec) || claimedDist <= 0 || claimedSec < 0) {
+      return fullMatch;
+    }
+
+    const minPossible = minRealisticSecForMeters(claimedDist);
+    const impossible = claimedSec + 0.001 < minPossible;
+    const hasVerified = walkable_path_m !== null && travel_sec !== null && walkable_path_m >= 0 && travel_sec >= 0;
+    const contradictsVerified = hasVerified && (
+      (walkable_path_m >= 0.5 && Math.abs(claimedDist - walkable_path_m) / Math.max(walkable_path_m, 1) > 0.4) ||
+      (travel_sec >= 0.3 && Math.abs(claimedSec - travel_sec) / Math.max(travel_sec, 0.5) > 0.4)
+    );
+
+    if (!impossible && !contradictsVerified) return fullMatch;
+
+    locked = true;
+    const lockedDist = hasVerified ? walkable_path_m : claimedDist;
+    const lockedSec = hasVerified
+      ? Math.max(travel_sec, round2(minRealisticSecForMeters(lockedDist)))
+      : round2(minPossible);
+    const isFa = distUnit === 'متر' || timeUnit === 'ثانیه';
+    if (isFa) {
+      return `${lockedDist.toFixed(1)} متر در ${lockedSec.toFixed(2)} ثانیه${closeParen || ''}`;
+    }
+    return `${lockedDist.toFixed(1)}m / ${lockedSec.toFixed(2)}s${closeParen || ''}`;
+  });
+
+  // 2. Contradictory callout names on grounded scenes (e.g. mentioning "Hut" in a grounded "Trophy" step)
+  const cleanAnchor = typeof callout_anchor === 'string' ? callout_anchor.trim() : '';
+  if (hasGroundedCallout && cleanAnchor && mapSlug) {
+    const allowedNorms = new Set(
+      [cleanAnchor, ...(Array.isArray(allowedCallouts) ? allowedCallouts : [])]
+        .filter((s) => typeof s === 'string' && s.trim())
+        .map((s) => s.trim().toLowerCase())
+    );
+    const anchorLower = cleanAnchor.toLowerCase();
+    const entries = getMapCalloutEntries(mapSlug, level || null) || [];
+    const seenNorms = new Set();
+    const sorted = entries
+      .filter((e) => e && typeof e.name === 'string' && e.name.trim().length >= 3)
+      .filter((e) => {
+        const n = e.name.trim().toLowerCase();
+        if (seenNorms.has(n)) return false;
+        seenNorms.add(n);
+        if (allowedNorms.has(n)) return false;
+        if (anchorLower.includes(n) || n.includes(anchorLower)) return false;
+        // Skip overly generic single tokens that appear in normal prose
+        if (['top', 'mid', 'main', 'door', 'wall', 'box', 'long', 'back', 'side', 'left', 'right', 'lower', 'upper'].includes(n)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.name.length - a.name.length);
+
+    for (const entry of sorted) {
+      const re = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(entry.name.trim())}(?![A-Za-z0-9_])`, 'gi');
+      if (re.test(out)) {
+        out = out.replace(re, cleanAnchor);
+        locked = true;
+      }
+    }
+  }
+
+  return { text: out, locked };
+}
+
+function normalizeStepKind(rawKind) {
+  const k = String(rawKind || '').trim().toLowerCase();
+  if (k === 'move_player' || k === 'arrow') return 'move_player';
+  if (k === 'utility_vector' || k === 'throw_utility') return 'throw_utility';
+  if (k === 'sightline_cone' || k === 'hold_angle') return 'hold_angle';
+  return 'place_marker';
+}
+
+function buildLockedCoachingSteps(acceptedElements, {
+  groundedBefore = null,
+  mapInfo = null,
+  defaultSide = 'T',
+  effectiveLevel = 'upper',
+  pushWarning = () => {},
+} = {}) {
+  const groundedPlayers = Array.isArray(groundedBefore?.players) ? groundedBefore.players : [];
+  const hasGroundedScene = Boolean(groundedBefore?.available === true);
+  const mapSlug = mapInfo?.mapSlug || '';
+  const mapName = mapInfo?.mapName || '';
+  const steps = [];
+
+  for (let i = 0; i < acceptedElements.length && steps.length < 12; i += 1) {
+    const el = acceptedElements[i];
+    if (!el || typeof el !== 'object') continue;
+    const stepOrder = Number.isInteger(el.step_order) && el.step_order >= 1 && el.step_order <= STRAT_LIMITS.maxStepOrder
+      ? el.step_order
+      : i + 1;
+    const kind = normalizeStepKind(el.kind || el.type);
+    const identity = resolveLockedActorIdentity(el, groundedPlayers, defaultSide);
+    const stepLevel = mapInfo?.isMultiLevel ? (normalizeLevel(el.level) || effectiveLevel) : 'upper';
+
+    const calloutAnchor = sanitizeShortLabel(
+      el.callout_anchor || el.toCallout || el.aimAtCallout || el.fromCallout || '',
+      STRAT_LIMITS.maxCalloutAnchorLen
+    );
+
+    const step = {
+      step_order: stepOrder,
+      kind,
+      actor_id: identity.actor_id,
+      actor_label: identity.actor_label,
+      display_name: identity.display_name,
+      side: identity.side,
+      ...(calloutAnchor ? { callout_anchor: calloutAnchor } : {}),
+    };
+
+    if (kind === 'move_player') {
+      const tel = computeLockedMoveTelemetry(el, mapName);
+      if (tel.distance_m !== null) step.distance_m = tel.distance_m;
+      if (tel.walkable_path_m !== null) step.walkable_path_m = tel.walkable_path_m;
+      if (tel.travel_sec !== null) step.travel_sec = tel.travel_sec;
+    }
+
+    if (typeof el.reason === 'string' && el.reason.trim()) {
+      const allowedCallouts = [
+        calloutAnchor,
+        el.fromCallout,
+        el.toCallout,
+        el.aimAtCallout,
+      ].filter(Boolean);
+      const lockedReason = lockTelemetryClaimsInText(el.reason, {
+        mapSlug,
+        level: stepLevel,
+        distance_m: step.distance_m ?? null,
+        walkable_path_m: step.walkable_path_m ?? null,
+        travel_sec: step.travel_sec ?? null,
+        callout_anchor: calloutAnchor,
+        allowedCallouts,
+        hasGroundedCallout: hasGroundedScene && Boolean(calloutAnchor),
+      });
+      if (lockedReason.locked) {
+        pushWarning(STEP_TELEMETRY_LOCKED_WARNING);
+        el.reason = lockedReason.text;
+      }
+      const cleanReason = sanitizeShortLabel(lockedReason.text, STRAT_LIMITS.maxReasonLen);
+      if (cleanReason) step.reason = cleanReason;
+    }
+
+    steps.push(step);
+  }
+
+  return steps;
 }
 
 function normalizeLevel(lvl) {
@@ -138,6 +433,30 @@ export function resolveActorFromBefore(groundedBefore, actorLabel, side = null, 
   }
 
   return null;
+}
+
+/**
+ * Action 8.1.9: Resolves a threat/target actor from the grounded `Before` scene by
+ * slotLabel (e.g. CT1), actor_id, playerId, or displayName, preferring opposing-side actors.
+ */
+function resolveThreatActorFromBefore(groundedBefore, targetActorId, actorSide = null) {
+  const players = Array.isArray(groundedBefore?.players) ? groundedBefore.players : [];
+  const key = normalizeActorKey(targetActorId);
+  if (!key || players.length === 0) return null;
+
+  const matchesKey = (p) => {
+    if (!p) return false;
+    return [p.slotLabel, p.actor_id, p.playerId, p.displayName]
+      .map(normalizeActorKey)
+      .some((k) => k && k === key);
+  };
+
+  if (actorSide === 'T' || actorSide === 'CT') {
+    const enemySide = actorSide === 'T' ? 'CT' : 'T';
+    const enemyMatch = players.find((p) => p && p.side === enemySide && matchesKey(p));
+    if (enemyMatch) return enemyMatch;
+  }
+  return players.find(matchesKey) || null;
 }
 
 /**
@@ -391,7 +710,9 @@ export function resolveSemanticActionsToRawElements({
         step_order: step,
         side: actSide,
         actorLabel: act.actorLabel || actor?.slotLabel || `${actSide}1`,
-        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel, actor_id: actor.slotLabel } : {}),
+        ...(actor?.displayName ? { display_name: actor.displayName } : {}),
+        ...(actor?.playerId ? { player_id: actor.playerId } : {}),
         fromX: fromRes.x,
         fromY: fromRes.y,
         toX: toRes.x,
@@ -463,8 +784,10 @@ export function resolveSemanticActionsToRawElements({
         step_order: step,
         side: actSide,
         grenade: act.grenade,
-        ...(act.actorLabel || actor?.slotLabel ? { actorLabel: act.actorLabel || actor.slotLabel } : {}),
-        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        ...(act.actorLabel || actor?.slotLabel ? { actorLabel: act.actorLabel || actor.slotLabel, actor_label: act.actorLabel || actor.slotLabel } : {}),
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel, actor_id: actor.slotLabel } : {}),
+        ...(actor?.playerId ? { player_id: actor.playerId } : {}),
+        ...(actor?.displayName ? { display_name: actor.displayName } : {}),
         ...(actor ? { isFocus: Boolean(actor.isFocus) } : {}),
         ...(act.throwStyle ? { throw_style: act.throwStyle } : {}),
         fromX: fromRes.x,
@@ -511,30 +834,121 @@ export function resolveSemanticActionsToRawElements({
       }
       if (atRes.warning) pushWarning(atRes.warning);
 
-      const aimRes = resolveActionLocation({
-        callout: act.aimAtCallout,
-        x: act.aimAtX,
-        y: act.aimAtY,
-        mapSlug,
-        preferredLevel: atRes.level,
-        isMultiLevel,
-        fallbackPlayer: null,
-      });
-      if (!aimRes.ok) {
+      const hasTargetActorId = typeof act.targetActorId === 'string' && act.targetActorId.trim().length > 0;
+      const hasChokePointId = typeof act.chokePointId === 'string' && act.chokePointId.trim().length > 0;
+      const isGroundedMoment = Boolean(groundedBefore?.available === true);
+
+      let aimRes = null;
+      let resolvedTargetActor = null;
+      let resolvedChoke = null;
+
+      if (hasTargetActorId) {
+        resolvedTargetActor = resolveThreatActorFromBefore(groundedBefore, act.targetActorId, actSide);
+        const tx = toFiniteNumber(resolvedTargetActor?.radarX);
+        const ty = toFiniteNumber(resolvedTargetActor?.radarY);
+        if (!resolvedTargetActor || tx === null || ty === null) {
+          unresolvedActions.push({
+            index: i,
+            step,
+            kind,
+            errorCode: 'UNKNOWN_TARGET_ACTOR',
+            reason: `hold_angle targetActorId "${act.targetActorId.slice(0, 48)}" was not found in the grounded Before scene`,
+          });
+          continue;
+        }
+        aimRes = {
+          ok: true,
+          x: round1(tx),
+          y: round1(ty),
+          level: isMultiLevel ? (normalizeLevel(resolvedTargetActor.level) || atRes.level || baseLevel) : 'upper',
+          callout_anchor: typeof resolvedTargetActor.callout === 'string' && resolvedTargetActor.callout.trim()
+            ? resolvedTargetActor.callout.trim().slice(0, 48)
+            : (resolvedTargetActor.slotLabel || resolvedTargetActor.displayName || null),
+          source: 'target_actor',
+        };
+      } else if (hasChokePointId) {
+        resolvedChoke = resolveChokePointById(mapInfo.mapName, act.chokePointId, atRes.level);
+        if (!resolvedChoke) {
+          unresolvedActions.push({
+            index: i,
+            step,
+            kind,
+            errorCode: 'UNKNOWN_CHOKE_POINT',
+            reason: `hold_angle chokePointId "${act.chokePointId.slice(0, 48)}" does not exist on map "${mapSlug || 'unknown'}"`,
+          });
+          continue;
+        }
+        aimRes = {
+          ok: true,
+          x: resolvedChoke.center.x,
+          y: resolvedChoke.center.y,
+          level: resolvedChoke.level,
+          callout_anchor: resolvedChoke.callout || resolvedChoke.name.slice(0, 48),
+          source: 'choke_point',
+        };
+      } else if (isGroundedMoment) {
         unresolvedActions.push({
           index: i,
           step,
           kind,
-          errorCode: aimRes.errorCode,
-          reason: `hold_angle target unresolved: ${aimRes.reason}`,
+          errorCode: SPATIAL_ERROR_CODES.HOLD_ANGLE_TARGET_REQUIRED,
+          reason: 'Grounded hold_angle requires targetActorId (actual scene threat like CT1) or chokePointId; never aim blindly at a static site center.',
         });
         continue;
+      } else {
+        aimRes = resolveActionLocation({
+          callout: act.aimAtCallout,
+          x: act.aimAtX,
+          y: act.aimAtY,
+          mapSlug,
+          preferredLevel: atRes.level,
+          isMultiLevel,
+          fallbackPlayer: null,
+        });
+        if (!aimRes.ok) {
+          unresolvedActions.push({
+            index: i,
+            step,
+            kind,
+            errorCode: aimRes.errorCode,
+            reason: `hold_angle target unresolved: ${aimRes.reason}`,
+          });
+          continue;
+        }
+        if (aimRes.warning) pushWarning(aimRes.warning);
       }
-      if (aimRes.warning) pushWarning(aimRes.warning);
+
+      const holdLevel = isMultiLevel ? (normalizeLevel(act.level) || atRes.level || baseLevel) : 'upper';
+      let redirectedToOpening = false;
+      let aimTargetPt = { x: aimRes.x, y: aimRes.y, level: aimRes.level || holdLevel };
+
+      // Check blocking occlusion_walls between holding spot and threat/choke; redirect to first clear A* corner/opening
+      const blockingWall = doesSegmentCrossBlockingWall(mapInfo.mapName, atRes, aimTargetPt, holdLevel, {
+        forSight: true,
+        marginPx: 1,
+      });
+      if (blockingWall) {
+        const opening = findFirstClearWaypointAlongPath(mapInfo.mapName, atRes, aimTargetPt, holdLevel);
+        if (opening && opening.point) {
+          aimTargetPt = { x: opening.point.x, y: opening.point.y, level: opening.point.level || holdLevel };
+          if (opening.chokeCallout) aimRes.callout_anchor = opening.chokeCallout;
+          redirectedToOpening = true;
+          pushWarning(SPATIAL_WARNING_CODES.HOLD_ANGLE_REDIRECTED_TO_OPENING);
+        } else if (blockingWall.distPx < SIGHTLINE_IMMEDIATE_BLOCK_PX) {
+          unresolvedActions.push({
+            index: i,
+            step,
+            kind,
+            errorCode: SPATIAL_ERROR_CODES.HOLD_ANGLE_BLOCKED_BY_WALL,
+            reason: `hold_angle line-of-sight is immediately blocked by wall "${blockingWall.wallId}" (${round1(blockingWall.distPx)}px) with no clear A* opening from (${atRes.x}, ${atRes.y}).`,
+          });
+          continue;
+        }
+      }
 
       const angleDeg = resolveAngleDegBetweenPoints(
         { x: atRes.x, y: atRes.y },
-        { x: aimRes.x, y: aimRes.y }
+        { x: aimTargetPt.x, y: aimTargetPt.y }
       );
       if (angleDeg === null) {
         unresolvedActions.push({
@@ -547,7 +961,7 @@ export function resolveSemanticActionsToRawElements({
         continue;
       }
 
-      const rawDist = Math.hypot(aimRes.x - atRes.x, aimRes.y - atRes.y);
+      const rawDist = Math.hypot(aimTargetPt.x - atRes.x, aimTargetPt.y - atRes.y);
       const lengthPx = Number.isFinite(rawDist)
         ? Math.max(MIN_SIGHTLINE_LENGTH_PX, Math.min(MAX_SIGHTLINE_LENGTH_PX, Math.round(rawDist)))
         : DEFAULT_SIGHTLINE_LENGTH_PX;
@@ -558,22 +972,27 @@ export function resolveSemanticActionsToRawElements({
         step_order: step,
         side: actSide,
         actorLabel: act.actorLabel || actor?.slotLabel || `${actSide}1`,
-        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel } : {}),
+        ...(actor?.slotLabel ? { actorSlot: actor.slotLabel, actor_id: actor.slotLabel } : {}),
+        ...(actor?.displayName ? { display_name: actor.displayName } : {}),
+        ...(actor?.playerId ? { player_id: actor.playerId } : {}),
+        ...(resolvedTargetActor?.slotLabel ? { targetActorId: resolvedTargetActor.slotLabel } : {}),
+        ...(resolvedChoke?.id ? { chokePointId: resolvedChoke.id } : {}),
+        ...(redirectedToOpening ? { redirected_to_opening: true } : {}),
         x: atRes.x,
         y: atRes.y,
-        aimAtX: aimRes.x,
-        aimAtY: aimRes.y,
+        aimAtX: aimTargetPt.x,
+        aimAtY: aimTargetPt.y,
         angle_deg: angleDeg,
         fov_deg: toFiniteNumber(act.fovDeg) ?? DEFAULT_SIGHTLINE_FOV_DEG,
         length_px: lengthPx,
-        level: isMultiLevel ? (normalizeLevel(act.level) || atRes.level || baseLevel) : 'upper',
+        level: holdLevel,
         ...(actPhase ? { phase: actPhase } : {}),
         ...(atRes.callout_anchor || aimRes.callout_anchor
           ? { callout_anchor: atRes.callout_anchor || aimRes.callout_anchor }
           : {}),
         ...(aimRes.callout_anchor ? { aimAtCallout: aimRes.callout_anchor } : {}),
         reason: actReason,
-        location_source: `${atRes.source}->${aimRes.source}`,
+        location_source: `${atRes.source}->${aimRes.source}${redirectedToOpening ? ':astar_opening' : ''}`,
       });
       continue;
     }
@@ -815,12 +1234,13 @@ function normalizeLegacyElementsToRaw(elements = [], defaultSide = 'T', defaultL
   return out;
 }
 
-function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, defaultSide, tokenCounter, groundedPlayers = [] }) {
+function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, mapName = '', defaultSide, tokenCounter, groundedPlayers = [] }) {
   const kind = String(el.kind || el.type || '').trim().toLowerCase();
   const level = isMultiLevel ? (normalizeLevel(el.level) || 'upper') : 'upper';
   const side = normalizeSide(el.side, defaultSide);
   const phase = VALID_PHASES_SET.has(el.phase) ? el.phase : undefined;
   const offsetSec = phase ? STRAT_PHASE_DEFAULT_OFFSETS_SEC[phase] : undefined;
+  const identity = resolveLockedActorIdentity(el, groundedPlayers, side);
 
   if (kind === 'move_player') {
     const rawPts = Array.isArray(el.points) && el.points.length >= 2
@@ -838,12 +1258,19 @@ function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, def
       .slice(0, STRAT_LIMITS.maxArrowPoints);
     if (pts.length < 2) return;
 
+    const tel = computeLockedMoveTelemetry({ ...el, points: pts }, mapName);
     const arrow = {
       id: sanitizeIdToken(el.id, `sug_arr_${layers.suggested.length + 1}`),
       kind: 'arrow',
       points: pts,
       color: side === 'CT' ? '#38bdf8' : '#c8f36b',
       level,
+      actor_id: identity.actor_id,
+      actor_label: identity.actor_label,
+      display_name: identity.display_name,
+      ...(tel.distance_m !== null ? { distance_m: tel.distance_m } : {}),
+      ...(tel.walkable_path_m !== null ? { walkable_path_m: tel.walkable_path_m } : {}),
+      ...(tel.travel_sec !== null ? { travel_sec: tel.travel_sec } : {}),
     };
     if (phase) {
       arrow.phase = phase;
@@ -874,6 +1301,9 @@ function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, def
       radius: GRENADE_DEFAULT_RADII[grenade] || 28,
       level,
       side,
+      actor_id: identity.actor_id,
+      actor_label: identity.actor_label,
+      display_name: identity.display_name,
     };
     if (phase) {
       vec.phase = phase;
@@ -908,6 +1338,9 @@ function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, def
       level,
       side,
       color: side === 'CT' ? '#38bdf8' : '#f59e0b',
+      actor_id: identity.actor_id,
+      actor_label: identity.actor_label,
+      display_name: identity.display_name,
     };
     const label = sanitizeShortLabel(el.label || el.aimAtCallout || el.actorLabel || '');
     if (label) cone.label = label;
@@ -1045,7 +1478,11 @@ function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, def
 }
 
 function aggregateInventoryCheck(utilityItems, rejectedReasons) {
-  if (rejectedReasons.some((r) => r.errorCode === 'UTILITY_NOT_IN_INVENTORY')) {
+  if (
+    rejectedReasons.some(
+      (r) => r.errorCode === 'UTILITY_NOT_IN_INVENTORY' || r.errorCode === 'UTILITY_INVENTORY_UNVERIFIED_BLOCKED'
+    )
+  ) {
     const hasVerified = utilityItems.some((u) => u.inventory_check === 'verified');
     return hasVerified ? 'partial' : 'unverified';
   }
@@ -1379,13 +1816,19 @@ export function compileStratDiagramToolCall({
     });
   }
 
-  const validatorMode =
-    String(toolArgs?.mode || '').trim().toLowerCase() === UTILITY_MODES.NEXT_ROUND_TEMPLATE
-      ? UTILITY_MODES.NEXT_ROUND_TEMPLATE
-      : UTILITY_MODES.STRICT_CURRENT_MOMENT;
+  const isGroundedMoment = Boolean(groundedBefore?.available === true);
+  const rawRequestedMode = String(toolArgs?.mode || '').trim().toLowerCase();
+  const isNextRoundTemplate = rawRequestedMode === UTILITY_MODES.NEXT_ROUND_TEMPLATE;
+  // Action 8.1.8 (Product Decision #2): template_requires_buy is DISABLED for grounded current-moment After scenes
+  const strictActualInventoryOnly = isGroundedMoment || !isNextRoundTemplate;
+  const validatorMode = isNextRoundTemplate && !isGroundedMoment
+    ? UTILITY_MODES.NEXT_ROUND_TEMPLATE
+    : UTILITY_MODES.STRICT_CURRENT_MOMENT;
 
   const spatialRes = validateSpatialElements(mapInfo.mapName, rawElements, {
     mode: validatorMode,
+    strictActualInventoryOnly,
+    allowTemplateRequiresBuy: !strictActualInventoryOnly,
     defaultLevel: effectiveLevel,
     groundedBefore,
     focusInventory: groundedBefore?.focusInventory ?? null,
@@ -1428,12 +1871,23 @@ export function compileStratDiagramToolCall({
     dedupePush(layers.sightlines, seenIds, { ...el }, STRAT_LIMITS.maxSightlines);
   }
 
+  // Action 8.1.10 — Build server-locked steps[] with canonical actor identity & CS2 physics telemetry
+  // BEFORE packing layers so rewritten step reasons carry cleanly onto packed elements.
+  const lockedSteps = buildLockedCoachingSteps(spatialRes.accepted, {
+    groundedBefore,
+    mapInfo,
+    defaultSide,
+    effectiveLevel,
+    pushWarning,
+  });
+
   // Pack validated After elements into exact strat.schema.v2 v2.1 layers
   const tokenCounter = { T: 0, CT: 0 };
   const suggestedUtilityStart = layers.utility.length;
   for (const el of spatialRes.accepted) {
     packValidatedElementIntoLayers(el, layers, seenIds, {
       isMultiLevel: mapInfo.isMultiLevel,
+      mapName: mapInfo.mapName,
       defaultSide,
       tokenCounter,
       groundedPlayers: groundedBefore?.players || [],
@@ -1460,16 +1914,65 @@ export function compileStratDiagramToolCall({
         ? 'medium'
         : 'high';
 
+  const primaryMoveStep = lockedSteps.find((s) => s.kind === 'move_player') || null;
+  const primaryAnchor = sanitizeShortLabel(
+    anchor?.callout || groundedBefore?.focusPlayer?.callout || lockedSteps[0]?.callout_anchor || '',
+    STRAT_LIMITS.maxCalloutAnchorLen
+  );
+  const summaryAllowedCallouts = [
+    anchor?.callout,
+    ...((groundedBefore?.players || []).map((p) => p?.callout)),
+    ...spatialRes.accepted.flatMap((el) => [el?.callout_anchor, el?.fromCallout, el?.toCallout, el?.aimAtCallout]),
+  ].filter(Boolean);
+
+  const rawProblemSummary = toolArgs?.problemSummary || '';
+  const rawCorrectionSummary = toolArgs?.correctionSummary || toolArgs?.notes || toolArgs?.title || '';
+  const lockedProblem = lockTelemetryClaimsInText(rawProblemSummary, {
+    mapSlug: mapInfo.mapSlug,
+    level: effectiveLevel,
+    distance_m: primaryMoveStep?.distance_m ?? null,
+    walkable_path_m: primaryMoveStep?.walkable_path_m ?? null,
+    travel_sec: primaryMoveStep?.travel_sec ?? null,
+    callout_anchor: primaryAnchor,
+    allowedCallouts: summaryAllowedCallouts,
+    hasGroundedCallout: Boolean(groundedBefore?.available && primaryAnchor),
+  });
+  const lockedCorrection = lockTelemetryClaimsInText(rawCorrectionSummary, {
+    mapSlug: mapInfo.mapSlug,
+    level: effectiveLevel,
+    distance_m: primaryMoveStep?.distance_m ?? null,
+    walkable_path_m: primaryMoveStep?.walkable_path_m ?? null,
+    travel_sec: primaryMoveStep?.travel_sec ?? null,
+    callout_anchor: primaryAnchor,
+    allowedCallouts: summaryAllowedCallouts,
+    hasGroundedCallout: Boolean(groundedBefore?.available && primaryAnchor),
+  });
+  if (lockedProblem.locked || lockedCorrection.locked) {
+    pushWarning(STEP_TELEMETRY_LOCKED_WARNING);
+  }
+
   const coachingSummary = sanitizeStratCoachingSummary({
-    ...(toolArgs?.problemSummary ? { problem_summary: toolArgs.problemSummary } : {}),
-    ...(toolArgs?.correctionSummary
-      ? { correction_summary: toolArgs.correctionSummary }
-      : (toolArgs?.notes || toolArgs?.title ? { correction_summary: toolArgs.notes || toolArgs.title } : {})),
+    ...(lockedProblem.text ? { problem_summary: lockedProblem.text } : {}),
+    ...(lockedCorrection.text ? { correction_summary: lockedCorrection.text } : {}),
     ...(toolArgs?.expectedOutcome ? { expected_outcome: toolArgs.expectedOutcome } : {}),
     grounding_mode: groundingMode,
     inventory_check: invCheck,
     confidence,
+    ...(lockedSteps.length > 0 ? { steps: lockedSteps } : {}),
   });
+
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const blockedUnverifiedUtil = rejectedReasons.some((r) => r.errorCode === 'UTILITY_INVENTORY_UNVERIFIED_BLOCKED');
+  const blockedMissingUtil = rejectedReasons.some((r) => r.errorCode === 'UTILITY_NOT_IN_INVENTORY');
+  if (blockedUnverifiedUtil) pushWarning('UTILITY_INVENTORY_UNVERIFIED_BLOCKED');
+  if (blockedMissingUtil) pushWarning('UTILITY_NOT_IN_INVENTORY');
+
+  let inventoryNoteText = groundedBefore?.legacy_reason_text || null;
+  if (blockedUnverifiedUtil) {
+    inventoryNoteText = tServer(normLocale, 'sceneInvBlockedUnverified');
+  } else if (blockedMissingUtil) {
+    inventoryNoteText = tServer(normLocale, 'sceneInvBlockedMissing');
+  }
 
   const groundingReport = sanitizeStratGroundingReport({
     snapped_count: Math.min(STRAT_LIMITS.maxGroundingCount, spatialRes.grounding_report?.snapped_count ?? 0),
@@ -1479,7 +1982,7 @@ export function compileStratDiagramToolCall({
     frame_source: groundedBefore?.frame_source || 'none',
     inventory_scope: groundedBefore?.inventory_scope || 'unavailable',
     ...(groundedBefore?.legacy_reason_code ? { legacy_reason_code: groundedBefore.legacy_reason_code } : {}),
-    ...(groundedBefore?.legacy_reason_text ? { inventory_note: groundedBefore.legacy_reason_text } : {}),
+    ...(inventoryNoteText ? { inventory_note: inventoryNoteText } : {}),
   });
 
   const ts = typeof nowIso === 'string' && nowIso.trim() ? nowIso.trim() : new Date().toISOString();

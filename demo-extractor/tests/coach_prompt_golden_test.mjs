@@ -273,7 +273,7 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
   const paFa = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'deep' });
   const paEn = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'player_analysis', responseStyle: 'balanced' });
   check(
-    COACH_MASTER_PROMPT_VERSION === '8.0.0'
+    COACH_MASTER_PROMPT_VERSION === '8.1.0'
       && paFa.includes('roleSummary') && paFa.includes('drillPlan')
       && paEn.includes('roleSummary') && paEn.includes('drillPlan')
       && assertNoSoloClubLeak(`${paFa}\n${paEn}`, { dynamicClubTerms: ['DynamicLeagueClub'] }).ok,
@@ -446,13 +446,17 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
     `leaked=${nukeLeak.leakedTerms.join(',')}`
   );
 
-  // Golden 10: v8.0.0 Visual Coaching Protocol parity, solo_pro isolation & zero Persian in EN prompt
+  // Golden 10: v8.1.0 Visual Coaching Protocol parity, solo_pro isolation & zero Persian in EN prompt
   const chatPromptFaV8 = buildCoachMasterPromptBlock({ locale: 'fa', coachingMode: 'solo_pro', routeKind: 'chat' });
   const chatPromptEnV8 = buildCoachMasterPromptBlock({ locale: 'en', coachingMode: 'solo_pro', routeKind: 'chat' });
   const requiredV8ProtocolTokens = [
-    'Visual Coaching Protocol v8.0',
+    'Visual Coaching Protocol v8.1',
     'sourceAnchor',
     'callout',
+    'beforeElements',
+    'targetActorId',
+    'chokePointId',
+    'pixel-perfect pop-flash',
     'focus_utility_on_hand',
     'fix_current_moment',
     'next_round_template',
@@ -467,13 +471,13 @@ export function runCoachPromptGoldenTests({ quiet = false } = {}) {
   const enLeakV8 = assertNoSoloClubLeak(chatPromptEnV8, { dynamicClubTerms: ['DynamicLeagueClub'] });
   const enHasPersian = /[\u0600-\u06FF]/.test(chatPromptEnV8);
   check(
-    COACH_MASTER_PROMPT_VERSION === '8.0.0'
+    COACH_MASTER_PROMPT_VERSION === '8.1.0'
       && missingFaV8.length === 0
       && missingEnV8.length === 0
       && faLeakV8.ok
       && enLeakV8.ok
       && !enHasPersian,
-    'Golden 10 (v8.0.0 Visual Coaching Protocol): required tokens, solo_pro isolation & zero Persian in EN',
+    'Golden 10 (v8.1.0 Visual Coaching Protocol): required tokens, solo_pro isolation & zero Persian in EN',
     `version=${COACH_MASTER_PROMPT_VERSION}, missingFa=${missingFaV8.join(',')}, missingEn=${missingEnV8.join(',')}, leakFa=${faLeakV8.leakedTerms.join(',')}, leakEn=${enLeakV8.leakedTerms.join(',')}, enHasPersian=${enHasPersian}`
   );
 

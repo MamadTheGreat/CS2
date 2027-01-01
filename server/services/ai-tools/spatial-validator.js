@@ -63,6 +63,9 @@ export const SPATIAL_ERROR_CODES = Object.freeze({
   OFF_MAP_VOID: 'OFF_MAP_VOID',
   UTILITY_OUT_OF_MAP: 'UTILITY_OUT_OF_MAP',
   UTILITY_NOT_IN_INVENTORY: 'UTILITY_NOT_IN_INVENTORY',
+  UTILITY_INVENTORY_UNVERIFIED_BLOCKED: 'UTILITY_INVENTORY_UNVERIFIED_BLOCKED',
+  HOLD_ANGLE_TARGET_REQUIRED: 'HOLD_ANGLE_TARGET_REQUIRED',
+  HOLD_ANGLE_BLOCKED_BY_WALL: 'HOLD_ANGLE_BLOCKED_BY_WALL',
   DEAD_PLAYER_CANNOT_THROW: 'DEAD_PLAYER_CANNOT_THROW',
   UNREACHABLE_PATH: 'UNREACHABLE_PATH',
   INVALID_COORDINATE: 'INVALID_COORDINATE',
@@ -74,6 +77,7 @@ export const SPATIAL_WARNING_CODES = Object.freeze({
   NAV_GRID_UNAVAILABLE: 'NAV_GRID_UNAVAILABLE',
   CROSS_DECK_UTILITY_REVIEW: 'CROSS_DECK_UTILITY_REVIEW',
   SIGHTLINE_BLOCKED_BY_WALL: 'SIGHTLINE_BLOCKED_BY_WALL',
+  HOLD_ANGLE_REDIRECTED_TO_OPENING: 'HOLD_ANGLE_REDIRECTED_TO_OPENING',
   TEMPLATE_REQUIRES_BUY: 'TEMPLATE_REQUIRES_BUY',
   LONG_ROTATION_DURATION: 'LONG_ROTATION_DURATION',
   IMPLAUSIBLE_THROW_DISTANCE: 'IMPLAUSIBLE_THROW_DISTANCE',
@@ -659,7 +663,22 @@ export function validateMovePlayerElement(mapName, element, options = {}) {
         const maxPts = isStrictFiniteNumber(opts.maxArrowPoints) && opts.maxArrowPoints >= 2
           ? Math.floor(opts.maxArrowPoints)
           : ASTAR_MAX_ARROW_POINTS;
-        const simplified = simplifyPolylineRdp(anchored, eps, maxPts);
+        // Action 8.1.9: prevent RDP simplification from cutting across occlusion_walls when raw A* path is clear
+        let simplified = simplifyPolylineRdp(anchored, eps, maxPts);
+        const rawHasWallCross = doesPolylineCrossBlockingWall(normMap, anchored, { forSight: false });
+        if (!rawHasWallCross && doesPolylineCrossBlockingWall(normMap, simplified, { forSight: false })) {
+          const tighterEps = [eps * 0.5, eps * 0.25, 1.5, 0];
+          for (let t = 0; t < tighterEps.length; t += 1) {
+            const candidate = simplifyPolylineRdp(anchored, tighterEps[t], maxPts);
+            if (!doesPolylineCrossBlockingWall(normMap, candidate, { forSight: false })) {
+              simplified = candidate;
+              break;
+            }
+          }
+          if (doesPolylineCrossBlockingWall(normMap, simplified, { forSight: false })) {
+            simplified = pickWallSafeSubpath(normMap, anchored, maxPts);
+          }
+        }
         if (simplified.length >= 2) {
           routePoints = simplified;
           astarRouted = true;
@@ -933,36 +952,166 @@ function resolveFocusIdentityKeys(opts) {
   return keys;
 }
 
-function doesUtilityBelongToFocusPlayer(element, opts) {
-  if (element?.isFocus === true || element?.is_focus === true) return true;
-  if (element?.isFocus === false || element?.is_focus === false) return false;
-  const actorRaw = element?.actorSlot
+function extractUtilityActorRaw(element) {
+  return element?.actor_id
+    ?? element?.actorId
+    ?? element?.actorSlot
     ?? element?.actor_slot
     ?? element?.playerSlot
     ?? element?.player_slot
+    ?? element?.actorLabel
+    ?? element?.actor_label
     ?? element?.actor
     ?? element?.playerId
     ?? element?.player_id
     ?? element?.throwerId
     ?? element?.thrower_id
     ?? element?.ownerId
-    ?? element?.owner_id;
-  const actorKey = normalizeActorKey(actorRaw);
-  if (!actorKey) return true;
+    ?? element?.owner_id
+    ?? null;
+}
 
+function collectGroundedPlayersForUtility(opts) {
+  const gb = isPlainObjectOrNull(opts.groundedBefore) ? opts.groundedBefore : null;
+  if (!gb) return [];
+  const out = [];
+  if (Array.isArray(gb.players)) {
+    for (let i = 0; i < gb.players.length; i += 1) {
+      if (isPlainObjectOrNull(gb.players[i])) out.push(gb.players[i]);
+    }
+  }
+  if (isPlainObjectOrNull(gb.focusPlayer)) {
+    out.push(gb.focusPlayer);
+  }
+  const actualLayers = [gb.layers?.actual, gb.layers?.before];
+  for (const list of actualLayers) {
+    if (!Array.isArray(list)) continue;
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      if (isPlainObjectOrNull(item) && (item.kind === 'token' || item.type === 'token' || item.kind === 'player')) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+function playerIdentityKeys(p) {
+  if (!p || typeof p !== 'object') return [];
+  return [
+    p.actor_id,
+    p.actorId,
+    p.slotLabel,
+    p.slot_label,
+    p.slot,
+    p.label,
+    p.playerId,
+    p.player_id,
+    p.id,
+    p.displayName,
+    p.display_name,
+    p.player_label,
+    p.name,
+  ]
+    .map(normalizeActorKey)
+    .filter(Boolean);
+}
+
+function resolveActorForUtilityThrow(element, opts) {
+  const gb = isPlainObjectOrNull(opts.groundedBefore) ? opts.groundedBefore : null;
+  const candidates = collectGroundedPlayersForUtility(opts);
   const focusKeys = resolveFocusIdentityKeys(opts);
-  if (focusKeys.size === 0) return true;
-  return focusKeys.has(actorKey);
+  const rawActor = extractUtilityActorRaw(element);
+  const actorKey = normalizeActorKey(rawActor);
+  const elSide = normalizeSideUpper(element?.side);
+
+  if (actorKey) {
+    // Direct identity match in grounded players/tokens (prefer entries carrying real inventory)
+    let fallbackMatch = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const p = candidates[i];
+      const pKeys = playerIdentityKeys(p);
+      if (!pKeys.includes(actorKey)) continue;
+      const pSide = normalizeSideUpper(p.side);
+      if (elSide && pSide && elSide !== pSide) continue;
+      if (isPlainObjectOrNull(p.inventory)) {
+        return { matched: p, actorKey, isFocus: Boolean(p.isFocus || pKeys.some((k) => focusKeys.has(k))) };
+      }
+      if (!fallbackMatch) fallbackMatch = p;
+    }
+    if (fallbackMatch) {
+      const fKeys = playerIdentityKeys(fallbackMatch);
+      return {
+        matched: fallbackMatch,
+        actorKey,
+        isFocus: Boolean(fallbackMatch.isFocus || fKeys.some((k) => focusKeys.has(k))),
+      };
+    }
+    const isFocusKey = element?.isFocus === true || element?.is_focus === true || focusKeys.has(actorKey);
+    return { matched: null, actorKey, isFocus: isFocusKey };
+  }
+
+  // Omitted actor defaults to focus player
+  const focusPlayer = isPlainObjectOrNull(gb?.focusPlayer)
+    ? gb.focusPlayer
+    : candidates.find((p) => p.isFocus === true) || null;
+  const focusSlotKey = normalizeActorKey(
+    focusPlayer?.actor_id || focusPlayer?.slotLabel || focusPlayer?.slot || focusPlayer?.playerId || focusPlayer?.id || ''
+  );
+  return {
+    matched: focusPlayer,
+    actorKey: focusSlotKey || '',
+    isFocus: element?.isFocus !== false && element?.is_focus !== false,
+  };
+}
+
+function resolveActorInventoryForThrow(element, opts, actorInfo) {
+  const actorInv = actorInfo?.matched && isPlainObjectOrNull(actorInfo.matched.inventory) && !hasForbiddenOwnKeys(actorInfo.matched.inventory)
+    ? actorInfo.matched.inventory
+    : null;
+  if (actorInv) {
+    const source = normalizeActorKey(actorInv.source);
+    return {
+      inventory: actorInv,
+      source: source || null,
+      verified: VERIFIED_INVENTORY_SOURCES.has(source),
+      fromActorRecord: true,
+    };
+  }
+  if (actorInfo?.isFocus) {
+    const rawFocusInv = opts.focusInventory !== undefined
+      ? opts.focusInventory
+      : (opts.groundedBefore?.focusInventory ?? null);
+    if (isPlainObjectOrNull(rawFocusInv) && !hasForbiddenOwnKeys(rawFocusInv)) {
+      const source = normalizeActorKey(rawFocusInv.source);
+      return {
+        inventory: rawFocusInv,
+        source: source || null,
+        verified: VERIFIED_INVENTORY_SOURCES.has(source),
+        fromActorRecord: false,
+      };
+    }
+  }
+  return { inventory: null, source: null, verified: false, fromActorRecord: false };
+}
+
+function buildActorUsageKey(actorInfo, grenade) {
+  const k = actorInfo?.actorKey
+    || normalizeActorKey(actorInfo?.matched?.actor_id || actorInfo?.matched?.slotLabel || actorInfo?.matched?.playerId || '');
+  return k ? `${k}::${grenade}` : grenade;
 }
 
 /**
- * Action 2.2.1 — Inventory Feasibility Guard:
- * Checks whether a proposed `After` utility throw is backed by the focus player's real inventory
- * when `focusInventory.source` is `'snapshot'` or `'kill_snapshot'`.
- * - Missing/null inventory or unsupported source -> `inventory_check: 'unverified'` (null-safe)
- * - Exceeds real count in `strict_current_moment` -> rejected with `UTILITY_NOT_IN_INVENTORY`
- * - Exceeds real count in `next_round_template` -> accepted with `inventory_check: 'template_requires_buy'`
- * - Within real count -> accepted with `inventory_check: 'verified'`
+ * Action 2.2.1 + v8.1 Action 8.1.8 — Strict Actual-Inventory-Only Guard:
+ * Checks whether a proposed `After` utility throw is backed by the exact throwing actor's
+ * real verified inventory (`source: 'snapshot' | 'kill_snapshot'`).
+ * - In strict current-moment mode (`strictActualInventoryOnly === true`, or default
+ *   `strict_current_moment` on a grounded moment):
+ *     * `template_requires_buy` is DISABLED.
+ *     * Missing/unverified actor inventory, or non-focus teammate on a `victim_only`/`unavailable`
+ *       demo, is REJECTED with `UTILITY_INVENTORY_UNVERIFIED_BLOCKED`.
+ *     * Verified inventory lacking the requested grenade is REJECTED with `UTILITY_NOT_IN_INVENTORY`.
+ * - Tracks grenade counts per actor (`actorKey::grenade`).
  */
 export function checkUtilityInventoryFeasibility(element, options = {}) {
   const opts = isPlainObjectOrNull(options) ? options : {};
@@ -970,43 +1119,118 @@ export function checkUtilityInventoryFeasibility(element, options = {}) {
     ? classifyUtilityGrenadeKind(opts.grenade)
     : classifyUtilityGrenadeKind(element?.grenade || element?.utility_type || element?.utilityType || element?.type);
   const mode = resolveUtilityMode(element, opts);
+  const isGroundedScene = Boolean(opts.groundedBefore?.available === true);
+  const strictActualInventoryOnly = opts.strictActualInventoryOnly === true || isGroundedScene;
+  const allowTemplateRequiresBuy = opts.allowTemplateRequiresBuy === false
+    ? false
+    : (strictActualInventoryOnly ? false : mode === UTILITY_MODES.NEXT_ROUND_TEMPLATE);
 
   if (!TRACKED_INVENTORY_GRENADES.has(grenade)) {
+    if (strictActualInventoryOnly) {
+      return {
+        ok: false,
+        inventory_check: INVENTORY_CHECK_STATES.REJECTED,
+        code: SPATIAL_ERROR_CODES.UTILITY_INVENTORY_UNVERIFIED_BLOCKED,
+        reason: `Grenade "${grenade}" cannot be verified against actual inventory in strict current-moment mode.`,
+        grenade,
+        mode,
+        source: null,
+        appliesToFocus: false,
+      };
+    }
     return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: null };
   }
 
-  const verifiedInv = resolveVerifiedFocusInventory(opts);
-  if (!verifiedInv) {
+  const actorInfo = resolveActorForUtilityThrow(element, opts);
+  const actorLabelForMsg = actorInfo?.matched?.slotLabel
+    || actorInfo?.matched?.actor_id
+    || actorInfo?.matched?.displayName
+    || actorInfo?.actorKey
+    || 'player';
+  const inventoryScope = typeof opts.groundedBefore?.inventory_scope === 'string'
+    ? opts.groundedBefore.inventory_scope.trim().toLowerCase()
+    : null;
+  const invRecord = resolveActorInventoryForThrow(element, opts, actorInfo);
+
+  // Strict v8.1 guard when inventory_scope is not 'all_alive' (legacy victim_only / unavailable demo)
+  if (strictActualInventoryOnly && inventoryScope && inventoryScope !== 'all_alive') {
+    const allowedVictimVerified = inventoryScope === 'victim_only' && actorInfo.isFocus && invRecord.verified;
+    if (!allowedVictimVerified) {
+      return {
+        ok: false,
+        inventory_check: INVENTORY_CHECK_STATES.REJECTED,
+        code: SPATIAL_ERROR_CODES.UTILITY_INVENTORY_UNVERIFIED_BLOCKED,
+        reason: `Blocked ${grenade} for ${actorLabelForMsg}: demo inventory_scope is "${inventoryScope}" and verified grenade inventory is unavailable for this player.`,
+        grenade,
+        mode,
+        source: invRecord.source,
+        actorId: actorLabelForMsg,
+        inventoryScope,
+        appliesToFocus: actorInfo.isFocus,
+      };
+    }
+  }
+
+  if (!invRecord.inventory || !invRecord.verified) {
+    if (strictActualInventoryOnly) {
+      return {
+        ok: false,
+        inventory_check: INVENTORY_CHECK_STATES.REJECTED,
+        code: SPATIAL_ERROR_CODES.UTILITY_INVENTORY_UNVERIFIED_BLOCKED,
+        reason: `Blocked ${grenade} for ${actorLabelForMsg}: no verified actual inventory (${invRecord.source || 'missing'}) in Before scene.`,
+        grenade,
+        mode,
+        source: invRecord.source,
+        actorId: actorLabelForMsg,
+        inventoryScope,
+        appliesToFocus: actorInfo.isFocus,
+      };
+    }
+    if (!actorInfo.isFocus && resolveVerifiedFocusInventory(opts)) {
+      return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: resolveVerifiedFocusInventory(opts).source, appliesToFocus: false };
+    }
     return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: null };
   }
 
-  if (!doesUtilityBelongToFocusPlayer(element, opts)) {
-    return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: verifiedInv.source, appliesToFocus: false };
-  }
-
-  const available = extractInventoryGrenadeCapacity(verifiedInv.inventory, grenade);
+  const available = extractInventoryGrenadeCapacity(invRecord.inventory, grenade);
   if (available === null) {
-    return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: verifiedInv.source };
+    if (strictActualInventoryOnly) {
+      return {
+        ok: false,
+        inventory_check: INVENTORY_CHECK_STATES.REJECTED,
+        code: SPATIAL_ERROR_CODES.UTILITY_INVENTORY_UNVERIFIED_BLOCKED,
+        reason: `Blocked ${grenade} for ${actorLabelForMsg}: ${grenade} count is missing from verified ${invRecord.source} inventory.`,
+        grenade,
+        mode,
+        source: invRecord.source,
+        actorId: actorLabelForMsg,
+        inventoryScope,
+        appliesToFocus: actorInfo.isFocus,
+      };
+    }
+    return { ok: true, inventory_check: INVENTORY_CHECK_STATES.UNVERIFIED, grenade, mode, source: invRecord.source };
   }
 
   const usageMap = isPlainObjectOrNull(opts.inventoryUsage) ? opts.inventoryUsage : null;
-  const alreadyUsed = usageMap && isStrictFiniteNumber(usageMap[grenade]) && usageMap[grenade] >= 0
-    ? Math.floor(usageMap[grenade])
+  const usageKey = buildActorUsageKey(actorInfo, grenade);
+  const alreadyUsed = usageMap && isStrictFiniteNumber(usageMap[usageKey]) && usageMap[usageKey] >= 0
+    ? Math.floor(usageMap[usageKey])
     : 0;
   const requested = alreadyUsed + 1;
 
   if (requested > available) {
-    if (mode === UTILITY_MODES.NEXT_ROUND_TEMPLATE) {
-      if (usageMap) usageMap[grenade] = requested;
+    if (mode === UTILITY_MODES.NEXT_ROUND_TEMPLATE && allowTemplateRequiresBuy) {
+      if (usageMap) usageMap[usageKey] = requested;
       return {
         ok: true,
         inventory_check: INVENTORY_CHECK_STATES.TEMPLATE_REQUIRES_BUY,
         grenade,
         mode,
-        source: verifiedInv.source,
+        source: invRecord.source,
         requested,
         available,
-        appliesToFocus: true,
+        actorId: actorLabelForMsg,
+        appliesToFocus: actorInfo.isFocus,
         warning: SPATIAL_WARNING_CODES.TEMPLATE_REQUIRES_BUY,
       };
     }
@@ -1015,26 +1239,28 @@ export function checkUtilityInventoryFeasibility(element, options = {}) {
       ok: false,
       inventory_check: INVENTORY_CHECK_STATES.REJECTED,
       code: SPATIAL_ERROR_CODES.UTILITY_NOT_IN_INVENTORY,
-      reason: `Focus player has ${available} ${grenade} in ${verifiedInv.source} inventory (requested #${requested}). Use an available item, switch to positioning/angle coaching, or explicitly mark mode: "next_round_template".`,
+      reason: `Actor ${actorLabelForMsg} has ${available} ${grenade} in ${invRecord.source} inventory (requested #${requested}). Remove throw_utility and focus on verified positioning/angles.`,
       grenade,
       mode,
-      source: verifiedInv.source,
+      source: invRecord.source,
       requested,
       available,
-      appliesToFocus: true,
+      actorId: actorLabelForMsg,
+      appliesToFocus: actorInfo.isFocus,
     };
   }
 
-  if (usageMap) usageMap[grenade] = requested;
+  if (usageMap) usageMap[usageKey] = requested;
   return {
     ok: true,
     inventory_check: INVENTORY_CHECK_STATES.VERIFIED,
     grenade,
     mode,
-    source: verifiedInv.source,
+    source: invRecord.source,
     requested,
     available,
-    appliesToFocus: true,
+    actorId: actorLabelForMsg,
+    appliesToFocus: actorInfo.isFocus,
   };
 }
 
@@ -1283,6 +1509,8 @@ export function validateUtilityVectorElement(mapName, element, options = {}) {
     focusPlayerId: opts.focusPlayerId,
     focusSlot: opts.focusSlot,
     mode: opts.mode,
+    strictActualInventoryOnly: opts.strictActualInventoryOnly,
+    allowTemplateRequiresBuy: opts.allowTemplateRequiresBuy,
     inventoryUsage: opts.inventoryUsage,
   });
 
@@ -1386,7 +1614,7 @@ export function validateUtilityVectorElement(mapName, element, options = {}) {
   };
 }
 
-function findNearestBlockingWallAlongRay(normMap, originPt, angleDeg, maxLen, level) {
+export function findNearestBlockingWallAlongRay(normMap, originPt, angleDeg, maxLen, level, { forSight = true } = {}) {
   if (!normMap) return null;
   const tactics = loadMapTactics(normMap);
   const walls = Array.isArray(tactics?.occlusion_walls) ? tactics.occlusion_walls : [];
@@ -1400,7 +1628,8 @@ function findNearestBlockingWallAlongRay(normMap, originPt, angleDeg, maxLen, le
   let nearestHit = null;
   for (let i = 0; i < walls.length; i += 1) {
     const w = walls[i];
-    if (!w || !w.from || !w.to || w.blocks_sight === false) continue;
+    if (!w || !w.from || !w.to) continue;
+    if (forSight ? w.blocks_sight === false : w.blocks_sight === false && w.blocks_utility === false) continue;
     if (!areLevelsCompatible(level, w.level, { isMultiLevel: isMulti, allowUnknownLevel: true })) {
       continue;
     }
@@ -1434,6 +1663,158 @@ function findNearestBlockingWallAlongRay(normMap, originPt, angleDeg, maxLen, le
     }
   }
   return nearestHit;
+}
+
+export function doesSegmentCrossBlockingWall(normMap, ptA, ptB, level = 'upper', { forSight = true, marginPx = 0.5 } = {}) {
+  if (!normMap || !ptA || !ptB) return null;
+  const dx = Number(ptB.x) - Number(ptA.x);
+  const dy = Number(ptB.y) - Number(ptA.y);
+  const dist = Math.hypot(dx, dy);
+  if (!Number.isFinite(dist) || dist <= marginPx * 2) return null;
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const startPt = {
+    x: Number(ptA.x) + (dx / dist) * marginPx,
+    y: Number(ptA.y) + (dy / dist) * marginPx,
+  };
+  return findNearestBlockingWallAlongRay(normMap, startPt, angleDeg, Math.max(0, dist - marginPx * 2), level, { forSight });
+}
+
+function doesPolylineCrossBlockingWall(normMap, points, { forSight = false } = {}) {
+  if (!normMap || !Array.isArray(points) || points.length < 2) return false;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (!a || !b) continue;
+    if (a.level && b.level && a.level !== b.level) continue;
+    if (doesSegmentCrossBlockingWall(normMap, a, b, a.level || b.level || 'upper', { forSight })) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pickWallSafeSubpath(normMap, anchored, maxPts) {
+  if (!Array.isArray(anchored) || anchored.length <= maxPts) return anchored;
+  const cap = Math.max(2, maxPts);
+  const picked = [anchored[0]];
+  let lastIdx = 0;
+  while (lastIdx < anchored.length - 1 && picked.length < cap - 1) {
+    let best = lastIdx + 1;
+    for (let j = anchored.length - 1; j > lastIdx + 1; j -= 1) {
+      const a = anchored[lastIdx];
+      const b = anchored[j];
+      if (a.level !== b.level) continue;
+      if (!doesSegmentCrossBlockingWall(normMap, a, b, a.level || 'upper', { forSight: false })) {
+        best = j;
+        break;
+      }
+    }
+    picked.push(anchored[best]);
+    lastIdx = best;
+  }
+  const endPt = anchored[anchored.length - 1];
+  const lastPicked = picked[picked.length - 1];
+  if (!lastPicked || lastPicked.x !== endPt.x || lastPicked.y !== endPt.y || lastPicked.level !== endPt.level) {
+    picked.push(endPt);
+  }
+  return picked;
+}
+
+/**
+ * Action 8.1.9: Resolves a map `choke_points` entry by exact `id` (or case-insensitive `id` / `name`).
+ */
+export function resolveChokePointById(mapName, chokePointId, preferredLevel = null) {
+  const normMap = normalizeMapName(mapName);
+  const rawId = String(chokePointId || '').trim();
+  if (!normMap || !rawId) return null;
+  const tactics = loadMapTactics(normMap);
+  const list = Array.isArray(tactics?.choke_points) ? tactics.choke_points : [];
+  if (list.length === 0) return null;
+
+  const key = rawId.toLowerCase();
+  const isMulti = isMultiLevelMap(normMap);
+  const exact = list.find((c) => c && String(c.id || '').trim().toLowerCase() === key);
+  const match = exact || list.find((c) => {
+    if (!c) return false;
+    if (isMulti && preferredLevel && c.level && c.level !== preferredLevel) return false;
+    return String(c.name || '').trim().toLowerCase() === key || String(c.callout || '').trim().toLowerCase() === key;
+  });
+  if (!match || !match.center || !isStrictFiniteNumber(match.center.x) || !isStrictFiniteNumber(match.center.y)) {
+    return null;
+  }
+  return {
+    id: String(match.id),
+    name: String(match.name || match.id),
+    callout: match.callout ? String(match.callout) : null,
+    level: isMulti ? (match.level === 'lower' ? 'lower' : 'upper') : 'upper',
+    center: { x: round1(match.center.x), y: round1(match.center.y) },
+    radius: isStrictFiniteNumber(match.radius) ? match.radius : 28,
+  };
+}
+
+/**
+ * Action 8.1.9: When a blocking wall sits between `originPt` and `targetPt`, routes `A*`
+ * via `computeWalkablePath` and returns the furthest unobstructed opening/corner waypoint
+ * along the route (or nearest choke point on the route) so `hold_angle` aims at the real
+ * opening instead of staring straight into a wall or a static bombsite center.
+ */
+export function findFirstClearWaypointAlongPath(mapName, originPt, targetPt, level = 'upper', { maxExpansions = ASTAR_MAX_EXPANSIONS } = {}) {
+  const normMap = normalizeMapName(mapName);
+  if (!normMap || !originPt || !targetPt) return null;
+  const effLevel = normalizeLevelForMap(normMap, level, 'upper');
+  const targetLevel = normalizeLevelForMap(normMap, targetPt.level ?? effLevel, effLevel);
+  const navRes = computeWalkablePath(
+    normMap,
+    { radar_x: Number(originPt.x), radar_y: Number(originPt.y), level: effLevel },
+    { radar_x: Number(targetPt.x), radar_y: Number(targetPt.y), level: targetLevel },
+    { space: 'radar', levelA: effLevel, levelB: targetLevel, maxExpansions, includePoints: true }
+  );
+  if (!navRes?.available || !navRes.reachable || !Array.isArray(navRes.points) || navRes.points.length < 2) {
+    return null;
+  }
+
+  const sameDeckPts = [];
+  for (let i = 1; i < navRes.points.length; i += 1) {
+    const pt = navRes.points[i];
+    if (!pt || !isStrictFiniteNumber(pt.x) || !isStrictFiniteNumber(pt.y)) continue;
+    if (pt.level && pt.level !== effLevel) break;
+    sameDeckPts.push({ x: round1(pt.x), y: round1(pt.y), level: effLevel });
+  }
+  if (sameDeckPts.length === 0) return null;
+
+  const tactics = loadMapTactics(normMap);
+  const chokes = Array.isArray(tactics?.choke_points) ? tactics.choke_points : [];
+  let bestPt = null;
+  let bestDist = 0;
+
+  for (let i = 0; i < sameDeckPts.length; i += 1) {
+    const pt = sameDeckPts[i];
+    const dist = Math.hypot(pt.x - originPt.x, pt.y - originPt.y);
+    if (dist < 10) continue;
+    const hit = doesSegmentCrossBlockingWall(normMap, originPt, pt, effLevel, { forSight: true, marginPx: 1 });
+    if (hit) break;
+    bestPt = pt;
+    bestDist = dist;
+  }
+
+  if (!bestPt) return null;
+
+  const matchedChoke = chokes.find((c) => {
+    if (!c || !c.center || (isMultiLevelMap(normMap) && c.level && c.level !== effLevel)) return false;
+    const rad = isStrictFiniteNumber(c.radius) ? Math.max(c.radius, 30) : 34;
+    return Math.hypot(c.center.x - bestPt.x, c.center.y - bestPt.y) <= rad;
+  }) || null;
+
+  const angleDeg = round1((Math.atan2(bestPt.y - originPt.y, bestPt.x - originPt.x) * 180) / Math.PI);
+  return {
+    point: bestPt,
+    angleDeg,
+    distPx: round1(bestDist),
+    chokeId: matchedChoke ? String(matchedChoke.id) : null,
+    chokeCallout: matchedChoke?.callout ? String(matchedChoke.callout) : null,
+    viaAStar: true,
+    path_m: navRes.path_m ?? null,
+  };
 }
 
 /**

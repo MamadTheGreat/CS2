@@ -196,10 +196,11 @@ function resolveUtilityToThrow(focusInventory, mistakeCode, criticalMomentKind) 
   const code = String(mistakeCode || '').trim().toUpperCase();
   const kind = String(criticalMomentKind || '').trim().toLowerCase();
   const inv = focusInventory && typeof focusInventory === 'object' ? focusInventory : null;
+  if (!inv || (inv.source !== 'snapshot' && inv.source !== 'kill_snapshot')) return null;
 
-  const canSmoke = inv ? Boolean(inv.has_smoke) : true;
-  const canFlash = inv ? Number(inv.has_flash || 0) > 0 : true;
-  const canMolotov = inv ? Boolean(inv.has_molotov) : true;
+  const canSmoke = Boolean(inv.has_smoke);
+  const canFlash = Number(inv.has_flash || 0) > 0;
+  const canMolotov = Boolean(inv.has_molotov);
 
   if (code === 'FATAL_TEAM_FLASH' && canFlash) return 'flash';
   if (kind === 'utility_fail') {
@@ -341,7 +342,7 @@ export function synthesizeSemanticActionsFromScene({
   }
 
   if (Math.hypot(aimX - holdOrigin.x, aimY - holdOrigin.y) >= 20) {
-    actions.push({
+    const holdAction = {
       step: stepCounter++,
       kind: 'hold_angle',
       side: focusSide,
@@ -356,7 +357,11 @@ export function synthesizeSemanticActionsFromScene({
       reason: isFa
         ? `نگه‌داشتن آف‌انگل منظم روی مسیر درگیری برای جلوگیری از پیک بدون کاور`
         : `Hold disciplined off-angle over the threat lane instead of dry-peeking`,
-    });
+    };
+    if (nearestEnemy && (nearestEnemy.slotLabel || nearestEnemy.playerId)) {
+      holdAction.targetActorId = String(nearestEnemy.slotLabel || nearestEnemy.playerId);
+    }
+    actions.push(holdAction);
   }
 
   const utilKind = resolveUtilityToThrow(groundedBefore?.focusInventory || null, code, criticalMomentKind);

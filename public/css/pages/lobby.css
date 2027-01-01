@@ -2886,7 +2886,6 @@
 }
 
 .lobby-page .sb-fs-coach-toggle,
-.lobby-page .sb-fs-sidebar-edge-tab,
 .lobby-page .sb-fs-sidebar__mobile-head,
 .lobby-page .sb-fs-sidebar-scrim {
   display: none;
@@ -2945,6 +2944,16 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+}
+
+.lobby-page .sb-tool-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.lobby-page .sb-tool-btn--icon:focus-visible {
+  outline: 2px solid #F3CE74;
+  outline-offset: 1px;
 }
 
 .lobby-page .sb-subtools--icons {
@@ -3036,30 +3045,33 @@
   border-radius: var(--radius-md, 10px);
 }
 
-.lobby-page .sb-fs-left-controls {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-start: 10px;
+.lobby-page .sb-fs-stage-hud {
+  position: relative;
   z-index: 16;
+  flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  max-width: min(320px, calc(100% - 20px));
-  pointer-events: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  width: 100%;
+  min-width: 0;
 }
 
-.lobby-page .sb-fs-left-controls[dir="rtl"] {
-  align-items: flex-end;
+.lobby-page .sb-fs-left-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .lobby-page .sb-fs-left-btn {
-  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
-  min-width: 126px;
   min-height: 32px;
   padding-block: 5px;
   padding-inline: 10px;
@@ -3069,6 +3081,7 @@
   color: #F3CE74;
   font-size: var(--fs-xs, 12px);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .lobby-page .sb-fs-left-btn.is-active {
@@ -3077,7 +3090,7 @@
 }
 
 .lobby-page .sb-fs-steps-count {
-  margin-inline-start: auto;
+  margin-inline-start: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3093,9 +3106,12 @@
 }
 
 .lobby-page .sb-fs-steps-panel {
-  pointer-events: auto;
-  width: min(310px, calc(100vw - 88px));
-  max-height: min(56dvh, 420px);
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 0;
+  z-index: 22;
+  width: min(328px, 100%);
+  max-height: min(52dvh, 420px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -3105,6 +3121,16 @@
   border: 1px solid rgba(212, 175, 55, 0.42);
   background-color: #11161B;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+.lobby-page .sb-fs-stage-hud .sb-stage-compare-badge {
+  position: static;
+  inset-block-start: auto;
+  inset-inline-start: auto;
+  inset-inline-end: auto;
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 .lobby-page .sb-fs-steps-panel__head {
@@ -3133,6 +3159,45 @@
   font-weight: 700;
 }
 
+.lobby-page .sb-coach-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.lobby-page .sb-step-actor-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding-block: 1px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  background-color: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-page .sb-step-actor-badge.is-ct {
+  border-color: rgba(56, 189, 248, 0.58);
+  background-color: rgba(14, 165, 233, 0.16);
+  color: #7dd3fc;
+}
+
+.lobby-page .sb-step-actor-badge.is-t {
+  border-color: rgba(251, 191, 36, 0.58);
+  background-color: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+
 .lobby-page .sb-fs-panzoom-stage.is-pan-tool {
   cursor: grab;
 }
@@ -3143,7 +3208,8 @@
 
 .lobby-page .sb-fs-viewport {
   flex-shrink: 0;
-  width: min(100%, calc(100dvh - 180px));
+  width: min(100%, calc(100dvh - 220px));
+  max-height: 100%;
   aspect-ratio: 1 / 1;
   transform-origin: center center;
   will-change: transform;
@@ -3202,8 +3268,13 @@
 
   .lobby-page .sb-fs-coach-toggle,
   .lobby-page .sb-fs-steps-toggle {
-    min-width: 112px;
     font-size: 11px;
+    padding-inline: 8px;
+  }
+
+  .lobby-page .sb-fs-steps-panel {
+    width: 100%;
+    max-height: min(46dvh, 340px);
   }
 
   .lobby-page .sb-fs-body {
@@ -3222,24 +3293,6 @@
     width: 40px;
     height: 40px;
     min-height: 40px;
-  }
-
-  .lobby-page .sb-fs-sidebar-edge-tab {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    position: absolute;
-    inset-inline-end: 4px;
-    inset-block-start: 50%;
-    transform: translateY(-50%);
-    z-index: 8;
-    width: 28px;
-    height: 54px;
-    border-radius: var(--radius-md, 10px);
-    border: 1px solid rgba(212, 175, 55, 0.42);
-    background-color: rgba(11, 14, 17, 0.9);
-    color: #F3CE74;
-    cursor: pointer;
   }
 
   .lobby-page .sb-fs-sidebar-scrim {
