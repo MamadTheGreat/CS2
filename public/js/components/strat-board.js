@@ -343,14 +343,14 @@ export const STRAT_TOKEN_ROSTER = Object.freeze([
 ]);
 
 const RADAR_FALLBACK_IMAGES = Object.freeze({
-  de_mirage: { upper: '/assets/radars/hd/de_mirage.png', preview: '/assets/radars/preview/de_mirage.png' },
-  de_inferno: { upper: '/assets/radars/hd/de_inferno.png', preview: '/assets/radars/preview/de_inferno.png' },
-  de_dust2: { upper: '/assets/radars/hd/de_dust2.png', preview: '/assets/radars/preview/de_dust2.png' },
-  de_ancient: { upper: '/assets/radars/hd/de_ancient.png', preview: '/assets/radars/preview/de_ancient.png' },
-  de_anubis: { upper: '/assets/radars/hd/de_anubis.png', preview: '/assets/radars/preview/de_anubis.png' },
+  de_mirage: { upper: '/assets/radars/svg/de_mirage.svg', preview: '/assets/radars/preview/de_mirage.png' },
+  de_inferno: { upper: '/assets/radars/svg/de_inferno.svg', preview: '/assets/radars/preview/de_inferno.png' },
+  de_dust2: { upper: '/assets/radars/svg/de_dust2.svg', preview: '/assets/radars/preview/de_dust2.png' },
+  de_ancient: { upper: '/assets/radars/svg/de_ancient.svg', preview: '/assets/radars/preview/de_ancient.png' },
+  de_anubis: { upper: '/assets/radars/svg/de_anubis.svg', preview: '/assets/radars/preview/de_anubis.png' },
   de_overpass: { upper: '/assets/radars/hd/de_overpass.png', preview: '/assets/radars/preview/de_overpass.png' },
   de_nuke: {
-    upper: '/assets/radars/hd/de_nuke.png',
+    upper: '/assets/radars/svg/de_nuke.svg',
     lower: '/assets/radars/hd/de_nuke_lower.png',
     preview: '/assets/radars/preview/de_nuke.png',
     previewLower: '/assets/radars/preview/de_nuke_lower.png',
@@ -368,6 +368,52 @@ const RADAR_FALLBACK_IMAGES = Object.freeze({
     previewLower: '/assets/radars/preview/de_train_lower.png',
   },
 });
+
+const STRAT_INLINE_RADAR_SVG_CACHE = new Map();
+const STRAT_INLINE_RADAR_INFLIGHT = new Map();
+
+function sanitizeRadarSvgInner(rawSvgText) {
+  if (typeof rawSvgText !== 'string' || !rawSvgText.includes('<svg')) return null;
+  const match = rawSvgText.match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/i);
+  if (!match) return null;
+  const attrsStr = match[1] || '';
+  const vbMatch = attrsStr.match(/\bviewBox\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+  const rawVb = (vbMatch ? (vbMatch[1] || vbMatch[2] || '') : '').trim();
+  const vbNums = rawVb ? rawVb.split(/\s+/).map(Number) : [];
+  const viewBox = vbNums.length === 4 && vbNums.every(Number.isFinite) && vbNums[2] > 0 && vbNums[3] > 0
+    ? vbNums.join(' ')
+    : '0 0 1024 1024';
+
+  let inner = String(match[2] || '')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject\b[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/<iframe\b[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+  if (!inner.trim()) return null;
+  return { viewBox, rawInner: inner };
+}
+
+function scopeRadarSvgInnerIds(rawInner, scopePrefix = 'cs2SbClip') {
+  if (!rawInner) return '';
+  const prefix = String(scopePrefix || 'cs2SbClip').replace(/[^a-zA-Z0-9_-]/g, '') || 'cs2SbClip';
+  const ids = new Set();
+  rawInner.replace(/\bid\s*=\s*"([^"]+)"/g, (_, id) => {
+    ids.add(id);
+    return _;
+  });
+  if (ids.size === 0) return rawInner;
+  let out = rawInner;
+  for (const id of ids) {
+    const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const scopedId = `${prefix}_${id}`;
+    out = out
+      .replace(new RegExp(`\\bid="${escapedId}"`, 'g'), `id="${scopedId}"`)
+      .replace(new RegExp(`url\\(#${escapedId}\\)`, 'g'), `url(#${scopedId})`)
+      .replace(new RegExp(`(xlink:href|href)="#${escapedId}"`, 'g'), `$1="#${scopedId}"`);
+  }
+  return out;
+}
 
 const UTILITY_STYLE = Object.freeze({
   smoke: Object.freeze({ fill: 'rgba(148, 163, 184, 0.34)', stroke: '#cbd5e1', glyph: 'S', r: 28 }),
@@ -394,9 +440,73 @@ export function resolveStratRadarBgUrl(mapSlug, levelFilter = 'upper') {
     if (url) return url;
   }
   const entry = RADAR_FALLBACK_IMAGES[mapKey];
-  if (!entry) return '/assets/radars/hd/de_mirage.png';
+  if (!entry) return '/assets/radars/svg/de_mirage.svg';
   if (levelFilter === 'lower' && entry.lower) return entry.lower;
   return entry.upper || entry.preview || '';
+}
+
+export function resolveStratRadarPreviewUrl(mapSlug, levelFilter = 'upper') {
+  const slug = normalizeMapSlug(mapSlug || 'mirage');
+  const mapKey = `de_${slug}`;
+  const entry = RADAR_FALLBACK_IMAGES[mapKey];
+  if (!entry) return '/assets/radars/preview/de_mirage.png';
+  if (levelFilter === 'lower' && (entry.previewLower || entry.lower)) {
+    return entry.previewLower || entry.lower;
+  }
+  return entry.preview || '';
+}
+
+export function preloadStratRadarAsset(mapSlug, levelFilter = 'upper', onReady = null) {
+  const url = resolveStratRadarBgUrl(mapSlug, levelFilter);
+  if (!url || typeof fetch !== 'function') {
+    return Promise.resolve(false);
+  }
+  if (/\.svg(?:\?|$)/i.test(url)) {
+    if (STRAT_INLINE_RADAR_SVG_CACHE.has(url)) {
+      if (typeof onReady === 'function') onReady(url);
+      return Promise.resolve(true);
+    }
+    let rec = STRAT_INLINE_RADAR_INFLIGHT.get(url);
+    if (!rec) {
+      const callbacks = new Set();
+      if (typeof onReady === 'function') callbacks.add(onReady);
+      const promise = fetch(url, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.text() : ''))
+        .then((txt) => {
+          const parsed = sanitizeRadarSvgInner(txt);
+          if (parsed) {
+            STRAT_INLINE_RADAR_SVG_CACHE.set(url, parsed);
+          }
+          return Boolean(parsed);
+        })
+        .catch(() => false)
+        .finally(() => {
+          STRAT_INLINE_RADAR_INFLIGHT.delete(url);
+          for (const cb of callbacks) {
+            try { cb(url); } catch {}
+          }
+          callbacks.clear();
+        });
+      rec = { promise, callbacks };
+      STRAT_INLINE_RADAR_INFLIGHT.set(url, rec);
+    } else if (typeof onReady === 'function') {
+      rec.callbacks.add(onReady);
+    }
+    return rec.promise;
+  }
+  if (typeof Image === 'function') {
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      if (typeof onReady === 'function') {
+        img.onload = () => {
+          try { onReady(url); } catch {}
+        };
+      }
+      img.src = url;
+    } catch {}
+  }
+  return Promise.resolve(true);
 }
 
 export function isMultiLevelStratMap(mapSlug) {
@@ -1518,6 +1628,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
   const norm = normalizeStratDocument(doc);
   const levelFilter = norm.level || 'upper';
   const bgUrl = resolveStratRadarBgUrl(norm.slug, levelFilter);
+  const previewUrl = resolveStratRadarPreviewUrl(norm.slug, levelFilter);
   const draftArrow = opts.draftArrow && Array.isArray(opts.draftArrow.points) && opts.draftArrow.points.length >= 2
     ? opts.draftArrow
     : null;
@@ -1866,8 +1977,22 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
     (draftArrow ? renderArrowMarkup(draftArrow, false, true, false) : '') +
     draftSightlineMarkup +
     draftUtilityMarkup;
+  const rawVbOpt = typeof opts.svgViewBox === 'string' ? opts.svgViewBox.trim() : '';
+  const svgViewBox = /^-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+\d+(?:\.\d+)?\s+\d+(?:\.\d+)?$/.test(rawVbOpt)
+    ? rawVbOpt
+    : '0 0 1024 1024';
+  const inlineRadarEntry = bgUrl && /\.svg(?:\?|$)/i.test(bgUrl) ? STRAT_INLINE_RADAR_SVG_CACHE.get(bgUrl) : null;
+  const bgMarkup = inlineRadarEntry
+    ? `<g clip-path="url(#${esc(clipId)})"><svg class="cs2-sb-radar-inline" x="0" y="0" width="1024" height="1024" viewBox="${esc(inlineRadarEntry.viewBox)}" preserveAspectRatio="none" style="pointer-events:none">${scopeRadarSvgInnerIds(inlineRadarEntry.rawInner, clipId)}</svg></g>`
+    : bgUrl
+      ? `<g clip-path="url(#${esc(clipId)})">${
+          previewUrl && previewUrl !== bgUrl && !/\.svg(?:\?|$)/i.test(bgUrl)
+            ? `<image href="${esc(previewUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image>`
+            : ''
+        }<image href="${esc(bgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image></g>`
+      : '';
 
-  return `<svg class="cs2-sb-svg${opts.preview ? ' is-preview' : ''}" dir="ltr" viewBox="0 0 1024 1024" data-sb-compare="${esc(compareMode)}" role="img" aria-label="${esc(
+  return `<svg class="cs2-sb-svg${opts.preview ? ' is-preview' : ''}" dir="ltr" viewBox="${esc(svgViewBox)}" data-sb-compare="${esc(compareMode)}" role="img" aria-label="${esc(
     `${formatMapLabel(norm.slug)} Strat Board`
   )}">
     <defs>
@@ -1876,7 +2001,7 @@ export function renderStratBoardSvgMarkup(doc, opts = {}) {
       </clipPath>
     </defs>
     <rect x="0" y="0" width="1024" height="1024" rx="20" fill="#0a0f15"></rect>
-    ${bgUrl ? `<g clip-path="url(#${esc(clipId)})"><image href="${esc(bgUrl)}" x="0" y="0" width="1024" height="1024" preserveAspectRatio="none" style="pointer-events:none"></image></g>` : ''}
+    ${bgMarkup}
     <rect x="4" y="4" width="1016" height="1016" rx="18" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" style="pointer-events:none"></rect>
     ${sightlinesSvg ? `<g class="cs2-sb-sightlines-layer" data-sb-layer="sightlines" style="pointer-events:none">${sightlinesSvg}</g>` : ''}
     ${utilitySvg ? `<g class="cs2-sb-utility-layer" data-sb-layer="utility" style="pointer-events:none">${utilitySvg}</g>` : ''}
@@ -3096,10 +3221,14 @@ function renderCoachSummarySidebarHtml(doc, locale, { activeStepOrder = null, ac
     badges.push(`<span class="sb-coach-badge is-muted">${esc(trBoard(locale, 'stratBoard.coachInvUnverified', isFa ? 'موجودی نامشخص' : 'Unverified Gear'))}</span>`);
   }
 
+  const customUnavailableMsg =
+    typeof doc?.unavailable_message === 'string' && doc.unavailable_message.trim()
+      ? doc.unavailable_message.trim().slice(0, 320)
+      : '';
   const unavailableHtml = isAiUnavailable
     ? `<div class="sb-coach-unavailable-banner" data-sb-ai-patch-unavailable role="status" dir="${isFa ? 'rtl' : 'ltr'}">
         <strong class="sb-coach-unavailable-banner__title">${esc(trBoard(locale, 'stratBoard.aiUnavailableTitle', isFa ? 'تحلیل پچ مربی موقتاً در دسترس نیست' : 'AI delta patch is temporarily unavailable'))}</strong>
-        <p class="sb-coach-unavailable-banner__body">${esc(trBoard(locale, 'stratBoard.aiUnavailableBody', isFa ? 'صحنهٔ واقعی فریز‌شده (Before) بدون تغییر و بدون فلش حدسی نمایش داده شده است. پس از آماده بودن کلید یا سهمیهٔ AI دوباره امتحان کنید.' : 'Showing the untouched frozen real Before scene without guess arrows. Retry when your AI key or quota is ready.'))}</p>
+        <p class="sb-coach-unavailable-banner__body">${esc(customUnavailableMsg || trBoard(locale, 'stratBoard.aiUnavailableBody', isFa ? 'صحنهٔ واقعی فریز‌شده (Before) بدون تغییر و بدون فلش حدسی نمایش داده شده است. پس از آماده بودن کلید یا سهمیهٔ AI دوباره امتحان کنید.' : 'Showing the untouched frozen real Before scene without guess arrows. Retry when your AI key or quota is ready.'))}</p>
       </div>`
     : '';
 
@@ -3300,6 +3429,7 @@ export function renderStratBoardHtml(uiState, locale = getLocale()) {
     highlightedItemIds: activeItemIds,
     layerVisibility: layerVis,
     clubMode: isClubMode,
+    svgViewBox: uiState.isFullscreen ? uiState.fsViewBox : '0 0 1024 1024',
   });
 
   const textPromptHtml = uiState.textPrompt
@@ -4163,23 +4293,57 @@ export function mountStratBoard(hostEl, opts = {}) {
     return Math.round(Math.max(0.24, Math.min(1, 1 / Math.pow(s / 1.25, 0.72))) * 1000) / 1000;
   };
 
+  let preloadedRadarUrlKey = '';
+  const ensureCurrentRadarPreloaded = () => {
+    const slug = uiState.doc?.slug || 'mirage';
+    const lvl = uiState.doc?.level || 'upper';
+    const url = resolveStratRadarBgUrl(slug, lvl);
+    if (!url || url === preloadedRadarUrlKey) return;
+    preloadedRadarUrlKey = url;
+    void preloadStratRadarAsset(slug, lvl, () => {
+      if (!disposed) updateStageFast();
+    });
+  };
+
+  const computeCurrentFsViewBox = () => {
+    if (!uiState.isFullscreen) return '0 0 1024 1024';
+    const pz = hostEl.querySelector?.('[data-sb-fs-stage]');
+    const pzRect = pz && typeof pz.getBoundingClientRect === 'function' ? pz.getBoundingClientRect() : null;
+    const pzW = Number(pz?.clientWidth) > 60 ? pz.clientWidth : (Number(pzRect?.width) > 60 ? pzRect.width : 0);
+    const pzH = Number(pz?.clientHeight) > 60 ? pz.clientHeight : (Number(pzRect?.height) > 60 ? pzRect.height : 0);
+    if (pzW <= 60 || pzH <= 60) return '0 0 1024 1024';
+    const basePx = Math.max(220, Math.floor(Math.min(pzW - 16, pzH - 16)));
+    const scalePx = Math.max(60, basePx * fsScale);
+    const vw = (STRAT_CANVAS_SIZE * pzW) / scalePx;
+    const vh = (STRAT_CANVAS_SIZE * pzH) / scalePx;
+    const cx = 512 - (fsTx * STRAT_CANVAS_SIZE) / scalePx;
+    const cy = 512 - (fsTy * STRAT_CANVAS_SIZE) / scalePx;
+    const vx = cx - vw / 2;
+    const vy = cy - vh / 2;
+    return `${vx.toFixed(2)} ${vy.toFixed(2)} ${vw.toFixed(2)} ${vh.toFixed(2)}`;
+  };
+
   const applyFsTransform = () => {
     if (!uiState.isFullscreen) return;
     const pct = Math.round(fsScale * 100);
     const tokScale = computeTokenScaleForZoom(fsScale);
     uiState.fsZoomPct = pct;
+    const nextViewBox = computeCurrentFsViewBox();
+    uiState.fsViewBox = nextViewBox;
+
     const vp = hostEl.querySelector?.('[data-sb-fs-viewport]');
-    const pz = hostEl.querySelector?.('[data-sb-fs-stage]');
     if (vp && vp.style) {
-      if (pz && pz.clientWidth > 60 && pz.clientHeight > 60) {
-        const basePx = Math.max(220, Math.floor(Math.min(pz.clientWidth - 16, pz.clientHeight - 16)));
-        vp.style.width = `${basePx}px`;
-        vp.style.height = `${basePx}px`;
-      }
-      vp.style.transform = `translate3d(${Math.round(fsTx)}px, ${Math.round(fsTy)}px, 0) scale(${fsScale})`;
+      vp.style.width = '100%';
+      vp.style.height = '100%';
+      vp.style.transform = '';
       if (typeof vp.style.setProperty === 'function') {
         vp.style.setProperty('--sb-tok-scale', String(tokScale));
       }
+    }
+    const stageEl = hostEl.querySelector?.('[data-sb-stage]');
+    const svgEl = stageEl?.querySelector?.('.cs2-sb-svg');
+    if (svgEl && typeof svgEl.setAttribute === 'function') {
+      svgEl.setAttribute('viewBox', nextViewBox);
     }
     const pctEl = hostEl.querySelector?.('[data-sb-zoom-pct]');
     if (pctEl) pctEl.textContent = `${pct}%`;
@@ -4190,6 +4354,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     fsTx = 0;
     fsTy = 0;
     uiState.fsZoomPct = 100;
+    uiState.fsViewBox = '0 0 1024 1024';
     applyFsTransform();
   };
 
@@ -4220,6 +4385,7 @@ export function mountStratBoard(hostEl, opts = {}) {
     fsTx = 0;
     fsTy = 0;
     uiState.fsZoomPct = 100;
+    uiState.fsViewBox = '0 0 1024 1024';
     fsActivePointers.clear();
     fsPanState = null;
     fsPinchState = null;
@@ -4295,14 +4461,30 @@ export function mountStratBoard(hostEl, opts = {}) {
     if (!svg || typeof svg.getBoundingClientRect !== 'function') return null;
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    const x = clampCoord(((ev.clientX - rect.left) / rect.width) * STRAT_CANVAS_SIZE);
-    const y = clampCoord(((ev.clientY - rect.top) / rect.height) * STRAT_CANVAS_SIZE);
+    let vx = 0;
+    let vy = 0;
+    let vw = STRAT_CANVAS_SIZE;
+    let vh = STRAT_CANVAS_SIZE;
+    const rawVb = typeof svg.getAttribute === 'function' ? svg.getAttribute('viewBox') : '';
+    const vbParts = rawVb ? String(rawVb).trim().split(/\s+/).map(Number) : null;
+    if (vbParts && vbParts.length === 4 && vbParts.every(Number.isFinite) && vbParts[2] > 0 && vbParts[3] > 0) {
+      [vx, vy, vw, vh] = vbParts;
+    } else if (uiState.isFullscreen) {
+      const fsParts = computeCurrentFsViewBox().split(/\s+/).map(Number);
+      if (fsParts.length === 4 && fsParts.every(Number.isFinite) && fsParts[2] > 0 && fsParts[3] > 0) {
+        [vx, vy, vw, vh] = fsParts;
+      }
+    }
+    const x = clampCoord(vx + ((ev.clientX - rect.left) / rect.width) * vw);
+    const y = clampCoord(vy + ((ev.clientY - rect.top) / rect.height) * vh);
     return { x, y };
   };
 
   const updateStageFast = () => {
     const stage = hostEl.querySelector('[data-sb-stage]');
     if (!stage) return;
+    const vb = uiState.isFullscreen ? computeCurrentFsViewBox() : '0 0 1024 1024';
+    uiState.fsViewBox = vb;
     stage.innerHTML = renderStratBoardSvgMarkup(uiState.doc, {
       draftArrow: uiState.draftArrow,
       draftSightline: uiState.draftSightline,
@@ -4310,9 +4492,13 @@ export function mountStratBoard(hostEl, opts = {}) {
       selectedItemId: uiState.selectedItemId,
       selectedSightlineId: uiState.selectedSightlineId,
       selectedUtilityId: uiState.selectedUtilityId,
+      highlightedStepOrder: uiState.highlightedStepOrder,
+      highlightedItemIds: uiState.highlightedItemIds,
       layerVisibility: uiState.layerVisibility,
       clubMode: Boolean(uiState.clubMode),
+      svgViewBox: vb,
     });
+    if (uiState.isFullscreen) applyFsTransform();
   };
 
   const render = () => {
@@ -4329,7 +4515,11 @@ export function mountStratBoard(hostEl, opts = {}) {
     const selEnd = keepFocusSel ? activeEl.selectionEnd : null;
 
     syncFromHistory();
+    ensureCurrentRadarPreloaded();
     syncBodyFullscreenClass(Boolean(uiState.isFullscreen));
+    if (uiState.isFullscreen) {
+      uiState.fsViewBox = computeCurrentFsViewBox();
+    }
     hostEl.innerHTML = renderStratBoardHtml(uiState, getLocaleVal());
     applyFsTransform();
 

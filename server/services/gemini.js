@@ -99,9 +99,13 @@ export function getConfiguredGeminiApiKeys() {
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEYS,
   ];
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 0; i <= 10; i++) {
     orderedSources.push(process.env[`GEMINI_API_KEY_${i}`]);
   }
+  orderedSources.push(
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GENAI_API_KEY
+  );
   for (const src of orderedSources) {
     for (const key of parseGeminiKeyList(src)) {
       if (!seen.has(key)) seen.add(key);
@@ -409,8 +413,16 @@ export function extractInteractionText(interaction) {
     return interaction.output_text.trim();
   }
   const parts = [];
-  for (const step of interaction?.steps || []) {
-    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+  const entries = Array.isArray(interaction?.steps) && interaction.steps.length > 0
+    ? interaction.steps
+    : (Array.isArray(interaction?.outputs) ? interaction.outputs : []);
+  for (const step of entries) {
+    if (!step) continue;
+    if (step.type === 'text' && typeof step.text === 'string') {
+      parts.push(step.text);
+      continue;
+    }
+    if (step.type === 'model_output' && Array.isArray(step.content)) {
       for (const block of step.content) {
         if (block?.type === 'text' && typeof block.text === 'string') {
           parts.push(block.text);
@@ -505,18 +517,24 @@ export function buildCoachToolDeclarations({
 
 export function extractInteractionFunctionCalls(interaction) {
   const out = [];
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
-  for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    if (!step || step.type !== 'function_call') continue;
-    const name = typeof step.name === 'string' ? step.name.trim() : '';
-    if (!name) continue;
-    out.push({
-      id: typeof step.id === 'string' && step.id.trim() ? step.id.trim().slice(0, 80) : `call_${i + 1}`,
-      name,
-      arguments: step.arguments !== undefined ? step.arguments : step.args,
-      rawStep: step,
-    });
+  const collectFromList = (list) => {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const step = list[i];
+      if (!step || step.type !== 'function_call') continue;
+      const name = typeof step.name === 'string' ? step.name.trim() : '';
+      if (!name) continue;
+      out.push({
+        id: typeof step.id === 'string' && step.id.trim() ? step.id.trim().slice(0, 80) : `call_${out.length + 1}`,
+        name,
+        arguments: step.arguments !== undefined ? step.arguments : step.args,
+        rawStep: step,
+      });
+    }
+  };
+  collectFromList(interaction?.steps);
+  if (out.length === 0) {
+    collectFromList(interaction?.outputs);
   }
   return out;
 }

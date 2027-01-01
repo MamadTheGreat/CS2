@@ -465,6 +465,63 @@ export async function runV82DirectSceneCoachTests({ quiet = false } = {}) {
   assert.match(aiRoutesSrc, /refundUserQuota\(\{\s*uid:\s*qKey,\s*kind:\s*'aiChats'/);
   pass('7. POST /api/ai/compile-strat-handoff wires direct coach, validation, quota & refund');
 
+  // 8. Stream unsupported (400 INVALID_ARGUMENT) falls back immediately to non-stream on SAME model & supports outputs shape
+  const mockStreamFallback = {
+    calls: [],
+    interactions: {
+      create: async (req) => {
+        mockStreamFallback.calls.push(req);
+        if (req.stream) {
+          const err = new Error('400 INVALID_ARGUMENT: streaming not supported for this tool config');
+          err.status = 400;
+          throw err;
+        }
+        return {
+          outputs: [
+            { type: 'thought', text: 'Checking TraderOne spacing cleanly.' },
+            {
+              type: 'function_call',
+              id: 'call_nonstream_1',
+              name: 'propose_tactical_delta',
+              arguments: {
+                strategy_choice: 'improve_trader_path',
+                summary_reason: 'Recovered on same model after non-streaming retry.',
+                patches: [
+                  {
+                    op: 'hold_timing',
+                    player_id: '76561199571071007',
+                    display_name: 'Cpt.Benny14',
+                    wait_sec: 1.2,
+                    reason: 'Hold timing so TraderOne catches up.',
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      },
+    },
+  };
+  const resStreamFallback = await runDirectSceneDeltaAnalysis({
+    payload: { mistakeCode: 'MISSED_TRADE_OPPORTUNITY', callout: 'Trophy' },
+    coachSceneContext: makeSceneCtx(),
+    deepDoc: makeNukeR6DeepDoc(),
+    incidentFrame: makeNukeR6IncidentFrame(),
+    scope: 'solo',
+    locale: 'en',
+    aiClient: mockStreamFallback,
+    streamThoughts: true,
+  });
+  assert.equal(resStreamFallback.ok, true);
+  assert.equal(resStreamFallback.aiPatchStatus, 'applied');
+  assert.equal(mockStreamFallback.calls.length, 2);
+  assert.equal(mockStreamFallback.calls[0].model, DIRECT_SCENE_MODEL_ATTEMPTS[0].model);
+  assert.equal(mockStreamFallback.calls[0].stream, true);
+  assert.equal(mockStreamFallback.calls[1].model, DIRECT_SCENE_MODEL_ATTEMPTS[0].model, 'must retry non-streaming on SAME first model');
+  assert.equal(mockStreamFallback.calls[1].stream, undefined);
+  assert.ok(String(resStreamFallback.thinkingSummary || '').includes('Checking TraderOne spacing cleanly'));
+  pass('8. streamThoughts 400 fallback retries non-streaming on same model & reads interaction.outputs');
+
   if (!quiet) console.log(`\nPASSED: ${checks.length}/${checks.length} v8.2 Direct Scene Coach checks`);
   return { passed: checks.length, total: checks.length };
 }

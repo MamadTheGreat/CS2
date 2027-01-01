@@ -52,6 +52,7 @@ import {
   buildStratSceneFromReplayMoment,
   convertCoachStratDiagramToBoardDoc,
   convertStratV1ToV2,
+  preloadStratRadarAsset,
   setPendingStratBoardDraft,
 } from '../components/strat-board.js';
 import { addPracticeTodos } from '../components/todo-card.js';
@@ -803,6 +804,7 @@ export async function mount(ctx) {
       extraOpts.mode === 'frozen_v8_2' ||
       incidentFrameVal
     );
+    preloadStratRadarAsset(mapSlug, levelVal || finalDoc.level || 'upper');
     const activeLocale = getLocale();
     const isFaLocale = activeLocale === 'fa';
 
@@ -957,7 +959,7 @@ export async function mount(ctx) {
       );
     };
 
-    const timeoutMs = isFrozenV82 ? 64000 : 2500;
+    const timeoutMs = isFrozenV82 ? 70000 : 2500;
     const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
     activeStratAbortCtrl = abortCtrl;
     let userAction = '';
@@ -1042,7 +1044,9 @@ export async function mount(ctx) {
               parsed = JSON.parse(dataMatch[1]);
             } catch {}
             if (!parsed) continue;
-            if (evName === 'stage') {
+            if (evName === 'ping') {
+              continue;
+            } else if (evName === 'stage') {
               thinkingModal?.setStage(parsed.label);
             } else if (evName === 'model') {
               thinkingModal?.setModel(parsed.model, parsed.fallbackFrom || '');

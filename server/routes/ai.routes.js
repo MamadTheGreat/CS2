@@ -2773,6 +2773,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
           let aiClient = null;
           let unavailableReason = null;
           let unavailableMessage = null;
+          let byokFallbackUsed = false;
 
           try {
             quotaConsumed = checkAndConsumeUserQuota({
@@ -2804,20 +2805,96 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             }
           }
 
-          const directRes = await runDirectSceneDeltaAnalysis({
-            payload: body,
-            coachSceneContext,
-            incidentFrame: validatedIncidentFrame,
-            scope,
-            locale,
-            dynamicClubTerms,
-            aiClient,
-            secretToRedact: userByok.active ? userByok.apiKey : '',
-            unavailableReason,
-            unavailableMessage,
-            streamThoughts: wantsStream,
-            onEvent: wantsStream ? sendSseEvent : null,
-          });
+          const ssePingTimer = wantsStream
+            ? setInterval(() => {
+                if (res.writableEnded || res.destroyed) return;
+                try {
+                  res.write(`: ping\n\n`);
+                } catch {}
+              }, 8000)
+            : null;
+          let directRes = null;
+          try {
+            directRes = await runDirectSceneDeltaAnalysis({
+              payload: body,
+              coachSceneContext,
+              incidentFrame: validatedIncidentFrame,
+              scope,
+              locale,
+              dynamicClubTerms,
+              aiClient,
+              secretToRedact: userByok.active ? userByok.apiKey : '',
+              unavailableReason,
+              unavailableMessage,
+              streamThoughts: wantsStream,
+              onEvent: wantsStream ? sendSseEvent : null,
+            });
+
+            if (
+              directRes.aiPatchStatus === 'unavailable' &&
+              directRes.beforeReady !== false &&
+              userByok.active &&
+              !useSiteQuotaOnce &&
+              (directRes.upstreamError?.code === 'invalid_key' ||
+                directRes.upstreamError?.code === 'quota_exceeded' ||
+                directRes.unavailableReason === 'invalid_key' ||
+                directRes.unavailableReason === 'quota_exceeded') &&
+              hasConfiguredGeminiApiKey()
+            ) {
+              try {
+                const mapped = mapByokUpstreamError(
+                  new Error(directRes.upstreamError?.message || ''),
+                  locale,
+                  userByok.apiKey
+                );
+                recordUserByokError(qKey, mapped.code || 'BYOK_TEST_FAILED');
+              } catch {}
+              let siteQuotaConsumed = null;
+              let siteClient = null;
+              try {
+                siteQuotaConsumed = checkAndConsumeUserQuota({
+                  uid: qKey,
+                  kind: 'aiChats',
+                  byokActive: false,
+                  isAdminBypass: Boolean(auth?.isAdmin || auth?.player?.isAdmin),
+                  ignoreSavedByok: true,
+                  locale,
+                });
+                siteClient = getGeminiClient(locale, '');
+              } catch {
+                if (siteQuotaConsumed) {
+                  try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: siteQuotaConsumed.dateUtc }); } catch {}
+                  siteQuotaConsumed = null;
+                }
+              }
+              if (siteClient) {
+                quotaConsumed = siteQuotaConsumed;
+                byokFallbackUsed = true;
+                sendSseEvent('stage', {
+                  stage: 'byok_site_fallback',
+                  label: locale === 'en'
+                    ? 'Personal API key unavailable; retrying with project AI quota...'
+                    : 'کلید شخصی در دسترس نیست؛ تلاش مجدد با سهمیهٔ پروژه...',
+                });
+                directRes = await runDirectSceneDeltaAnalysis({
+                  payload: body,
+                  coachSceneContext,
+                  incidentFrame: validatedIncidentFrame,
+                  scope,
+                  locale,
+                  dynamicClubTerms,
+                  aiClient: siteClient,
+                  secretToRedact: '',
+                  unavailableReason: null,
+                  unavailableMessage: null,
+                  streamThoughts: wantsStream,
+                  onEvent: wantsStream ? sendSseEvent : null,
+                });
+              }
+            }
+          } finally {
+            if (ssePingTimer) clearInterval(ssePingTimer);
+          }
 
           if (!directRes.beforeReady && !directRes.ok) {
             if (quotaConsumed) {
@@ -2838,7 +2915,11 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
               try { refundUserQuota({ uid: qKey, kind: 'aiChats', dateUtc: quotaConsumed.dateUtc }); } catch {}
               quotaConsumed = null;
             }
-            if (userByok.active && (directRes.upstreamError.code === 'invalid_key' || directRes.upstreamError.code === 'quota_exceeded')) {
+            if (
+              !byokFallbackUsed &&
+              userByok.active &&
+              (directRes.upstreamError.code === 'invalid_key' || directRes.upstreamError.code === 'quota_exceeded')
+            ) {
               try {
                 const mapped = mapByokUpstreamError(new Error(directRes.upstreamError.message), locale, userByok.apiKey);
                 recordUserByokError(qKey, mapped.code || 'BYOK_TEST_FAILED');
@@ -2848,7 +2929,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
 
           const quotaSnap = getUserQuotaSnapshot({
             uid: qKey,
-            byokActive: useSiteQuotaOnce ? getUserByokMeta(qKey).enabled : userByok.active,
+            byokActive: useSiteQuotaOnce || byokFallbackUsed ? getUserByokMeta(qKey).enabled : userByok.active,
             isAdminBypass: Boolean(auth?.isAdmin || auth?.player?.isAdmin),
           });
           const finalPayload = {
@@ -2856,6 +2937,8 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
             scope,
             locale,
             quota: quotaSnap,
+            byokFallbackUsed,
+            upstreamErrorCode: directRes.upstreamError?.code || directRes.unavailableReason || null,
           };
           if (wantsStream) {
             sendSseEvent('result', finalPayload);

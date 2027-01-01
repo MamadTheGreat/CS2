@@ -51,11 +51,11 @@ import { listMapCalloutsForPrompt } from './callout-catalog.js';
 
 export const DIRECT_SCENE_COACH_VERSION = '1.0.0';
 export const DEFAULT_DIRECT_SELF_CORRECTIONS = 1;
-export const DEFAULT_DIRECT_BUDGET_MS = 56000;
+export const DEFAULT_DIRECT_BUDGET_MS = 62000;
 export const MAX_THINKING_SUMMARY_LEN = 2400;
 
 export const DIRECT_SCENE_MODEL_ATTEMPTS = Object.freeze([
-  Object.freeze({ model: 'gemini-helium', timeoutMs: 22000, delayMs: 0, thinkingLevel: 'low', reserveForNextMs: 18000 }),
+  Object.freeze({ model: 'gemini-helium', timeoutMs: 24000, delayMs: 0, thinkingLevel: 'low', reserveForNextMs: 18000 }),
   Object.freeze({ model: 'gemini-4-hydrogen', timeoutMs: 20000, delayMs: 120, thinkingLevel: 'low', reserveForNextMs: 12000 }),
   Object.freeze({ model: 'gemini-3.5-flash-lite', timeoutMs: 16000, delayMs: 120, thinkingLevel: null, reserveForNextMs: 0 }),
 ]);
@@ -152,11 +152,14 @@ function extractThoughtTextFromSummaryNode(summary) {
 }
 
 function extractThoughtSummaryFromInteraction(interaction) {
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const stepList = [
+    ...(Array.isArray(interaction?.steps) ? interaction.steps : []),
+    ...(Array.isArray(interaction?.outputs) ? interaction.outputs : []),
+  ];
   const chunks = [];
-  for (const step of steps) {
+  for (const step of stepList) {
     if (!step || step.type !== 'thought') continue;
-    const txt = extractThoughtTextFromSummaryNode(step.summary || step.content);
+    const txt = extractThoughtTextFromSummaryNode(step.summary || step.content || step.text);
     if (txt && txt.trim()) chunks.push(txt.trim());
   }
   if (!chunks.length && typeof interaction?.thought_summary === 'string' && interaction.thought_summary.trim()) {
@@ -190,6 +193,7 @@ async function runInteractionCapturingThoughts({
   timeoutMessage,
   wantStream = false,
   onThoughtDelta = null,
+  onStreamUnsupported = null,
   secretToRedact = '',
   scope = 'solo',
   dynamicClubTerms = [],
@@ -229,19 +233,29 @@ async function runInteractionCapturingThoughts({
       if (!ev || typeof ev !== 'object') continue;
       const evType = String(ev.event_type || ev.type || '').trim();
 
-      if (evType === 'step.start' && ev.step && typeof ev.step === 'object') {
+      if (evType === 'error') {
+        const errMsg = redactApiKeySecrets(
+          String(ev.error?.message || ev.message || 'Interaction stream error'),
+          secretToRedact
+        );
+        const streamErr = new Error(errMsg || 'Interaction stream error');
+        streamErr.status = Number(ev.error?.code || ev.status || 500) || 500;
+        throw streamErr;
+      }
+
+      if ((evType === 'step.start' || evType === 'content.start') && (ev.step || ev.content) && typeof (ev.step || ev.content) === 'object') {
         const idx = Number.isInteger(ev.index) ? ev.index : steps.length;
-        const stepCopy = { ...ev.step };
+        const stepCopy = { ...(ev.step || ev.content) };
         activeStepsByIdx.set(idx, stepCopy);
         if (stepCopy.type === 'thought') {
-          const initialThought = extractThoughtTextFromSummaryNode(stepCopy.summary);
+          const initialThought = extractThoughtTextFromSummaryNode(stepCopy.summary || stepCopy.content || stepCopy.text);
           if (initialThought) appendThought(initialThought);
         }
         continue;
       }
 
       if ((evType === 'step.delta' || evType === 'content.delta') && ev.delta && typeof ev.delta === 'object') {
-        const idx = Number.isInteger(ev.index) ? ev.index : activeStepsByIdx.size - 1;
+        const idx = Number.isInteger(ev.index) ? ev.index : Math.max(0, activeStepsByIdx.size - 1);
         const delta = ev.delta;
         const deltaType = String(delta.type || '').trim();
         if (deltaType === 'thought_summary' || deltaType === 'thought') {
@@ -269,10 +283,11 @@ async function runInteractionCapturingThoughts({
         continue;
       }
 
-      if (evType === 'step.stop') {
+      if (evType === 'step.stop' || evType === 'content.stop') {
         const idx = Number.isInteger(ev.index) ? ev.index : null;
-        const stepObj = ev.step && typeof ev.step === 'object'
-          ? { ...(idx !== null ? activeStepsByIdx.get(idx) : null), ...ev.step }
+        const rawStopped = ev.step || ev.content;
+        const stepObj = rawStopped && typeof rawStopped === 'object'
+          ? { ...(idx !== null ? activeStepsByIdx.get(idx) : null), ...rawStopped }
           : (idx !== null ? activeStepsByIdx.get(idx) : null);
         if (stepObj) {
           if (stepObj.type === 'function_call' && idx !== null && fnCallArgBuffers.has(idx) && !stepObj.arguments) {
@@ -283,7 +298,7 @@ async function runInteractionCapturingThoughts({
             }
           }
           if (stepObj.type === 'thought' && !thoughtAccum) {
-            const stopThought = extractThoughtTextFromSummaryNode(stepObj.summary || stepObj.content);
+            const stopThought = extractThoughtTextFromSummaryNode(stepObj.summary || stepObj.content || stepObj.text);
             if (stopThought) appendThought(stopThought);
           }
           steps.push(stepObj);
@@ -309,9 +324,22 @@ async function runInteractionCapturingThoughts({
       }
     }
 
+    for (const [idx, stepObj] of activeStepsByIdx.entries()) {
+      if (stepObj && stepObj.type === 'function_call' && fnCallArgBuffers.has(idx) && !stepObj.arguments) {
+        try {
+          stepObj.arguments = JSON.parse(fnCallArgBuffers.get(idx));
+        } catch {
+          stepObj.arguments = fnCallArgBuffers.get(idx);
+        }
+      }
+    }
+
     const baseInteraction = completedInteraction && typeof completedInteraction === 'object'
       ? { ...completedInteraction }
       : {};
+    if ((!Array.isArray(baseInteraction.steps) || baseInteraction.steps.length === 0) && Array.isArray(baseInteraction.outputs) && baseInteraction.outputs.length > 0) {
+      baseInteraction.steps = baseInteraction.outputs;
+    }
     if (!Array.isArray(baseInteraction.steps) || baseInteraction.steps.length === 0) {
       if (steps.length > 0) baseInteraction.steps = steps;
       else if (activeStepsByIdx.size > 0) baseInteraction.steps = Array.from(activeStepsByIdx.values());
@@ -325,6 +353,29 @@ async function runInteractionCapturingThoughts({
     };
   };
 
+  const runNonStreaming = async () => {
+    const execCreate = (payload) => withTimeout(
+      aiClient.interactions.create(payload),
+      timeoutMs,
+      timeoutMessage
+    );
+    try {
+      const interaction = await execCreate(reqPayload);
+      return consumeStream(interaction);
+    } catch (err) {
+      const info = extractGeminiErrorInfo(err, secretToRedact);
+      const isAuthErr = info.status === 401 || info.status === 403 || /API_KEY_INVALID|invalid api key|PERMISSION_DENIED/i.test(info.combined);
+      const isQuotaErr = Boolean(err?.fromKeyPoolCooldown) || info.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(info.combined);
+      const isInvalidConfig = !isAuthErr && !isQuotaErr && reqPayload.generation_config && (info.status === 400 || /INVALID_ARGUMENT|thinking/i.test(info.combined));
+      if (isInvalidConfig) {
+        const { generation_config: _dropCfg, ...cleanPayload } = reqPayload;
+        const retryInteraction = await execCreate(cleanPayload);
+        return consumeStream(retryInteraction);
+      }
+      throw err;
+    }
+  };
+
   if (wantStream) {
     try {
       const streamRes = await withTimeout(
@@ -335,33 +386,52 @@ async function runInteractionCapturingThoughts({
         timeoutMs,
         timeoutMessage
       );
-      return streamRes;
+      const hasAnyOutput =
+        extractInteractionFunctionCalls(streamRes?.interaction).length > 0 ||
+        Boolean(extractAllModelOutputText(streamRes?.interaction));
+      if (hasAnyOutput) {
+        return streamRes;
+      }
+      if (typeof onStreamUnsupported === 'function') {
+        try { onStreamUnsupported(); } catch {}
+      }
     } catch (streamErr) {
-      const msg = String(streamErr?.message || '');
-      const isStreamUnsupported = /stream/i.test(msg) && /not support|invalid|unknown/i.test(msg);
-      if (!isStreamUnsupported) throw streamErr;
+      const info = extractGeminiErrorInfo(streamErr, secretToRedact);
+      const isAuthErr = info.status === 401 || info.status === 403 || /API_KEY_INVALID|invalid api key|PERMISSION_DENIED/i.test(info.combined);
+      const isQuotaErr = Boolean(streamErr?.fromKeyPoolCooldown) || info.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(info.combined);
+      const isTimeoutErr = /timed out|ETIMEDOUT|AbortError/i.test(String(streamErr?.message || '')) || info.status === 504;
+      if (isAuthErr || isQuotaErr || isTimeoutErr) {
+        throw streamErr;
+      }
+      if (typeof onStreamUnsupported === 'function') {
+        try { onStreamUnsupported(); } catch {}
+      }
     }
   }
 
-  const interaction = await withTimeout(
-    aiClient.interactions.create(reqPayload),
-    timeoutMs,
-    timeoutMessage
-  );
-  return consumeStream(interaction);
+  return runNonStreaming();
 }
 
 function extractAllModelOutputText(interaction) {
   if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
     return interaction.output_text.trim();
   }
-  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  const nodes = [
+    ...(Array.isArray(interaction?.steps) ? interaction.steps : []),
+    ...(Array.isArray(interaction?.outputs) ? interaction.outputs : []),
+  ];
   let combined = '';
-  for (const step of steps) {
-    if (!step || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
-    for (const c of step.content) {
-      if (c && c.type === 'text' && typeof c.text === 'string') {
-        combined += c.text;
+  for (const step of nodes) {
+    if (!step) continue;
+    if (step.type === 'text' && typeof step.text === 'string') {
+      combined += step.text;
+      continue;
+    }
+    if (step.type === 'model_output' && Array.isArray(step.content)) {
+      for (const c of step.content) {
+        if (c && c.type === 'text' && typeof c.text === 'string') {
+          combined += c.text;
+        }
       }
     }
   }
@@ -825,6 +895,7 @@ export async function runDirectSceneDeltaAnalysis({
   let finalModelUsed = null;
   let finalThinkingSummary = '';
   let selfCorrectionsUsed = 0;
+  let allowStreamForRun = Boolean(streamThoughts);
 
   for (let aIdx = 0; aIdx < attempts.length; aIdx += 1) {
     const att = attempts[aIdx];
@@ -881,7 +952,10 @@ export async function runDirectSceneDeltaAnalysis({
         reqPayload,
         timeoutMs: attemptTimeoutMs,
         timeoutMessage: 'Direct scene AI delta analysis timed out',
-        wantStream: Boolean(streamThoughts),
+        wantStream: allowStreamForRun,
+        onStreamUnsupported: () => {
+          allowStreamForRun = false;
+        },
         secretToRedact,
         scope: safeScope,
         dynamicClubTerms,
@@ -965,7 +1039,10 @@ export async function runDirectSceneDeltaAnalysis({
               },
               timeoutMs: Math.min(att.timeoutMs || 18000, retryRemaining),
               timeoutMessage: 'Direct scene AI self-correction timed out',
-              wantStream: Boolean(streamThoughts),
+              wantStream: allowStreamForRun,
+              onStreamUnsupported: () => {
+                allowStreamForRun = false;
+              },
               secretToRedact,
               scope: safeScope,
               dynamicClubTerms,

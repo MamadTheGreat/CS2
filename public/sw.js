@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cs2-lobby-pwa-v217';
+const CACHE_NAME = 'cs2-lobby-pwa-v218';
 const CORE_ASSETS = [
   '/',
   '/fa',
@@ -89,6 +89,12 @@ const CORE_ASSETS = [
   '/js/components/share-card-export.js',
   '/js/components/opponent-scouting.js',
   '/js/components/weekly-practice-plan.js',
+  '/assets/radars/svg/de_ancient.svg',
+  '/assets/radars/svg/de_anubis.svg',
+  '/assets/radars/svg/de_dust2.svg',
+  '/assets/radars/svg/de_inferno.svg',
+  '/assets/radars/svg/de_mirage.svg',
+  '/assets/radars/svg/de_nuke.svg',
   '/assets/seo/brand-logo-128.webp',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
