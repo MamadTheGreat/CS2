@@ -1,9 +1,10 @@
 # ردیاب وضعیت پروژهٔ **`MatchMind CS2`** (`STATUS.md`)
 
-> **وضعیت فعلی پروژه:** ✅ **زیرسند `v8.1` تکمیل و بایگانی شد (`۱۶ / ۱۶ ✅ — ۱۰۰٪`)** — نقشهٔ راه **`MatchMind CS2 v8.0`** (**`۴۷ / ۴۷ ✅ — ۱۰۰٪`**) نیز در [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) بایگانی شده است.  
+> **وضعیت فعلی پروژه:** ⬜ **زیرسند فعال بعدی: `v8.2` (`۰ / ۲۱ ✅`) — آمادهٔ اجرا (اقدام بعدی: `8.2.1`)** · زیرسند `v8.1` (`۱۶ / ۱۶ ✅`) و نقشهٔ راه `v8.0` (`۴۷ / ۴۷ ✅`) در [`docs/archive/`](./docs/archive/) بایگانی شده‌اند.  
+> **زیرسند فعال و اسناد مکمل `v8.2`:** [`docs/V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md`](./docs/V8_2_FROZEN_SCENE_AND_DELTA_PATCH_SPEC.md) · [`docs/V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md`](./docs/V8_2_ADAPTIVE_WINDOW_AND_DELTA_CONTRACT.md) · [`docs/V8_2_GOLDEN_E2E_NUKE_R6.md`](./docs/V8_2_GOLDEN_E2E_NUKE_R6.md)  
 > **زیرسندهای تکمیل‌شدهٔ اخیر:** [`docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/archive/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) (**`۱۶ / ۱۶ ✅`**) · [`docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md`](./docs/archive/V8_1_GOLDEN_CASE_NUKE_R6.md)  
 > **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v215`** ([`public/sw.js`](./public/sw.js))  
-> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.1.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `STRAT_COMPILER_VERSION = '1.4.0'`
+> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.1.0'` (هدف `v8.2`: `'8.2.0'`) · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`) · `STRAT_COMPILER_VERSION = '1.4.0'`
 
 ---
 
