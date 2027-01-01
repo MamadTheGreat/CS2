@@ -6,6 +6,7 @@ import {
 } from '../locales/registry.js';
 import { createError } from '../middleware/security-headers.js';
 import { createPolicyRouter } from '../middleware/route-policy.js';
+import { validateIncidentFrameInput } from '../middleware/input-guard.js';
 import {
   resolveUserQuotaKey,
   getUserQuotaSnapshot,
@@ -1298,6 +1299,7 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
       const playerCalibration = sanitizePlayerCalibrationContext(req.body?.playerCalibration);
       const radarFocus = sanitizeRadarFocusInput(req.body?.radarFocus);
       const coachSceneContext = sanitizeCoachSceneContext(req.body?.coachSceneContext, { defaultLocale: locale });
+      const incidentFrame = validateIncidentFrameInput(req.body?.incidentFrame);
       const personalArchivesList = dataSource !== 'group' ? buildPersonalDemoArchivesList(personalMatches) : [];
       const reqPersonalJsonCache = new Map(); // Request-scoped only; never persisted or shared
 
@@ -2305,12 +2307,14 @@ export function registerAiRoutes(app, { requirePlayerAuth, aiCache, aiInFlight, 
                 forbiddenClubMatchIds: matchCatalogBundle.forbiddenClubMatchIds,
                 dynamicClubTerms,
                 coachSceneContext,
+                incidentFrame,
                 resolveDocsForMatch: resolveLoadedDocsForMatch,
                 stratCorrectionCount: attemptStratCorrectionCount,
                 maxStratCorrections: MAX_STRAT_SELF_CORRECTIONS,
                 allowedVisualMode: visualPolicy.allowedVisualMode,
                 requireNextRoundTemplate: visualPolicy.requireNextRoundTemplate,
                 templateDisclaimer: visualPolicy.templateDisclaimer,
+                locale,
               });
               if (batch.stratCorrectionRequestedCount > 0) {
                 attemptStratCorrectionCount += batch.stratCorrectionRequestedCount;

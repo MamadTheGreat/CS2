@@ -66,7 +66,7 @@ export function sanitizeSceneSnapshotInput(rawSnapshot, opt = {}) {
 
   const coachingMode = opt?.coachingMode || 'solo_pro';
   const isSolo = coachingMode === 'solo_pro';
-  if (!isSolo) return cleanSnap;
+  if (!isSolo) return attachSnapshotCapabilityFlags(cleanSnap, rawSnapshot);
 
   const dynamicClubTerms = Array.isArray(opt?.dynamicClubTerms) ? opt.dynamicClubTerms : [];
   const leakOpts = { dynamicClubTerms, includeClubCopy: true };
@@ -112,7 +112,32 @@ export function sanitizeSceneSnapshotInput(rawSnapshot, opt = {}) {
     });
   }
 
-  return cleanSnap;
+  return attachSnapshotCapabilityFlags(cleanSnap, rawSnapshot);
+}
+
+function attachSnapshotCapabilityFlags(cleanSnap, rawSnapshot) {
+  const validFrames = new Set(['incident_frame', 'deep_snapshot', 'event_partial', 'none']);
+  const rawFrame = typeof rawSnapshot?.frame_source === 'string'
+    ? rawSnapshot.frame_source.trim().toLowerCase()
+    : '';
+  const frameSource = validFrames.has(rawFrame)
+    ? (cleanSnap.hasRealSnapshot === true ? rawFrame : 'none')
+    : (cleanSnap.hasRealSnapshot === true ? 'incident_frame' : 'none');
+
+  const players = Array.isArray(cleanSnap.players) ? cleanSnap.players.filter((p) => p && typeof p === 'object') : [];
+  const playersWithInv = players.filter((p) => p.inventory != null);
+  let inventoryScope = 'unavailable';
+  if (players.length > 0 && playersWithInv.length === players.length) {
+    inventoryScope = 'all_alive';
+  } else if (cleanSnap.focusPlayer?.inventory != null || playersWithInv.length > 0) {
+    inventoryScope = 'victim_only';
+  }
+  return {
+    ...cleanSnap,
+    frame_source: frameSource,
+    inventory_scope: inventoryScope,
+    teammate_inventory_available: inventoryScope === 'all_alive',
+  };
 }
 
 export function buildPersonalDemoArchivesList(personalMatches = []) {
@@ -1941,6 +1966,9 @@ export function buildChatbotSiteContext(data, authPlayer, demoArchivesList = [],
         'outcome',
         'allowed_visual_mode',
         'bomb_state',
+        'frame_source',
+        'inventory_scope',
+        'legacy_reason_code',
       ],
     };
     ctxOut.activeScope = scrubClubLeaksInValue(ctxOut.activeScope, scrubOpts);
@@ -1999,6 +2027,12 @@ export function buildTacticalContextBlock(contextObj, { locale = 'fa', maxChars 
       });
       const sgLine = formatSceneGroundingSummaryLine(sg);
       if (sgLine) parts.push(`\n${sgLine}`);
+      if (sg.inventory_scope && sg.inventory_scope !== 'all_alive') {
+        const noteKey = sg.inventory_scope === 'victim_only'
+          ? 'sceneInvLegacyVictimOnly'
+          : (sg.frame_source === 'none' ? 'sceneInvNoSceneData' : 'sceneInvUnavailable');
+        parts.push(`\n[${tServer(locale, noteKey)}]`);
+      }
     }
   }
 

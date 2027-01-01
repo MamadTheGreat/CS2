@@ -22,7 +22,7 @@ import { stripSnapshotsForSlimDeep } from '../replay_codec.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const TICK_RATE = 64;
 
-function makeBaseParsed({ mapName = 'de_mirage', players, rounds, kills, playerTicks = [], deathInventories = [], blinds = [], grenades = [], smokes = [] }) {
+function makeBaseParsed({ mapName = 'de_mirage', players, rounds, kills, playerTicks = [], deathInventories = [], aliveInventoriesAtDeath = [], blinds = [], grenades = [], smokes = [] }) {
   const stats = players.map((p) => ({
     steamid: p.steamid,
     name: p.name,
@@ -57,6 +57,7 @@ function makeBaseParsed({ mapName = 'de_mirage', players, rounds, kills, playerT
       purchases: [],
       player_ticks: playerTicks,
       death_inventories: deathInventories,
+      alive_inventories_at_death: aliveInventoriesAtDeath,
     },
     roundTickSideLookup: new Map(),
   };
@@ -407,8 +408,70 @@ export function runDeathSnapshotTests({ quiet = false } = {}) {
   assert.equal(legacyKill.data.victim_speed_2d, null);
   assert.equal(legacyKill.data.victim_blinded, null);
   assert.equal(legacyKill.data.support_teammate_ids, null);
+  assert.equal(legacyKill.data.support_teammate_context, null);
+  assert.equal(legacyKill.data.teammate_utility_by_id, null);
+  assert.equal(legacyKill.data.alive_inventories_scope, 'unavailable');
   assert.equal(legacyKill.data.trade_window_status, null);
   pass('Legacy match without snapshots/inventory/blinds stays strictly null-safe');
+
+  // 7b) v8.1 Action 8.1.1: alive_inventories_at_death populates teammate_utility_by_id, alive_inventories_scope & support_teammate_context
+  const aliveInvParsed = makeBaseParsed({
+    mapName: 'de_nuke',
+    players: [
+      { steamid: '701', name: 'Benny', team_name: 'Bravo', side: 'T' },
+      { steamid: '702', name: 'Mate', team_name: 'Bravo', side: 'T' },
+      { steamid: '801', name: 'Enemy', team_name: 'Alpha', side: 'CT' },
+    ],
+    rounds: [{ round_num: 6, start_tick: 40000, freeze_end_tick: 40600, end_tick: 46000, official_end_tick: 46500, winner_side: 'CT', winner_team_name: 'Alpha' }],
+    kills: [
+      {
+        round_num: 6,
+        tick: 43196,
+        attacker_steamid: '801',
+        attacker_name: 'Enemy',
+        attacker_side: 'CT',
+        victim_steamid: '701',
+        victim_name: 'Benny',
+        victim_side: 'T',
+        weapon: 'm4a1_silencer',
+        attacker_position: { x: 231, y: -1038, z: -416 },
+        victim_position: { x: -150, y: -646, z: -416 },
+      },
+    ],
+    playerTicks: [
+      { round_num: 6, tick: 43195, steamid: '701', is_alive: true, x: -150, y: -646, z: -416, active_weapon_name: 'ak47' },
+      { round_num: 6, tick: 43195, steamid: '702', is_alive: true, x: -150, y: -440, z: -416, active_weapon_name: 'ak47' },
+      { round_num: 6, tick: 43195, steamid: '801', is_alive: true, x: 231, y: -1038, z: -416, active_weapon_name: 'm4a1_silencer' },
+    ],
+    deathInventories: [
+      { round_num: 6, tick: 43196, steamid: '701', items: ['weapon_ak47', 'weapon_smokegrenade'] },
+    ],
+    aliveInventoriesAtDeath: [
+      { round_num: 6, tick: 43195, kill_tick: 43196, steamid: '701', is_victim: true, items: ['weapon_ak47', 'weapon_smokegrenade'] },
+      { round_num: 6, tick: 43195, kill_tick: 43196, steamid: '702', is_victim: false, items: ['weapon_ak47', 'weapon_flashbang', 'weapon_flashbang', 'weapon_molotov'] },
+      { round_num: 6, tick: 43195, kill_tick: 43196, steamid: '801', is_victim: false, items: ['weapon_m4a1_silencer', 'weapon_hegrenade'] },
+    ],
+    grenades: [
+      // Teammate 702 threw one flashbang right at tick 43195 -> must be subtracted so only 1 flashbang + molotov remain
+      { round_num: 6, entity_id: 901, tick: 43195, steamid: '702', grenade_type: 'weapon_flashbang', x: -150, y: -440, z: -416 },
+      { round_num: 6, entity_id: 901, tick: 43240, steamid: '702', grenade_type: 'weapon_flashbang', x: 50, y: -800, z: -400 },
+    ],
+  });
+  const { deep: aliveInvDeep } = buildAiPairFromParsed(aliveInvParsed, { overviewFile: 'ai.ov.json', deepFile: 'ai.dp.json' });
+  const nukeR6Kill = getKillsByRound(aliveInvDeep, 6)[0];
+  assert.deepEqual(nukeR6Kill.data.support_teammate_ids, ['steam:702']);
+  assert.equal(nukeR6Kill.data.alive_inventories_scope, 'all_alive');
+  assert.deepEqual(nukeR6Kill.data.teammate_utility_by_id, {
+    'steam:702': ['flashbang', 'molotov'],
+  });
+  assert.ok(Array.isArray(nukeR6Kill.data.support_teammate_context) && nukeR6Kill.data.support_teammate_context.length === 1);
+  assert.equal(nukeR6Kill.data.support_teammate_context[0].player_id, 'steam:702');
+  assert.equal(nukeR6Kill.data.support_teammate_context[0].level, 'upper');
+  assert.ok(typeof nukeR6Kill.data.support_teammate_context[0].distance_m === 'number');
+  // Victim-only fallback when alive_inventories_at_death is absent
+  assert.equal(killA.data.alive_inventories_scope, 'victim_only');
+  assert.equal(killA.data.teammate_utility_by_id, null);
+  pass('v8.1 Action 8.1.1: alive_inventories_at_death, subtracted near-kill throw, scope flags & support_teammate_context');
 
   // 8) Slim deep.json carries zero snapshot rows & compact per-kill byte footprint
   stripSnapshotsForSlimDeep(deep);

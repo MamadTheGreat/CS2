@@ -103,6 +103,54 @@ const BOMB_STATES = new Set(['dropped', 'planted', 'carried']);
 const GROUNDING_MODES_SET = new Set(['demo_snapshot', 'callout_anchored', 'schematic']);
 const INVENTORY_CHECK_SET = new Set(['verified', 'partial', 'template_requires_buy', 'unverified']);
 const CONFIDENCE_LEVELS_SET = new Set(['high', 'medium', 'low']);
+export const STRAT_TOKEN_ROLE_TAGS_V2 = Object.freeze([
+  'victim',
+  'killer',
+  'trade_candidate',
+  'involved_ally',
+  'involved_enemy',
+  'focus',
+]);
+const TOKEN_ROLE_TAGS_SET_V2 = new Set(STRAT_TOKEN_ROLE_TAGS_V2);
+const TOKEN_INV_SOURCES_SET_V2 = new Set(['snapshot', 'kill_snapshot', 'event_death_inventory']);
+
+function sanitizeTokenInventoryV2(raw) {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const hasAny = (
+    raw.has_smoke !== undefined ||
+    raw.has_flash !== undefined ||
+    raw.has_molotov !== undefined ||
+    raw.has_he !== undefined
+  );
+  if (!hasAny) return undefined;
+  const hasSmoke = Boolean(raw.has_smoke);
+  const flashNum = typeof raw.has_flash === 'number' && Number.isFinite(raw.has_flash)
+    ? Math.max(0, Math.min(4, Math.round(raw.has_flash)))
+    : (raw.has_flash === true ? 1 : 0);
+  const hasMolotov = Boolean(raw.has_molotov);
+  const hasHe = Boolean(raw.has_he);
+  const out = {
+    has_smoke: hasSmoke,
+    has_flash: flashNum,
+    has_molotov: hasMolotov,
+    has_he: hasHe,
+  };
+  if (raw.has_defuser === true || raw.has_defuser === false || raw.has_defuser === null) {
+    out.has_defuser = raw.has_defuser;
+  }
+  if (raw.is_bomb_carrier === true || raw.is_bomb_carrier === false || raw.is_bomb_carrier === null) {
+    out.is_bomb_carrier = raw.is_bomb_carrier;
+  }
+  const gc = Number(raw.grenade_count);
+  out.grenade_count = Number.isInteger(gc) && gc >= 0 && gc <= 8
+    ? gc
+    : Math.min(8, (hasSmoke ? 1 : 0) + flashNum + (hasMolotov ? 1 : 0) + (hasHe ? 1 : 0));
+  if (typeof raw.source === 'string' && TOKEN_INV_SOURCES_SET_V2.has(raw.source)) {
+    out.source = raw.source;
+  }
+  return out;
+}
 
 function cleanText(raw, maxLen = 100) {
   if (raw === null || raw === undefined) return '';
@@ -334,6 +382,22 @@ export function sanitizeGroundingReportV2(raw) {
     }
     out.warnings = warnings;
   }
+  const validFrameSources = new Set(['incident_frame', 'deep_snapshot', 'event_partial', 'none']);
+  if (typeof raw.frame_source === 'string' && validFrameSources.has(raw.frame_source)) {
+    out.frame_source = raw.frame_source;
+  }
+  const validInvScopes = new Set(['all_alive', 'victim_only', 'unavailable']);
+  if (typeof raw.inventory_scope === 'string' && validInvScopes.has(raw.inventory_scope)) {
+    out.inventory_scope = raw.inventory_scope;
+  }
+  if (typeof raw.legacy_reason_code === 'string') {
+    const code = raw.legacy_reason_code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, 48);
+    if (code) out.legacy_reason_code = code;
+  }
+  if (typeof raw.inventory_note === 'string') {
+    const note = cleanText(raw.inventory_note, 220);
+    if (note) out.inventory_note = note;
+  }
   return Object.keys(out).length ? out : null;
 }
 
@@ -403,6 +467,23 @@ export function sanitizeV2BaseElement(raw, { multiLevel = true } = {}) {
     }
     const playerLabel = cleanText(raw.player_label || '', 24);
     if (playerLabel) item.player_label = playerLabel;
+    if (typeof raw.actor_id === 'string') {
+      const aid = cleanText(raw.actor_id, 64);
+      if (aid) item.actor_id = aid;
+    }
+    if (typeof raw.display_name === 'string') {
+      const dname = cleanText(raw.display_name, 32);
+      if (dname) item.display_name = dname;
+    }
+    if (typeof raw.role_tag === 'string' && TOKEN_ROLE_TAGS_SET_V2.has(raw.role_tag)) {
+      item.role_tag = raw.role_tag;
+    }
+    if (raw.inventory === null) {
+      item.inventory = null;
+    } else if (raw.inventory && typeof raw.inventory === 'object' && !Array.isArray(raw.inventory)) {
+      const inv = sanitizeTokenInventoryV2(raw.inventory);
+      if (inv !== undefined) item.inventory = inv;
+    }
     if (typeof raw.is_bomb_carrier === 'boolean') item.is_bomb_carrier = raw.is_bomb_carrier;
     return attachV2MetaFields(item, raw);
   }

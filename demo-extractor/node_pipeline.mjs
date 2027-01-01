@@ -5144,40 +5144,69 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     };
   });
 
-  // Extract death-time player inventory snapshots (1 tick before death) when supported by decoder
+  // Extract death-time player inventory snapshots (1 tick before death) when supported by decoder.
+  // Keep deathInventories victim-only for unused_utility_on_death accounting, and retain all alive
+  // players' inventories separately in aliveInventoriesAtDeath (v8.1 Action 8.1.1).
   const deathInventories = [];
+  const aliveInventoriesAtDeath = [];
   if (kills.length) {
     const deathTickSet = new Set();
     const deathMetaByTickSid = new Map();
+    const deathKillMetaBySampleTick = new Map();
     for (const k of kills) {
       if (!k.victim_steamid || !Number.isFinite(Number(k.tick)) || k.tick <= 0) continue;
       const sampleTick = Math.max(1, Math.round(k.tick) - 1);
       deathTickSet.add(sampleTick);
       deathMetaByTickSid.set(`${sampleTick}:${k.victim_steamid}`, k);
+      if (!deathKillMetaBySampleTick.has(sampleTick)) {
+        deathKillMetaBySampleTick.set(sampleTick, { round_num: k.round_num, kill_tick: Math.round(Number(k.tick)) });
+      }
     }
     const deathTicks = Array.from(deathTickSet).sort((a, b) => a - b);
     if (deathTicks.length) {
       try {
-        const invRows = demoparser2.parseTicks(resolvedDem, ['inventory'], deathTicks) || [];
+        let invRows = [];
+        let hasAliveProp = false;
+        try {
+          invRows = demoparser2.parseTicks(resolvedDem, ['inventory', 'is_alive'], deathTicks) || [];
+          hasAliveProp = true;
+        } catch {
+          invRows = demoparser2.parseTicks(resolvedDem, ['inventory'], deathTicks) || [];
+        }
         for (const row of invRows) {
           const tk = Math.round(num(row?.tick));
           const sid = sidStr(row?.steamid);
           if (!sid || !Array.isArray(row?.inventory)) continue;
-          const kMatch = deathMetaByTickSid.get(`${tk}:${sid}`);
-          if (!kMatch) continue;
           const items = row.inventory
             .map((it) => {
               if (typeof it === 'object' && it !== null) return String(it.name || it.weapon || it.item_name || '').trim();
               return String(it || '').trim();
             })
             .filter(Boolean);
-          kMatch.victim_inventory = items;
-          deathInventories.push({
-            tick: kMatch.tick,
-            round_num: kMatch.round_num,
-            steamid: sid,
-            items,
-          });
+          const kMatch = deathMetaByTickSid.get(`${tk}:${sid}`);
+          if (kMatch) {
+            kMatch.victim_inventory = items;
+            deathInventories.push({
+              tick: kMatch.tick,
+              round_num: kMatch.round_num,
+              steamid: sid,
+              items,
+            });
+          }
+          const isAlive = hasAliveProp
+            ? (row?.is_alive === true || row?.is_alive === 1)
+            : (Boolean(kMatch) || items.length > 0);
+          if (isAlive || kMatch) {
+            const sampleMeta = deathKillMetaBySampleTick.get(tk);
+            aliveInventoriesAtDeath.push({
+              tick: tk,
+              kill_tick: kMatch ? Math.round(Number(kMatch.tick)) : (sampleMeta?.kill_tick ?? (tk + 1)),
+              round_num: kMatch ? kMatch.round_num : (sampleMeta?.round_num ?? null),
+              steamid: sid,
+              is_victim: Boolean(kMatch),
+              items,
+            });
+          }
         }
       } catch {
         // Ignore if decoder build or demo lacks inventory property; pipeline falls back to unavailable
@@ -6686,6 +6715,7 @@ function computeDemoDossierAndRaw(demPath, { includeReplaySnapshots = true, adap
     grenades,
     grenade_throws: grenadeThrows,
     death_inventories: deathInventories,
+    alive_inventories_at_death: aliveInventoriesAtDeath,
     item_events: itemEvents,
     round_economy: roundEconomyRows,
     player_economy: playerEconomyRows,
@@ -9228,6 +9258,24 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
     if (!deathInvIndex.has(key)) deathInvIndex.set(key, []);
     deathInvIndex.get(key).push({ tick: Math.max(0, Math.round(num(di.tick))), items: di.items });
   }
+  const aliveInventoriesRaw = Array.isArray(parsed.datasets?.alive_inventories_at_death)
+    ? parsed.datasets.alive_inventories_at_death
+    : [];
+  const aliveInvIndex = new Map();
+  for (const ai of aliveInventoriesRaw) {
+    const sid = sidStr(ai?.steamid ?? ai?.player_id?.replace(/^steam:/, ''));
+    const rn = roundForRow(ai);
+    if (!sid || rn == null || !Array.isArray(ai?.items)) continue;
+    const key = `${rn}:${sid}`;
+    if (!aliveInvIndex.has(key)) aliveInvIndex.set(key, []);
+    aliveInvIndex.get(key).push({
+      tick: Math.max(0, Math.round(num(ai.tick))),
+      kill_tick: ai.kill_tick != null ? Math.max(0, Math.round(num(ai.kill_tick))) : null,
+      is_victim: ai.is_victim === true,
+      items: ai.items,
+    });
+  }
+  const hasAliveInventoryDataset = aliveInvIndex.size > 0;
   const killVictimInvLookup = new Map();
   for (const k of kills) {
     if (!k?.victim_steamid || !Array.isArray(k?.victim_inventory)) continue;
@@ -11806,11 +11854,107 @@ function buildAiPairFromParsed(parsed, { sourceFiles = [], overviewFile = 'match
           if (typeof ctx.wall_blocked_support === 'boolean') kEv.data.wall_blocked_support = ctx.wall_blocked_support;
           if (ctx.path_blocked_support === true) kEv.data.path_blocked_support = true;
           if (ctx.alive_teammates_count != null) kEv.data.alive_teammates_count = ctx.alive_teammates_count;
-          kEv.data.support_teammate_ids = (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0)
-            ? (Array.isArray(ctx.nearby_teammate_ids) ? ctx.nearby_teammate_ids.slice(0, 4) : [])
-            : null;
+          if (ctx.has_positional_evidence === true || ctx.alive_teammates_count === 0) {
+            const rawSupportIds = Array.isArray(ctx.nearby_teammate_ids) && ctx.nearby_teammate_ids.length > 0
+              ? ctx.nearby_teammate_ids
+              : (ctx.teammate_nearest_id != null ? [String(ctx.teammate_nearest_id)] : []);
+            kEv.data.support_teammate_ids = rawSupportIds.slice(0, 4);
+            kEv.data.support_teammate_context = Array.isArray(ctx.support_teammate_context)
+              ? ctx.support_teammate_context.slice(0, 4)
+              : [];
+          } else {
+            kEv.data.support_teammate_ids = null;
+            kEv.data.support_teammate_context = null;
+          }
         } else {
           kEv.data.support_teammate_ids = null;
+          kEv.data.support_teammate_context = null;
+        }
+
+        // Attach compact per-support-teammate utility inventory from alive_inventories_at_death (v8.1 Action 8.1.1)
+        const resolveTeammateUtilitySnapshot = (mateId, refKillTick) => {
+          if (!hasAliveInventoryDataset || !mateId) return null;
+          const mateSid = String(mateId).replace(/^steam:/, '');
+          const cands = aliveInvIndex.get(`${dr.round_number}:${mateSid}`) || [];
+          if (!cands.length) return null;
+          let bestPre = null;
+          let bestPreDiff = Infinity;
+          let bestPost = null;
+          let bestPostDiff = Infinity;
+          for (const c of cands) {
+            const diff = Math.abs(c.tick - refKillTick);
+            if (diff > 4) continue;
+            if (c.tick <= refKillTick) {
+              if (diff < bestPreDiff) {
+                bestPreDiff = diff;
+                bestPre = c;
+              }
+            } else if (diff < bestPostDiff) {
+              bestPostDiff = diff;
+              bestPost = c;
+            }
+          }
+          const chosen = bestPre || bestPost;
+          if (!chosen) return null;
+          const thrownNear = new Map();
+          if (chosen.tick <= refKillTick) {
+            for (const ut of rThrows) {
+              if (ut.player_id !== mateId) continue;
+              const tTick = ut.throw_tick != null ? Math.round(num(ut.throw_tick)) : null;
+              if (tTick == null || tTick < chosen.tick || tTick > refKillTick) continue;
+              const nType = normalizeUtilityType(ut.utility_type);
+              if (!nType || nType === 'unknown') continue;
+              thrownNear.set(nType, (thrownNear.get(nType) || 0) + 1);
+            }
+          }
+          const utilItems = [];
+          for (const rawItem of chosen.items) {
+            const parsedUtil = parseUnusedUtilityItem(rawItem);
+            if (!parsedUtil) continue;
+            const exact = thrownNear.get(parsedUtil.type) || 0;
+            if (exact > 0) {
+              thrownNear.set(parsedUtil.type, exact - 1);
+              continue;
+            }
+            if (parsedUtil.type === 'molotov' || parsedUtil.type === 'incgrenade') {
+              const altKey = parsedUtil.type === 'molotov' ? 'incgrenade' : 'molotov';
+              const alt = thrownNear.get(altKey) || 0;
+              if (alt > 0) {
+                thrownNear.set(altKey, alt - 1);
+                continue;
+              }
+            }
+            utilItems.push(parsedUtil.type);
+          }
+          return utilItems;
+        };
+
+        const supIds = Array.isArray(kEv.data.support_teammate_ids) ? kEv.data.support_teammate_ids : null;
+        if (hasAliveInventoryDataset && supIds !== null) {
+          const mateUtilMap = {};
+          let matchedCount = 0;
+          for (const mid of supIds) {
+            const items = resolveTeammateUtilitySnapshot(mid, killTick);
+            if (Array.isArray(items)) {
+              mateUtilMap[mid] = items;
+              matchedCount += 1;
+            }
+          }
+          if (supIds.length === 0) {
+            kEv.data.teammate_utility_by_id = {};
+            kEv.data.alive_inventories_scope = 'all_alive';
+          } else if (matchedCount > 0) {
+            kEv.data.teammate_utility_by_id = mateUtilMap;
+            kEv.data.alive_inventories_scope = matchedCount === supIds.length ? 'all_alive' : 'victim_only';
+          } else {
+            kEv.data.teammate_utility_by_id = null;
+            kEv.data.alive_inventories_scope = hasDeathInventoryDataset ? 'victim_only' : 'unavailable';
+          }
+        } else {
+          kEv.data.teammate_utility_by_id = null;
+          kEv.data.alive_inventories_scope = (kEv.data.victim_utility_items !== null || hasDeathInventoryDataset)
+            ? 'victim_only'
+            : 'unavailable';
         }
 
         const wasVictimTraded = tradedSet.has(vic);

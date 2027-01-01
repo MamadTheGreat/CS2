@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import {
   STRAT_COMPILER_VERSION,
   compileStratDiagramToolCall,
+  enrichCompiledSuggestedScene,
   resolveSemanticActionsToRawElements,
 } from '../../server/services/ai-tools/strat-compiler.js';
 import {
@@ -471,6 +472,101 @@ export function runV8StratCompilerTests({ quiet = false } = {}) {
     assert.equal(zeroAngleCheck.ok, false);
     assert.equal(zeroAngleCheck.unresolvedActions[0].errorCode, 'ZERO_LENGTH_SIGHTLINE');
     pass('9. Legacy elements[] backward compatibility & ZERO_LENGTH_SIGHTLINE rejection verified');
+  }
+
+  // 10. v8.1 Action 8.1.7 — Unified enrichCompiledSuggestedScene Delta-on-Before inside strat-compiler.js
+  {
+    const nukeDeepR6 = {
+      coordinate_system: { map_name: 'de_nuke', quantization_game_units: 1 },
+      replay_asset: { tickrate: 64 },
+      players: [
+        { player_id: 'steam:benny', display_name: 'Cpt.Benny14', side: 'T' },
+        { player_id: 'steam:mate', display_name: 'NearMate', side: 'T' },
+        { player_id: 'steam:shurd', display_name: 'shurdaslakt', side: 'CT' },
+      ],
+      rounds: [{
+        round_number: 6,
+        boundaries: { live_start_tick: 41000 },
+        events: [{
+          type: 'kill',
+          tick: 43196,
+          actor_id: 'steam:shurd',
+          side: 'CT',
+          position: { x: 350, y: -1100, z: -415 },
+          target_ids: ['steam:benny'],
+          target_position: { x: 250, y: -1150, z: -415 },
+          data: {
+            attacker_side: 'CT',
+            victim_side: 'T',
+            support_teammate_ids: ['steam:mate'],
+            teammate_utility_by_id: { 'steam:mate': ['weapon_smokegrenade'] },
+            death_inventory: ['weapon_molotov'],
+          },
+        }],
+      }],
+    };
+    const incidentFrame = {
+      mapName: 'de_nuke',
+      roundNumber: 6,
+      anchorTick: 43196,
+      tickrate: 64,
+      players: [
+        { player_id: 'steam:benny', name: 'Cpt.Benny14', side: 'T', frames: [{ tick: 43192, x: 250, y: -1150, z: -415, yaw: 30, health: 100, alive: true, active_weapon: 'ak47' }] },
+        { player_id: 'steam:mate', name: 'NearMate', side: 'T', frames: [{ tick: 43196, x: 80, y: -1040, z: -415, yaw: 15, health: 100, alive: true, active_weapon: 'ak47' }] },
+        { player_id: 'steam:shurd', name: 'shurdaslakt', side: 'CT', frames: [{ tick: 43196, x: 350, y: -1100, z: -415, yaw: -140, health: 80, alive: true, active_weapon: 'm4a1_silencer' }] },
+      ],
+    };
+
+    const res = compileStratDiagramToolCall({
+      toolArgs: {
+        mapSlug: 'nuke',
+        side: 'T',
+        title: 'Nuke R6 Delta',
+        problemSummary: 'Untraded death in Trophy',
+        correctionSummary: 'Move T2 closer for instant trade',
+        sourceAnchor: { roundNumber: 6, tick: 43196, focusPlayerId: 'steam:benny' },
+        actions: [
+          {
+            step: 1,
+            side: 'T',
+            kind: 'move_player',
+            actorLabel: 'T2',
+            fromCallout: 'Radio',
+            toCallout: 'Trophy',
+            reason: 'Close trade spacing in Trophy.',
+          },
+        ],
+      },
+      deepDoc: nukeDeepR6,
+      incidentFrame,
+      nowIso,
+    });
+
+    assert.ok(res.compiledBoardDoc, 'compiledBoardDoc must be generated');
+    const actualToks = res.compiledBoardDoc.layers.actual.filter((el) => el.kind === 'token');
+    const sugToks = res.compiledBoardDoc.layers.suggested.filter((el) => el.kind === 'token');
+    assert.equal(actualToks.length, 3);
+    assert.equal(sugToks.length, 3, 'After layer must carry all involved Before players (never 0 tokens)');
+
+    const beforeT2 = actualToks.find((t) => t.display_name === 'NearMate');
+    const afterT2 = sugToks.find((t) => t.display_name === 'NearMate');
+    const beforeCT = actualToks.find((t) => t.display_name === 'shurdaslakt');
+    const afterCT = sugToks.find((t) => t.display_name === 'shurdaslakt');
+    assert.ok(afterT2 && afterCT);
+    assert.equal(afterT2.actor_id, beforeT2.actor_id);
+    assert.equal(afterT2.role_tag, beforeT2.role_tag);
+    assert.equal(afterT2.inventory?.has_smoke, true);
+    assert.notDeepEqual({ x: afterT2.x, y: afterT2.y }, { x: beforeT2.x, y: beforeT2.y }, 'Moved player T2 must reflect new After position');
+    assert.equal(afterCT.x, beforeCT.x, 'Stationary killer CT1 must stay at Before position');
+    assert.equal(afterCT.y, beforeCT.y);
+    assert.equal(afterCT.side, 'CT');
+    assert.equal(afterCT.role_tag, 'killer');
+
+    // Schema validity + idempotency
+    assert.deepEqual(validateStratDocumentV2OrV1(res.compiledBoardDoc, schema), []);
+    const twice = enrichCompiledSuggestedScene(res.compiledBoardDoc, []);
+    assert.equal(twice.layers.suggested.filter((el) => el.kind === 'token').length, 3, 'enrichCompiledSuggestedScene must be idempotent');
+    pass('10. v8.1 unified Delta-on-Before enrichCompiledSuggestedScene preserves all players, identity & idempotency');
   }
 
   if (!quiet) {

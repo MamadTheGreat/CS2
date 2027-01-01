@@ -542,3 +542,238 @@ export function createInputGuard(schemas = {}) {
     }
   };
 }
+
+export const MAX_INCIDENT_FRAME_BYTES = 64 * 1024;
+export const MAX_INCIDENT_FRAME_PLAYERS = 16;
+export const MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER = 24;
+
+const INCIDENT_TOP_KEYS = new Set([
+  'matchId',
+  'mapName',
+  'roundNumber',
+  'anchorTick',
+  'tickrate',
+  'windowStartTick',
+  'windowEndTick',
+  'players',
+]);
+const INCIDENT_PLAYER_KEYS = new Set(['player_id', 'steamid', 'name', 'side', 'frames']);
+const INCIDENT_FRAME_KEYS = new Set([
+  'tick',
+  'x',
+  'y',
+  'z',
+  'yaw',
+  'pitch',
+  'health',
+  'armor',
+  'alive',
+  'active_weapon',
+  'radar_x',
+  'radar_y',
+  'level',
+]);
+const INCIDENT_DECK_LEVELS = new Set(['upper', 'lower', 'shared']);
+const SAFE_WEAPON_RE = /^[A-Za-z0-9_ -]{1,48}$/;
+
+function assertAllowedKeysOnly(obj, allowSet, fieldPath) {
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i];
+    if (FORBIDDEN_KEYS_SET.has(k)) {
+      throw makeInputError('INVALID_INPUT_KEY', 'Forbidden object key rejected.', k, 'incidentFrame');
+    }
+    if (!allowSet.has(k)) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Unexpected field in incidentFrame.', `${fieldPath}.${k}`, 'incidentFrame');
+    }
+  }
+}
+
+function readBoundedNumber(val, min, max, fieldPath, { nullable = false, integer = false } = {}) {
+  if (val === null || val === undefined) {
+    if (nullable) return null;
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Missing required numeric value in incidentFrame.', fieldPath, 'incidentFrame');
+  }
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid numeric value in incidentFrame.', fieldPath, 'incidentFrame');
+  }
+  if (integer && !Number.isSafeInteger(val)) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Integer value required in incidentFrame.', fieldPath, 'incidentFrame');
+  }
+  if (val < min || val > max) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Numeric value out of allowed range in incidentFrame.', fieldPath, 'incidentFrame');
+  }
+  return val;
+}
+
+/**
+ * Fail-closed deterministic validator for browser-extracted `incidentFrame` payloads (v8.1 Action 8.1.2).
+ * Returns `null` when omitted, a sanitized clone when valid, or throws HTTP 400 on malformed/tampered input.
+ */
+export function validateIncidentFrameInput(raw, options = {}) {
+  if (raw === undefined || raw === null) return null;
+  if (!isPlainObject(raw)) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'incidentFrame must be a plain object.', 'incidentFrame', 'incidentFrame');
+  }
+
+  const maxBytes = Number.isInteger(options.maxBytes) && options.maxBytes > 0
+    ? options.maxBytes
+    : MAX_INCIDENT_FRAME_BYTES;
+  const maxPlayers = Number.isInteger(options.maxPlayers) && options.maxPlayers > 0
+    ? options.maxPlayers
+    : MAX_INCIDENT_FRAME_PLAYERS;
+  const maxFramesPerPlayer = Number.isInteger(options.maxFramesPerPlayer) && options.maxFramesPerPlayer > 0
+    ? options.maxFramesPerPlayer
+    : MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER;
+
+  assertNoPrototypePollution(raw, 'incidentFrame', { maxDepth: 6, maxNodes: 6000 });
+  let byteLen = 0;
+  try {
+    byteLen = Buffer.byteLength(JSON.stringify(raw), 'utf8');
+  } catch {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'incidentFrame is not serializable.', 'incidentFrame', 'incidentFrame');
+  }
+  if (byteLen > maxBytes) {
+    throw makeInputError('INCIDENT_FRAME_TOO_LARGE', 'incidentFrame exceeds maximum allowed size.', 'incidentFrame', 'incidentFrame');
+  }
+
+  assertAllowedKeysOnly(raw, INCIDENT_TOP_KEYS, 'incidentFrame');
+
+  const mapName = normalizeMapKey(raw.mapName);
+  if (!mapName) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid mapName in incidentFrame.', 'incidentFrame.mapName', 'incidentFrame');
+  }
+  const roundNumber = normalizeRoundNumber(raw.roundNumber, { min: 1, max: 200 });
+  if (roundNumber === null) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid roundNumber in incidentFrame.', 'incidentFrame.roundNumber', 'incidentFrame');
+  }
+  const anchorTick = readBoundedNumber(raw.anchorTick, 0, 10_000_000, 'incidentFrame.anchorTick', { integer: true });
+  const tickrate = raw.tickrate !== undefined && raw.tickrate !== null
+    ? readBoundedNumber(raw.tickrate, 16, 256, 'incidentFrame.tickrate', { integer: true })
+    : 64;
+  const windowStartTick = raw.windowStartTick !== undefined && raw.windowStartTick !== null
+    ? readBoundedNumber(raw.windowStartTick, 0, 10_000_000, 'incidentFrame.windowStartTick', { integer: true })
+    : Math.max(0, anchorTick - tickrate * 3);
+  const windowEndTick = raw.windowEndTick !== undefined && raw.windowEndTick !== null
+    ? readBoundedNumber(raw.windowEndTick, windowStartTick, 10_000_000, 'incidentFrame.windowEndTick', { integer: true })
+    : anchorTick + tickrate;
+  const matchId = raw.matchId !== undefined && raw.matchId !== null && raw.matchId !== ''
+    ? normalizeMatchId(raw.matchId, { allowDots: true })
+    : null;
+  if (raw.matchId !== undefined && raw.matchId !== null && raw.matchId !== '' && !matchId) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid matchId in incidentFrame.', 'incidentFrame.matchId', 'incidentFrame');
+  }
+
+  if (!Array.isArray(raw.players) || raw.players.length === 0 || raw.players.length > maxPlayers) {
+    throw makeInputError('INVALID_INCIDENT_FRAME', 'incidentFrame players must contain 1..16 entries.', 'incidentFrame.players', 'incidentFrame');
+  }
+
+  const players = [];
+  for (let i = 0; i < raw.players.length; i += 1) {
+    const p = raw.players[i];
+    if (!isPlainObject(p)) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Each incidentFrame player must be an object.', `incidentFrame.players[${i}]`, 'incidentFrame');
+    }
+    assertAllowedKeysOnly(p, INCIDENT_PLAYER_KEYS, `incidentFrame.players[${i}]`);
+
+    const rawPid = p.player_id ?? (p.steamid ? `steam:${p.steamid}` : '');
+    const pid = normalizeIdentifier(rawPid, { maxLen: 80 });
+    if (!pid) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid player_id in incidentFrame.', `incidentFrame.players[${i}].player_id`, 'incidentFrame');
+    }
+    let cleanName = null;
+    if (p.name !== undefined && p.name !== null && p.name !== '') {
+      if (typeof p.name !== 'string') {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid player name in incidentFrame.', `incidentFrame.players[${i}].name`, 'incidentFrame');
+      }
+      cleanName = p.name.replace(CONTROL_CHARS_RE, '').trim().slice(0, 64) || null;
+    }
+    let side = null;
+    if (p.side !== undefined && p.side !== null && p.side !== '') {
+      const s = typeof p.side === 'string' ? p.side.trim().toUpperCase() : '';
+      if (s !== 'CT' && s !== 'T') {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid side in incidentFrame.', `incidentFrame.players[${i}].side`, 'incidentFrame');
+      }
+      side = s;
+    }
+    if (!Array.isArray(p.frames) || p.frames.length === 0 || p.frames.length > maxFramesPerPlayer) {
+      throw makeInputError('INVALID_INCIDENT_FRAME', 'Each player frames array must contain 1..24 entries.', `incidentFrame.players[${i}].frames`, 'incidentFrame');
+    }
+
+    const frames = [];
+    for (let j = 0; j < p.frames.length; j += 1) {
+      const f = p.frames[j];
+      const fPath = `incidentFrame.players[${i}].frames[${j}]`;
+      if (!isPlainObject(f)) {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'Each frame must be an object.', fPath, 'incidentFrame');
+      }
+      assertAllowedKeysOnly(f, INCIDENT_FRAME_KEYS, fPath);
+
+      const tick = readBoundedNumber(f.tick, 0, 10_000_000, `${fPath}.tick`, { integer: true });
+      const x = readBoundedNumber(f.x, -16384, 16384, `${fPath}.x`);
+      const y = readBoundedNumber(f.y, -16384, 16384, `${fPath}.y`);
+      const z = readBoundedNumber(f.z, -16384, 16384, `${fPath}.z`);
+      const yaw = readBoundedNumber(f.yaw, -360, 360, `${fPath}.yaw`, { nullable: true });
+      const pitch = readBoundedNumber(f.pitch, -180, 180, `${fPath}.pitch`, { nullable: true });
+      const health = readBoundedNumber(f.health, 0, 100, `${fPath}.health`, { nullable: true, integer: true });
+      const armor = readBoundedNumber(f.armor, 0, 100, `${fPath}.armor`, { nullable: true, integer: true });
+      if (typeof f.alive !== 'boolean') {
+        throw makeInputError('INVALID_INCIDENT_FRAME', 'alive must be boolean in incidentFrame.', `${fPath}.alive`, 'incidentFrame');
+      }
+
+      let activeWeapon = null;
+      if (f.active_weapon !== undefined && f.active_weapon !== null && f.active_weapon !== '') {
+        if (typeof f.active_weapon !== 'string' || !SAFE_WEAPON_RE.test(f.active_weapon.trim())) {
+          throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid active_weapon in incidentFrame.', `${fPath}.active_weapon`, 'incidentFrame');
+        }
+        activeWeapon = f.active_weapon.trim().slice(0, 40);
+      }
+
+      const cleanFrame = {
+        tick,
+        x,
+        y,
+        z,
+        yaw,
+        pitch,
+        health,
+        armor,
+        alive: f.alive,
+        active_weapon: activeWeapon,
+      };
+      if (f.radar_x !== undefined && f.radar_x !== null) {
+        cleanFrame.radar_x = readBoundedNumber(f.radar_x, -64, 1088, `${fPath}.radar_x`);
+      }
+      if (f.radar_y !== undefined && f.radar_y !== null) {
+        cleanFrame.radar_y = readBoundedNumber(f.radar_y, -64, 1088, `${fPath}.radar_y`);
+      }
+      if (f.level !== undefined && f.level !== null && f.level !== '') {
+        const lvl = typeof f.level === 'string' ? f.level.trim().toLowerCase() : '';
+        if (!INCIDENT_DECK_LEVELS.has(lvl)) {
+          throw makeInputError('INVALID_INCIDENT_FRAME', 'Invalid level in incidentFrame.', `${fPath}.level`, 'incidentFrame');
+        }
+        cleanFrame.level = lvl;
+      }
+      frames.push(cleanFrame);
+    }
+
+    players.push({
+      player_id: pid,
+      name: cleanName,
+      side,
+      frames,
+    });
+  }
+
+  return {
+    matchId,
+    mapName,
+    roundNumber,
+    anchorTick,
+    tickrate,
+    windowStartTick,
+    windowEndTick,
+    players,
+  };
+}
+

@@ -833,6 +833,7 @@ function emptyDeathSupportResult(reason, { isTraded = false, aliveTeammatesCount
     crossfire_support: forcedSolo ? false : null,
     crossfire_teammate_ids: [],
     nearby_teammate_ids: [],
+    support_teammate_context: [],
     smoke_blocked_support: false,
     wall_blocked_support: false,
     path_blocked_support: false,
@@ -978,6 +979,7 @@ export function analyzeDeathSupportContext({
   let pathBlockedSupport = false;
   const crossfireMateIds = [];
   const nearbyMates = [];
+  const supportMateEntries = [];
 
   for (const mate of mateCandidates) {
     const dVictim = computeSameDeckDistance(normMap, victimPt, mate, { allowRampDz });
@@ -985,6 +987,12 @@ export function analyzeDeathSupportContext({
     sameDeckCount += 1;
 
     const matePt = toRadarPointWithLevel(normMap, mate, { space: options.space || 'auto' });
+    const mateIdStr = String(mate.player_id ?? mate.steamid ?? mate.id ?? '');
+    const isNearestObj = Boolean(nearestMate?.teammate && (
+      mate === nearestMate.teammate ||
+      (mate.player_id != null && String(mate.player_id) === String(nearestMate.player_id))
+    ));
+    let mateNavForEntry = isNearestObj ? nearestMateNav : null;
     const wallBlockedVictim = Boolean(matePt && isSegmentBlockedByWall(normMap, matePt, victimPt, {
       level: victimPt.level,
       kind: 'sight',
@@ -995,10 +1003,6 @@ export function analyzeDeathSupportContext({
       if (wallBlockedVictim) {
         wallBlockedSupport = true;
       } else if (navAvailable && matePt && matePt.level !== null) {
-        const isNearestObj = nearestMate?.teammate && (
-          mate === nearestMate.teammate ||
-          (mate.player_id != null && String(mate.player_id) === String(nearestMate.player_id))
-        );
         const mateNav = (isNearestObj && nearestMateNav)
           ? nearestMateNav
           : computeWalkablePath(normMap, matePt, victimPt, {
@@ -1006,6 +1010,7 @@ export function analyzeDeathSupportContext({
             speedUPerS: combatSpeedUPerS,
             maxExpansions: options.maxNavExpansions,
           });
+        mateNavForEntry = mateNav;
         const pathFeasible = !mateNav.available
           || (
             mateNav.reachable === true
@@ -1022,11 +1027,27 @@ export function analyzeDeathSupportContext({
         tradeableCount += 1;
       }
     }
-    if (dVictim.distance_m <= supportRadiusM) {
-      const mateIdStr = String(mate.player_id ?? mate.steamid ?? mate.id ?? '');
-      if (mateIdStr) {
-        nearbyMates.push({ id: mateIdStr, distance_m: dVictim.distance_m });
-      }
+    if (dVictim.distance_m <= supportRadiusM && mateIdStr) {
+      nearbyMates.push({ id: mateIdStr, distance_m: dVictim.distance_m });
+      const entryCallout = isNearestObj
+        ? nearestMateCallout
+        : (matePt && Number.isFinite(matePt.x) && Number.isFinite(matePt.y)
+          ? (resolveAreaCallout(normMap, matePt.x, matePt.y, matePt.z) || null)
+          : null);
+      const entryPathM = (mateNavForEntry?.available && mateNavForEntry.reachable)
+        ? mateNavForEntry.path_m
+        : null;
+      const entryTravelSec = (mateNavForEntry?.available && mateNavForEntry.reachable)
+        ? mateNavForEntry.travel_sec
+        : null;
+      supportMateEntries.push({
+        player_id: mateIdStr,
+        distance_m: dVictim.distance_m,
+        path_m: entryPathM,
+        travel_sec: entryTravelSec,
+        level: matePt?.level ?? victimPt.level ?? null,
+        callout: entryCallout,
+      });
     }
 
     if (!attackerPt || attackerPt.level === null) continue;
@@ -1073,6 +1094,9 @@ export function analyzeDeathSupportContext({
     .sort((a, b) => a.distance_m - b.distance_m)
     .slice(0, 4)
     .map((m) => m.id);
+  const supportTeammateContext = supportMateEntries
+    .sort((a, b) => a.distance_m - b.distance_m)
+    .slice(0, 4);
 
   const tradeableWindow = tradeableCount > 0;
   const crossfireSupport = (attackerPt && attackerPt.level !== null)
@@ -1111,6 +1135,7 @@ export function analyzeDeathSupportContext({
     crossfire_support: crossfireSupport,
     crossfire_teammate_ids: crossfireMateIds,
     nearby_teammate_ids: nearbyTeammateIds,
+    support_teammate_context: supportTeammateContext,
     smoke_blocked_support: smokeBlockedSupport,
     wall_blocked_support: wallBlockedSupport,
     path_blocked_support: pathBlockedSupport,

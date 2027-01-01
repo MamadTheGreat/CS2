@@ -563,8 +563,42 @@ export function buildSceneGroundingSummary({
   const rawBombState = typeof snap?.bomb?.state === 'string' ? snap.bomb.state.trim().toLowerCase() : '';
   const bombState = VALID_BOMB_STATES_TFS.has(rawBombState) ? rawBombState : 'unavailable';
 
+  const validFrameSources = new Set(['incident_frame', 'deep_snapshot', 'event_partial', 'none']);
+  const validInventoryScopes = new Set(['all_alive', 'victim_only', 'unavailable']);
+  const rawFrameSrc = typeof snap?.frame_source === 'string' ? snap.frame_source.trim().toLowerCase() : '';
+  const frameSource = validFrameSources.has(rawFrameSrc)
+    ? rawFrameSrc
+    : (hasRealSnapshot ? 'incident_frame' : 'none');
+
+  const rawInvScope = typeof snap?.inventory_scope === 'string' ? snap.inventory_scope.trim().toLowerCase() : '';
+  const snapPlayers = Array.isArray(snap?.players) ? snap.players.filter((p) => p && typeof p === 'object') : [];
+  const snapPlayersWithInv = snapPlayers.filter((p) => p.inventory != null);
+  let inventoryScope = 'unavailable';
+  if (rawInvScope === 'all_alive' && snapPlayers.length > 0 && snapPlayersWithInv.length === snapPlayers.length) {
+    inventoryScope = 'all_alive';
+  } else if (snapPlayers.length > 0 && snapPlayersWithInv.length === snapPlayers.length) {
+    inventoryScope = 'all_alive';
+  } else if (rawInvScope === 'victim_only' || snap?.focusPlayer?.inventory != null || snapPlayersWithInv.length > 0) {
+    inventoryScope = 'victim_only';
+  } else if (validInventoryScopes.has(rawInvScope) && rawInvScope !== 'all_alive') {
+    inventoryScope = rawInvScope;
+  }
+
+  const teammateInventoryAvailable = inventoryScope === 'all_alive';
+  const isLegacyDemo = inventoryScope === 'victim_only' || (frameSource !== 'none' && !teammateInventoryAvailable);
+  const legacyReasonCode = teammateInventoryAvailable
+    ? null
+    : (inventoryScope === 'victim_only'
+      ? 'LEGACY_DEMO_VICTIM_ONLY_INVENTORY'
+      : (frameSource === 'none' ? 'NO_SCENE_DATA' : 'INVENTORY_UNAVAILABLE'));
+
   return {
     has_real_snapshot: hasRealSnapshot,
+    frame_source: frameSource,
+    inventory_scope: inventoryScope,
+    teammate_inventory_available: teammateInventoryAvailable,
+    is_legacy_demo: isLegacyDemo,
+    legacy_reason_code: legacyReasonCode,
     level,
     focus_callout: focusCallout ? focusCallout.slice(0, 64) : null,
     focus_side: focusSide,
@@ -579,6 +613,8 @@ export function formatSceneGroundingSummaryLine(sg) {
   if (!sg || typeof sg !== 'object') return '';
   const line = [
     `SceneGrounding: real=${Boolean(sg.has_real_snapshot)}`,
+    `frame=${sg.frame_source || 'none'}`,
+    `inv=${sg.inventory_scope || 'unavailable'}`,
     `mode=${sg.allowed_visual_mode || 'text_only'}`,
     `level=${sg.level ?? 'null'}`,
     `side=${sg.focus_side ?? 'null'}`,

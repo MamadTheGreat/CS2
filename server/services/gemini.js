@@ -675,6 +675,7 @@ export function processCoachToolCallBatch(
     forbiddenClubMatchIds = null,
     dynamicClubTerms = [],
     coachSceneContext = null,
+    incidentFrame = null,
     deepDoc = null,
     overviewDoc = null,
     resolveDocsForMatch = null,
@@ -683,6 +684,7 @@ export function processCoachToolCallBatch(
     allowedVisualMode = null,
     requireNextRoundTemplate = false,
     templateDisclaimer = '',
+    locale = 'fa',
   } = {}
 ) {
   const internalSet = new Set(Array.isArray(internalToolNames) ? internalToolNames.map((n) => String(n || '').trim()) : []);
@@ -802,7 +804,9 @@ export function processCoachToolCallBatch(
           deepDoc: resolvedDocs.deepDoc ?? deepDoc ?? null,
           overviewDoc: resolvedDocs.overviewDoc ?? overviewDoc ?? null,
           coachSceneContext,
+          incidentFrame,
           scope: coachingMode === 'lobby_5v5' && dataSource === 'group' ? 'club' : 'solo',
+          locale,
         });
 
         if (requireNextRoundTemplate && compiledStrat?.compiledBoardDoc && groundingNotice) {

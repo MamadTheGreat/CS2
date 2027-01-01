@@ -1,9 +1,9 @@
 # ردیاب وضعیت پروژهٔ **`MatchMind CS2`** (`STATUS.md`)
 
-> **وضعیت فعلی پروژه:** ✅ **آمادهٔ مرحلهٔ بعدی** — نقشهٔ راه **`MatchMind CS2 v8.0`** (**`۴۷ / ۴۷ ✅ — ۱۰۰٪`**) با موفقیت تکمیل و در [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) بایگانی شد.  
-> **اقدام عملی بعدی:** ندارد — منتظر تعریف نقشهٔ راه یا ویژگی جدید توسط مالک محصول.  
-> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v210`** ([`public/sw.js`](./public/sw.js) — `95` دارایی `CORE_ASSETS`، پوشش `100%` فایل‌های JS/CSS کلاینت)  
-> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.0.0'` · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`)
+> **وضعیت فعلی پروژه:** 🚧 **زیرسند `v8.1` در حال پیاده‌سازی (`۷ / ۱۶ ✅`)** — نقشهٔ راه **`MatchMind CS2 v8.0`** (**`۴۷ / ۴۷ ✅ — ۱۰۰٪`**) تکمیل و در [`docs/archive/STATUS_V8.md`](./docs/archive/STATUS_V8.md) بایگانی شده است.  
+> **اقدام عملی بعدی:** ادامهٔ فاز ۳ زیرسند [`docs/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md`](./docs/V8_1_INCIDENT_SCENE_INTEGRITY_SPEC.md) (اقدام **`8.1.8`** — گارد سخت **فقط موجودی واقعی** و مسدودکردن ترسیم یوتیلیتی فرضی `template_requires_buy` در `After`).  
+> **سرویس‌ورکر فعال:** **`cs2-lobby-pwa-v214`** ([`public/sw.js`](./public/sw.js))  
+> **مستر پرامپت مربی و نسخهٔ تحلیل‌گر:** `MASTER_PROMPT_VERSION = '8.0.0'` (هدف `v8.1`: `'8.1.0'`) · `INSIGHTS_ANALYZER_VERSION = '7.0.0'` · `STRAT_SCHEMA_V2_VERSION = '2.0.0'` (`v2.1`)
 
 ---
 

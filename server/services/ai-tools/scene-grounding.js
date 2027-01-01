@@ -14,18 +14,22 @@
 
 import {
   MAP_CALLOUT_ZONES,
+  MAP_RADAR_META,
   normalizeMapName as normalizeCalloutMapName,
   resolveAreaCalloutDetailed,
   worldToRadarPoint,
 } from '../../../demo-extractor/map_callouts.mjs';
 import {
+  UNITS_PER_METER,
   isMultiLevelMap,
   resolveDeckLevel,
 } from '../../../demo-extractor/tactical_geometry.mjs';
+import { computeWalkablePath } from '../../../demo-extractor/tactical_nav.mjs';
 import {
   STRAT_LIMITS,
   isMultiLevelStratSlug,
 } from '../../../demo-extractor/strat_schema_v2.mjs';
+import { normalizeServerLocale, tServer } from '../../locales/registry.js';
 
 export const GROUNDING_FIDELITY_LEVELS = Object.freeze([
   'live_snapshot',
@@ -34,21 +38,442 @@ export const GROUNDING_FIDELITY_LEVELS = Object.freeze([
   'none',
 ]);
 
+export const SCENE_FRAME_SOURCES = Object.freeze([
+  'incident_frame',
+  'deep_snapshot',
+  'event_partial',
+  'none',
+]);
+
+export const SCENE_INVENTORY_SCOPES = Object.freeze([
+  'all_alive',
+  'victim_only',
+  'unavailable',
+]);
+
+export const TOKEN_ROLE_TAGS = Object.freeze([
+  'victim',
+  'killer',
+  'trade_candidate',
+  'involved_ally',
+  'involved_enemy',
+  'focus',
+]);
+
+const VALID_FRAME_SOURCE_SET = new Set(SCENE_FRAME_SOURCES);
+const VALID_INVENTORY_SCOPE_SET = new Set(SCENE_INVENTORY_SCOPES);
+const VALID_TOKEN_ROLE_TAG_SET = new Set(TOKEN_ROLE_TAGS);
+
+export function resolveSceneFrameSource(groundingFidelity, { fromIncidentFrame = false } = {}) {
+  if (fromIncidentFrame === true) return 'incident_frame';
+  const raw = typeof groundingFidelity === 'string' ? groundingFidelity.trim().toLowerCase() : '';
+  if (raw === 'incident_frame' || raw === 'live_snapshot') return 'incident_frame';
+  if (VALID_FRAME_SOURCE_SET.has(raw)) return raw;
+  return 'none';
+}
+
+export function resolveSceneInventoryScope({
+  players = [],
+  focusPlayer = null,
+  roundObj = null,
+  targetTick = null,
+  eventEvidence = null,
+  explicitScope = null,
+} = {}) {
+  const safePlayers = Array.isArray(players) ? players.filter((p) => p && typeof p === 'object') : [];
+  const playersWithInv = safePlayers.filter((p) => p.inventory != null);
+  const nonFocusWithInv = playersWithInv.filter((p) => !p.isFocus);
+
+  let killEventScope = null;
+  let hasKillDeathInv = false;
+  let hasTeammateUtilMap = false;
+  const events = Array.isArray(roundObj?.events) ? roundObj.events : [];
+  let bestDiff = Infinity;
+  for (const ev of events) {
+    if (!ev || ev.type !== 'kill' || !ev.data || typeof ev.data !== 'object') continue;
+    const evTick = toFinite(ev.tick);
+    const diff = targetTick !== null && evTick !== null ? Math.abs(evTick - targetTick) : 0;
+    if (diff < bestDiff || (bestDiff === 0 && !killEventScope)) {
+      const s = typeof ev.data.alive_inventories_scope === 'string'
+        ? ev.data.alive_inventories_scope.trim().toLowerCase()
+        : '';
+      if (VALID_INVENTORY_SCOPE_SET.has(s)) {
+        killEventScope = s;
+        bestDiff = diff;
+      }
+    }
+    if (ev.data.death_inventory != null || Array.isArray(ev.data.victim_utility_items)) {
+      hasKillDeathInv = true;
+    }
+    if (ev.data.teammate_utility_by_id && typeof ev.data.teammate_utility_by_id === 'object' && !Array.isArray(ev.data.teammate_utility_by_id)) {
+      if (Object.keys(ev.data.teammate_utility_by_id).length > 0) hasTeammateUtilMap = true;
+    }
+  }
+
+  const rawExplicit = typeof explicitScope === 'string' ? explicitScope.trim().toLowerCase() : '';
+  const hasAliveDataset = Array.isArray(roundObj?.alive_inventories_at_death) && roundObj.alive_inventories_at_death.length > 0;
+
+  // Never upgrade null/missing player inventory to 'all_alive'
+  if (safePlayers.length > 0 && playersWithInv.length === safePlayers.length) {
+    return 'all_alive';
+  }
+  if (nonFocusWithInv.length > 0 && (killEventScope === 'all_alive' || hasTeammateUtilMap || hasAliveDataset)) {
+    return 'all_alive';
+  }
+  if (rawExplicit === 'all_alive' && nonFocusWithInv.length > 0) {
+    return 'all_alive';
+  }
+
+  const hasVictimInv = Boolean(
+    focusPlayer?.inventory != null ||
+    playersWithInv.length > 0 ||
+    killEventScope === 'victim_only' ||
+    rawExplicit === 'victim_only' ||
+    hasKillDeathInv ||
+    (Array.isArray(eventEvidence?.victim_utility_items) && eventEvidence.victim_utility_items.length > 0)
+  );
+  if (hasVictimInv) return 'victim_only';
+
+  return 'unavailable';
+}
+
+export function buildSceneCapabilityFlags({
+  frameSource = 'none',
+  inventoryScope = 'unavailable',
+  groundingFidelity = null,
+  fromIncidentFrame = false,
+  locale = 'fa',
+} = {}) {
+  const normLocale = normalizeServerLocale(locale) || 'fa';
+  const resolvedFrame = VALID_FRAME_SOURCE_SET.has(frameSource)
+    ? frameSource
+    : resolveSceneFrameSource(groundingFidelity, { fromIncidentFrame });
+  const resolvedScope = VALID_INVENTORY_SCOPE_SET.has(inventoryScope)
+    ? inventoryScope
+    : 'unavailable';
+  const teammateInventoryAvailable = resolvedScope === 'all_alive';
+  const isLegacyDemo = resolvedScope === 'victim_only' || (resolvedFrame !== 'none' && !teammateInventoryAvailable);
+
+  let legacyReasonCode = null;
+  let legacyReasonText = null;
+  if (!teammateInventoryAvailable) {
+    if (resolvedScope === 'victim_only') {
+      legacyReasonCode = 'LEGACY_DEMO_VICTIM_ONLY_INVENTORY';
+      legacyReasonText = tServer(normLocale, 'sceneInvLegacyVictimOnly');
+    } else if (resolvedFrame === 'none') {
+      legacyReasonCode = 'NO_SCENE_DATA';
+      legacyReasonText = tServer(normLocale, 'sceneInvNoSceneData');
+    } else {
+      legacyReasonCode = 'INVENTORY_UNAVAILABLE';
+      legacyReasonText = tServer(normLocale, 'sceneInvUnavailable');
+    }
+  }
+
+  return {
+    frame_source: resolvedFrame,
+    inventory_scope: resolvedScope,
+    teammate_inventory_available: teammateInventoryAvailable,
+    is_legacy_demo: isLegacyDemo,
+    legacy_reason_code: legacyReasonCode,
+    legacy_reason_text: legacyReasonText,
+  };
+}
+
 const RADAR_MIN = 0;
 const RADAR_MAX = 1024;
 const MAX_PLAYERS_PER_SIDE = 5;
 const MAX_TOTAL_PLAYERS = 10;
 const MAX_ACTIVE_UTILITY = 12;
 const MAX_DEEP_SNAPSHOT_DIFF_TICKS = 640; // ~10s at 64Hz
+const MAX_INCIDENT_FRAME_DIFF_TICKS = 192; // <= 3s at 64Hz
+const INCIDENT_WINDOW_BEFORE_SEC = 3;
+const INCIDENT_WINDOW_AFTER_SEC = 1;
+const INCIDENT_PLAYER_STRAIGHT_RADIUS_M = 22;
+const INCIDENT_PLAYER_WALKABLE_RADIUS_M = 28;
 const LIVE_SNAPSHOT_TICK_TOLERANCE = 128; // ~2s at 64Hz
 const LIVE_SNAPSHOT_SEC_TOLERANCE = 2.0;
-const DEFAULT_UTILITY_ACTIVE_SEC = 18;
+const DEFAULT_SMOKE_ACTIVE_SEC = 18;
+const DEFAULT_MOLOTOV_ACTIVE_SEC = 7;
+const UTILITY_TRANSIENT_BEFORE_SEC = 3.0;
+const UTILITY_TRANSIENT_AFTER_SEC = 0.5;
+const UTILITY_SCENE_SPATIAL_RADIUS_M = 28;
+const UTILITY_MATCH_EVENT_TICK_TOLERANCE = 96; // ~1.5s at 64Hz
 const DEFAULT_SMOKE_RADIUS_PX = 28;
 const DEFAULT_MOLOTOV_RADIUS_PX = 24;
 const DEFAULT_FLASH_RADIUS_PX = 20;
 const DEFAULT_HE_RADIUS_PX = 22;
 const STATIC_CLUB_LEAK_RE = /بهار[هة]|فرتن[گك]|bahareh?|fartang/gi;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function computePlayerDistanceMeters(mapName, a, b) {
+  if (!a || !b) return Infinity;
+  const awx = toFinite(a.worldX);
+  const awy = toFinite(a.worldY);
+  const bwx = toFinite(b.worldX);
+  const bwy = toFinite(b.worldY);
+  if (awx !== null && awy !== null && bwx !== null && bwy !== null) {
+    return Math.hypot(bwx - awx, bwy - awy) / UNITS_PER_METER;
+  }
+  const arx = toFinite(a.radarX);
+  const ary = toFinite(a.radarY);
+  const brx = toFinite(b.radarX);
+  const bry = toFinite(b.radarY);
+  if (arx !== null && ary !== null && brx !== null && bry !== null) {
+    const scale = toFinite(MAP_RADAR_META?.[mapName]?.scale) ?? 5.0;
+    return (Math.hypot(brx - arx, bry - ary) * scale) / UNITS_PER_METER;
+  }
+  return Infinity;
+}
+
+function extractIncidentEvidence({
+  roundObj = null,
+  targetTick = null,
+  tickrate = 64,
+  focusPlayerId = null,
+} = {}) {
+  const rate = Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
+  const winBeforeTicks = Math.round(INCIDENT_WINDOW_BEFORE_SEC * rate);
+  const winAfterTicks = Math.round(INCIDENT_WINDOW_AFTER_SEC * rate);
+  const focusKey = focusPlayerId ? normalizePlayerIdKey(focusPlayerId) : '';
+  const directlyInvolvedKeys = new Set();
+  const supportTeammateIds = new Set();
+  const teammateUtilityById = new Map();
+  let victimId = null;
+  let victimKey = '';
+  let killerId = null;
+  let killerKey = '';
+  let victimDeathInventory = null;
+  let victimUtilityItems = [];
+  let focusKillEvent = null;
+
+  const events = Array.isArray(roundObj?.events) ? roundObj.events : [];
+  let bestKillScore = Infinity;
+
+  for (const ev of events) {
+    if (!ev || ev.type !== 'kill') continue;
+    const evTick = toFinite(ev.tick);
+    const vId = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || null;
+    const aId = ev.actor_id || null;
+    const vKey = vId ? normalizePlayerIdKey(vId) : '';
+    const aKey = aId ? normalizePlayerIdKey(aId) : '';
+    const involvesFocus = Boolean(focusKey && (vKey === focusKey || aKey === focusKey));
+
+    let inWindow = true;
+    let diff = 0;
+    if (targetTick !== null && evTick !== null) {
+      diff = Math.abs(evTick - targetTick);
+      inWindow = evTick >= (targetTick - winBeforeTicks) && evTick <= (targetTick + winAfterTicks);
+    }
+    if (!inWindow && !(involvesFocus && targetTick !== null && diff <= winBeforeTicks * 2)) continue;
+
+    const score = diff - (involvesFocus ? 1_000_000 : 0);
+    if (score < bestKillScore) {
+      bestKillScore = score;
+      focusKillEvent = ev;
+    }
+  }
+
+  if (focusKillEvent) {
+    victimId = (Array.isArray(focusKillEvent.target_ids) && focusKillEvent.target_ids[0]) || focusKillEvent.victim_id || null;
+    killerId = focusKillEvent.actor_id || null;
+    victimKey = victimId ? normalizePlayerIdKey(victimId) : '';
+    killerKey = killerId ? normalizePlayerIdKey(killerId) : '';
+    if (victimKey) directlyInvolvedKeys.add(victimKey);
+    if (killerKey) directlyInvolvedKeys.add(killerKey);
+
+    const data = focusKillEvent.data && typeof focusKillEvent.data === 'object' ? focusKillEvent.data : {};
+    if (Array.isArray(data.support_teammate_ids)) {
+      for (const sid of data.support_teammate_ids) {
+        if (!sid) continue;
+        supportTeammateIds.add(String(sid));
+        directlyInvolvedKeys.add(normalizePlayerIdKey(sid));
+      }
+    }
+    if (Array.isArray(data.support_teammate_context)) {
+      for (const sc of data.support_teammate_context) {
+        if (!sc?.player_id) continue;
+        supportTeammateIds.add(String(sc.player_id));
+        directlyInvolvedKeys.add(normalizePlayerIdKey(sc.player_id));
+      }
+    }
+    if (data.teammate_nearest_id) {
+      supportTeammateIds.add(String(data.teammate_nearest_id));
+      directlyInvolvedKeys.add(normalizePlayerIdKey(data.teammate_nearest_id));
+    }
+    if (data.teammate_utility_by_id && typeof data.teammate_utility_by_id === 'object' && !Array.isArray(data.teammate_utility_by_id)) {
+      for (const [tid, items] of Object.entries(data.teammate_utility_by_id)) {
+        if (tid && items != null) {
+          teammateUtilityById.set(normalizePlayerIdKey(tid), items);
+        }
+      }
+    }
+    const rawDeathInv = data.death_inventory !== undefined
+      ? data.death_inventory
+      : (Array.isArray(data.victim_utility_items) ? data.victim_utility_items : null);
+    if (rawDeathInv != null) {
+      victimDeathInventory = normalizeInventory(rawDeathInv, {
+        source: 'kill_snapshot',
+        activeWeapon: data.victim_active_weapon || null,
+      });
+    }
+    if (Array.isArray(data.victim_utility_items)) {
+      victimUtilityItems = data.victim_utility_items
+        .map((x) => sanitizePlainText(String(x), 32))
+        .filter(Boolean);
+    }
+  }
+
+  // Pull direct shot/damage/blind/assist links inside [-3s..+1s] around anchor/kill
+  const refTick = targetTick ?? toFinite(focusKillEvent?.tick);
+  if (refTick !== null) {
+    const minT = refTick - winBeforeTicks;
+    const maxT = refTick + winAfterTicks;
+    for (const ev of events) {
+      if (!ev || typeof ev !== 'object') continue;
+      if (ev.type !== 'kill' && ev.type !== 'damage' && ev.type !== 'hurt' && ev.type !== 'flash' && ev.type !== 'blind') {
+        continue;
+      }
+      const tk = toFinite(ev.tick);
+      if (tk === null || tk < minT || tk > maxT) continue;
+      const aKey = ev.actor_id ? normalizePlayerIdKey(ev.actor_id) : '';
+      const targets = Array.isArray(ev.target_ids) ? ev.target_ids : (ev.victim_id ? [ev.victim_id] : []);
+      const tKeys = targets.filter(Boolean).map((id) => normalizePlayerIdKey(id));
+      const touchesCore = (
+        (aKey && (aKey === focusKey || aKey === victimKey || aKey === killerKey)) ||
+        tKeys.some((tkId) => tkId === focusKey || tkId === victimKey || tkId === killerKey)
+      );
+      if (touchesCore) {
+        if (aKey) directlyInvolvedKeys.add(aKey);
+        for (const tkId of tKeys) directlyInvolvedKeys.add(tkId);
+      }
+    }
+  }
+
+  return {
+    hasIncidentKill: Boolean(focusKillEvent),
+    focusKillEvent,
+    incidentAnchorTick: refTick !== null ? Math.round(refTick) : null,
+    victimId,
+    victimKey,
+    killerId,
+    killerKey,
+    supportTeammateIds: Array.from(supportTeammateIds),
+    supportTeammateKeys: new Set(Array.from(supportTeammateIds).map((id) => normalizePlayerIdKey(id))),
+    directlyInvolvedKeys,
+    teammateUtilityById,
+    victimDeathInventory,
+    victimUtilityItems,
+  };
+}
+
+/**
+ * Action 8.1.4 — Filters scene players to ONLY those involved in the incident moment:
+ *   1. Always keeps: focus/victim, killer, and support/trade_candidate teammates.
+ *   2. Keeps players directly linked via damage/shot/blind/assist in [-3s..+1s].
+ *   3. Keeps other alive same-deck players within <= 22m straight OR <= 28m walkable A* path.
+ *   4. Drops unrelated players far across the map or on a different deck without direct link.
+ */
+export function selectSceneInvolvedPlayers(players = [], {
+  mapName = null,
+  isMultiLevel = false,
+  focusPlayerId = null,
+  incidentEvidence = null,
+  straightRadiusM = INCIDENT_PLAYER_STRAIGHT_RADIUS_M,
+  walkableRadiusM = INCIDENT_PLAYER_WALKABLE_RADIUS_M,
+  useWalkablePath = true,
+} = {}) {
+  const list = Array.isArray(players) ? players.filter((p) => p && typeof p === 'object') : [];
+  if (list.length <= 1) return list;
+
+  const focusKey = focusPlayerId ? normalizePlayerIdKey(focusPlayerId) : '';
+  const victimKey = incidentEvidence?.victimKey || '';
+  const killerKey = incidentEvidence?.killerKey || '';
+  const supportKeys = incidentEvidence?.supportTeammateKeys instanceof Set
+    ? incidentEvidence.supportTeammateKeys
+    : new Set();
+  const directKeys = incidentEvidence?.directlyInvolvedKeys instanceof Set
+    ? incidentEvidence.directlyInvolvedKeys
+    : new Set();
+
+  const keyOf = (p) => (p?.playerId ? normalizePlayerIdKey(p.playerId) : '');
+
+  const anchorPlayer = list.find((p) => p.isFocus || (focusKey && keyOf(p) === focusKey))
+    || (victimKey ? list.find((p) => keyOf(p) === victimKey) : null)
+    || (killerKey ? list.find((p) => keyOf(p) === killerKey) : null)
+    || list[0];
+  if (!anchorPlayer) return list;
+
+  const anchorLevel = isMultiLevel ? (normalizeExplicitLevel(anchorPlayer.level) || 'upper') : 'upper';
+  const anchorSide = normalizeSide(anchorPlayer.side);
+  const keepSet = new Set();
+
+  // 1. Core actors: focus, victim, killer, explicit support/trade teammates, directly linked actors
+  for (const p of list) {
+    const k = keyOf(p);
+    if (
+      p === anchorPlayer ||
+      p.isFocus ||
+      (focusKey && k === focusKey) ||
+      (victimKey && k === victimKey) ||
+      (killerKey && k === killerKey) ||
+      (k && supportKeys.has(k)) ||
+      (k && directKeys.has(k))
+    ) {
+      keepSet.add(p);
+    }
+  }
+
+  // 2. If no explicit support teammate exists yet, keep nearest alive same-deck teammate within walkableRadiusM
+  const hasAnyTeammateKept = anchorSide
+    ? Array.from(keepSet).some((p) => p !== anchorPlayer && normalizeSide(p.side) === anchorSide && p.alive !== false)
+    : false;
+  if (!hasAnyTeammateKept && anchorSide) {
+    let bestMate = null;
+    let bestMateDist = Infinity;
+    for (const p of list) {
+      if (keepSet.has(p) || p.alive === false) continue;
+      if (normalizeSide(p.side) !== anchorSide) continue;
+      if (isMultiLevel && (normalizeExplicitLevel(p.level) || 'upper') !== anchorLevel) continue;
+      const d = computePlayerDistanceMeters(mapName, anchorPlayer, p);
+      if (d <= walkableRadiusM && d < bestMateDist) {
+        bestMateDist = d;
+        bestMate = p;
+      }
+    }
+    if (bestMate) keepSet.add(bestMate);
+  }
+
+  // 3. Other alive same-deck players inside tactical radius (<= 22m straight or <= 28m walkable)
+  for (const p of list) {
+    if (keepSet.has(p) || p.alive === false) continue;
+    const pLevel = isMultiLevel ? (normalizeExplicitLevel(p.level) || 'upper') : 'upper';
+    if (isMultiLevel && pLevel !== anchorLevel) continue;
+
+    const straightM = computePlayerDistanceMeters(mapName, anchorPlayer, p);
+    if (straightM <= straightRadiusM) {
+      keepSet.add(p);
+      continue;
+    }
+    if (useWalkablePath && mapName && straightM <= walkableRadiusM * 1.15) {
+      try {
+        const navRes = computeWalkablePath(
+          mapName,
+          { radar_x: anchorPlayer.radarX, radar_y: anchorPlayer.radarY, level: anchorLevel },
+          { radar_x: p.radarX, radar_y: p.radarY, level: pLevel },
+          { space: 'radar', levelA: anchorLevel, levelB: pLevel }
+        );
+        const pathM = toFinite(navRes?.path_m ?? navRes?.distance_m);
+        if (pathM !== null && pathM <= walkableRadiusM) {
+          keepSet.add(p);
+        }
+      } catch {
+        // Ignore nav failure gracefully; rely on straight distance threshold
+      }
+    }
+  }
+
+  return list.filter((p) => keepSet.has(p));
+}
 
 function toFinite(val) {
   if (val === null || val === undefined || val === '' || typeof val === 'boolean') return null;
@@ -478,6 +903,101 @@ function dedupePushElement(targetList, seenIds, element, maxItems) {
   return finalEl;
 }
 
+export function compactTokenInventory(inv) {
+  if (!inv || typeof inv !== 'object') return null;
+  const hasSmoke = Boolean(inv.has_smoke);
+  const flashNum = typeof inv.has_flash === 'number' && Number.isFinite(inv.has_flash)
+    ? Math.max(0, Math.min(4, Math.round(inv.has_flash)))
+    : (inv.has_flash === true ? 1 : 0);
+  const hasMolotov = Boolean(inv.has_molotov);
+  const hasHe = Boolean(inv.has_he);
+  const out = {
+    has_smoke: hasSmoke,
+    has_flash: flashNum,
+    has_molotov: hasMolotov,
+    has_he: hasHe,
+  };
+  if (inv.has_defuser === true || inv.has_defuser === false || inv.has_defuser === null) {
+    out.has_defuser = inv.has_defuser;
+  }
+  if (inv.is_bomb_carrier === true || inv.is_bomb_carrier === false || inv.is_bomb_carrier === null) {
+    out.is_bomb_carrier = inv.is_bomb_carrier;
+  }
+  const gc = toFinite(inv.grenade_count);
+  out.grenade_count = gc !== null && gc >= 0 && gc <= 8
+    ? Math.round(gc)
+    : Math.min(8, (hasSmoke ? 1 : 0) + flashNum + (hasMolotov ? 1 : 0) + (hasHe ? 1 : 0));
+  if (inv.source === 'snapshot' || inv.source === 'kill_snapshot' || inv.source === 'event_death_inventory') {
+    out.source = inv.source;
+  }
+  return out;
+}
+
+export function assignPlayerRoleTags(players = [], {
+  incidentEvidence = null,
+  focusPlayerId = null,
+  mapName = null,
+  isMultiLevel = false,
+} = {}) {
+  if (!Array.isArray(players) || !players.length) return [];
+  const victimKey = incidentEvidence?.victimKey || '';
+  const killerKey = incidentEvidence?.killerKey || '';
+  const supportKeys = incidentEvidence?.supportTeammateKeys instanceof Set
+    ? incidentEvidence.supportTeammateKeys
+    : new Set();
+  const focusKey = focusPlayerId ? normalizePlayerIdKey(focusPlayerId) : '';
+  const keyOf = (p) => (p?.playerId ? normalizePlayerIdKey(p.playerId) : '');
+
+  const victimPlayer = victimKey ? players.find((p) => keyOf(p) === victimKey) : null;
+  const focusPlayer = players.find((p) => p.isFocus || (focusKey && keyOf(p) === focusKey)) || null;
+  const refPlayer = victimPlayer || focusPlayer || players[0];
+  const refSide = normalizeSide(refPlayer?.side) || 'T';
+  const refLevel = isMultiLevel ? (normalizeExplicitLevel(refPlayer?.level) || 'upper') : 'upper';
+
+  // First pass: assign explicit core tags
+  const tagged = players.map((p) => {
+    const k = keyOf(p);
+    let roleTag = null;
+    if (victimKey && k && k === victimKey) {
+      roleTag = 'victim';
+    } else if (killerKey && k && k === killerKey) {
+      roleTag = 'killer';
+    } else if (k && supportKeys.has(k)) {
+      roleTag = 'trade_candidate';
+    } else if (p.isFocus || (focusKey && k && k === focusKey)) {
+      roleTag = 'focus';
+    } else if (VALID_TOKEN_ROLE_TAG_SET.has(p.roleTag)) {
+      roleTag = p.roleTag;
+    } else {
+      roleTag = normalizeSide(p.side) === refSide ? 'involved_ally' : 'involved_enemy';
+    }
+    return { ...p, roleTag };
+  });
+
+  // If incident has a kill and no explicit trade_candidate exists yet, promote nearest alive same-deck ally
+  const hasExplicitTrader = tagged.some((p) => p.roleTag === 'trade_candidate');
+  if (!hasExplicitTrader && incidentEvidence?.hasIncidentKill && refPlayer) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < tagged.length; i += 1) {
+      const p = tagged[i];
+      if (p.roleTag !== 'involved_ally' || p.alive === false) continue;
+      if (normalizeSide(p.side) !== refSide) continue;
+      if (isMultiLevel && (normalizeExplicitLevel(p.level) || 'upper') !== refLevel) continue;
+      const d = computePlayerDistanceMeters(mapName, refPlayer, p);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      tagged[bestIdx] = { ...tagged[bestIdx], roleTag: 'trade_candidate' };
+    }
+  }
+
+  return tagged;
+}
+
 function buildV2LayersFromNormalized({
   players = [],
   bomb = null,
@@ -492,20 +1012,28 @@ function buildV2LayersFromNormalized({
 
   for (let i = 0; i < players.length; i += 1) {
     const p = players[i];
+    const side = normalizeSide(p.side);
+    if (!side) continue;
     const level = isMultiLevel ? (normalizeExplicitLevel(p.level) || 'upper') : 'upper';
+    const cleanDisplayName = sanitizePlainText(p.displayName || '', 24);
+    const fullDisplayName = sanitizePlainText(p.displayName || '', 32) || p.slotLabel;
+    const roleTag = VALID_TOKEN_ROLE_TAG_SET.has(p.roleTag) ? p.roleTag : (p.isFocus ? 'focus' : 'involved_ally');
     const token = {
       id: sanitizeItemId(`bg_tok_${p.slotLabel.toLowerCase()}`),
       kind: 'token',
       label: p.slotLabel,
-      side: p.side,
+      actor_id: p.slotLabel,
+      display_name: fullDisplayName,
+      role_tag: roleTag,
+      side,
       x: p.radarX,
       y: p.radarY,
       level,
+      inventory: compactTokenInventory(p.inventory),
     };
     if (p.yawDeg !== null) {
       token.yaw_deg = p.yawDeg;
     }
-    const cleanDisplayName = sanitizePlainText(p.displayName || '', 24);
     if (cleanDisplayName) {
       token.player_label = cleanDisplayName;
     }
@@ -524,7 +1052,7 @@ function buildV2LayersFromNormalized({
         length_px: p.isFocus ? 150 : 120,
         opacity: p.isFocus ? 0.28 : 0.16,
         level,
-        side: p.side,
+        side,
         label: p.slotLabel,
       };
       dedupePushElement(sightlines, seenIds, cone, STRAT_LIMITS.maxSightlines);
@@ -777,29 +1305,126 @@ function extractBombStateFromRoundEvents({
   return null;
 }
 
-function collectRoundUtilityForMoment({
+/**
+ * Action 8.1.5 — Hard temporal & spatial filter for round utility at an incident moment.
+ *   1. When anchorTick is missing/null, NEVER dumps the whole round; returns empty + warning.
+ *   2. Temporal windows are split by grenade type:
+ *        - smoke / molotov: active at anchorTick (throw_tick <= anchorTick <= expire_tick)
+ *        - flash / he / decoy: throw_tick or detonate_tick within [anchorTick - 3.0s .. anchorTick + 0.5s]
+ *   3. Spatial filter keeps only throws whose start or landing/effect overlaps involved players'
+ *      tactical zone (<= 28m) on a matching deck level (on multi-level maps).
+ */
+export function collectRoundUtilityForMoment({
   roundObj,
   anchorTick,
-  tickrate,
-  mapName,
-  isMultiLevel,
-  rosterMeta,
+  tickrate = 64,
+  mapName = null,
+  isMultiLevel = false,
+  rosterMeta = new Map(),
+  involvedPlayers = [],
+  sceneLevel = null,
 }) {
   const activeUtility = [];
   const utilityVectors = [];
-  const activeWindowTicks = Math.round(tickrate * DEFAULT_UTILITY_ACTIVE_SEC);
+  const warnings = [];
+
+  const resolvedAnchor = toFinite(anchorTick);
+  if (resolvedAnchor === null || resolvedAnchor < 0) {
+    return { activeUtility, utilityVectors, warnings: ['UTILITY_ANCHOR_TICK_MISSING'] };
+  }
+
+  const rate = Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
+  const smokeDefaultTicks = Math.round(rate * DEFAULT_SMOKE_ACTIVE_SEC);
+  const molotovDefaultTicks = Math.round(rate * DEFAULT_MOLOTOV_ACTIVE_SEC);
+  const transientBeforeTicks = Math.round(rate * UTILITY_TRANSIENT_BEFORE_SEC);
+  const transientAfterTicks = Math.round(rate * UTILITY_TRANSIENT_AFTER_SEC);
+  const metaMap = rosterMeta instanceof Map ? rosterMeta : new Map();
+
+  const validPlayers = Array.isArray(involvedPlayers)
+    ? involvedPlayers.filter((p) => p && typeof p === 'object' && (
+        (toFinite(p.worldX) !== null && toFinite(p.worldY) !== null) ||
+        (toFinite(p.radarX) !== null && toFinite(p.radarY) !== null)
+      ))
+    : [];
+  const allowedLevels = new Set();
+  if (isMultiLevel) {
+    for (const p of validPlayers) {
+      const lv = normalizeExplicitLevel(p.level);
+      if (lv) allowedLevels.add(lv);
+    }
+    if (!allowedLevels.size) {
+      const fb = normalizeExplicitLevel(sceneLevel);
+      if (fb) allowedLevels.add(fb);
+    }
+  }
+
+  const isPointNearScene = (pt) => {
+    if (!pt) return false;
+    if (isMultiLevel && allowedLevels.size > 0 && !allowedLevels.has(pt.level)) {
+      return false;
+    }
+    if (!validPlayers.length) return true;
+    const ptCoords = {
+      worldX: pt.worldX,
+      worldY: pt.worldY,
+      radarX: pt.x,
+      radarY: pt.y,
+    };
+    for (const p of validPlayers) {
+      if (isMultiLevel) {
+        const pLvl = normalizeExplicitLevel(p.level) || 'upper';
+        if (pLvl !== pt.level) continue;
+      }
+      const distM = computePlayerDistanceMeters(mapName, ptCoords, p);
+      if (distM <= UTILITY_SCENE_SPATIAL_RADIUS_M) return true;
+    }
+    return false;
+  };
+
+  // Index explicit smoke/fire event end_ticks so extinguished smokes/mollies expire accurately
+  const events = Array.isArray(roundObj?.events) ? roundObj.events : [];
+  const smokeFireEndIndex = [];
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
+    const evStart = toFinite(ev.tick);
+    const evEnd = toFinite(ev.data?.end_tick ?? ev.data?.expire_tick);
+    if (evStart === null || evEnd === null) continue;
+    const evKind = normalizeUtilityStampKind(ev.type);
+    const evPt = toValidRadarPoint(mapName, isMultiLevel, {
+      worldPos: ev.position,
+      radarPos: ev.radar_position,
+    });
+    if (evKind) {
+      smokeFireEndIndex.push({ kind: evKind, startTick: evStart, endTick: evEnd, pt: evPt });
+    }
+  }
+
+  const findMatchedExpireTick = (kind, detTick, endPt) => {
+    if (detTick === null) return null;
+    for (const rec of smokeFireEndIndex) {
+      if (rec.kind !== kind) continue;
+      if (Math.abs(rec.startTick - detTick) > UTILITY_MATCH_EVENT_TICK_TOLERANCE) continue;
+      if (endPt && rec.pt) {
+        if (isMultiLevel && rec.pt.level !== endPt.level) continue;
+        if (Math.hypot(rec.pt.x - endPt.x, rec.pt.y - endPt.y) > 36) continue;
+      }
+      return rec.endTick;
+    }
+    return null;
+  };
 
   const throws = Array.isArray(roundObj?.utility_throws) ? roundObj.utility_throws : [];
   for (let i = 0; i < throws.length; i += 1) {
     const ut = throws[i];
     if (!ut || typeof ut !== 'object') continue;
-    const tTick = toFinite(ut.throw_tick);
-    const dTick = toFinite(ut.detonate_tick) ?? tTick;
+    const gKind = normalizeGrenadeVectorKind(ut.utility_type);
+    if (!gKind) continue;
 
-    if (anchorTick !== null && tTick !== null) {
-      if (tTick > anchorTick + tickrate) continue;
-      if (dTick !== null && anchorTick > dTick + activeWindowTicks) continue;
-    }
+    const tTick = toFinite(ut.throw_tick);
+    const dTick = toFinite(ut.detonate_tick);
+    // Reject throws without any timestamp so unrelated undated utility never leaks in
+    if (tTick === null && dTick === null) continue;
 
     const startPt = toValidRadarPoint(mapName, isMultiLevel, {
       worldPos: ut.start_position,
@@ -811,11 +1436,32 @@ function collectRoundUtilityForMoment({
       fallbackLevel: startPt?.level || 'upper',
     });
 
-    const gKind = normalizeGrenadeVectorKind(ut.utility_type);
-    const pMeta = ut.player_id ? rosterMeta.get(normalizePlayerIdKey(ut.player_id)) : null;
+    let isActiveStampAllowed = false;
+    if (gKind === 'smoke' || gKind === 'molotov') {
+      const startT = tTick ?? dTick;
+      const baseDet = dTick ?? tTick;
+      const explicitExpire = toFinite(ut.expire_tick ?? ut.end_tick) ?? findMatchedExpireTick(gKind, dTick, endPt);
+      const expireT = explicitExpire ?? (baseDet + (gKind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks));
+      if (resolvedAnchor < startT || resolvedAnchor > expireT) continue;
+      isActiveStampAllowed = (dTick === null || dTick <= resolvedAnchor) && resolvedAnchor <= expireT;
+    } else {
+      // Transient utility: flashbang / hegrenade / decoy -> strictly [anchor - 3.0s .. anchor + 0.5s]
+      const minT = resolvedAnchor - transientBeforeTicks;
+      const maxT = resolvedAnchor + transientAfterTicks;
+      const throwInWin = tTick !== null && tTick >= minT && tTick <= maxT;
+      const detInWin = dTick !== null && dTick >= minT && dTick <= maxT;
+      if (!throwInWin && !detInWin) continue;
+    }
+
+    // Spatial relevance check against involved players' zone & deck
+    const nearEnd = isPointNearScene(endPt);
+    const nearStart = isPointNearScene(startPt);
+    if (!nearEnd && !nearStart) continue;
+
+    const pMeta = ut.player_id ? metaMap.get(normalizePlayerIdKey(ut.player_id)) : null;
     const side = normalizeSide(ut.side || ut.thrower_side || pMeta?.side);
 
-    if (gKind && startPt && endPt && utilityVectors.length < STRAT_LIMITS.maxUtilityVectors) {
+    if (startPt && endPt && utilityVectors.length < STRAT_LIMITS.maxUtilityVectors) {
       utilityVectors.push({
         throwId: ut.throw_id || `u_${i}`,
         grenade: gKind,
@@ -827,7 +1473,7 @@ function collectRoundUtilityForMoment({
       });
     }
 
-    if ((gKind === 'smoke' || gKind === 'molotov') && endPt && activeUtility.length < MAX_ACTIVE_UTILITY) {
+    if (isActiveStampAllowed && (gKind === 'smoke' || gKind === 'molotov') && endPt && nearEnd && activeUtility.length < MAX_ACTIVE_UTILITY) {
       activeUtility.push({
         kind: gKind,
         radarX: endPt.x,
@@ -840,25 +1486,25 @@ function collectRoundUtilityForMoment({
   }
 
   // Supplement with active smoke / fire events when not covered by utility_throws
-  const events = Array.isArray(roundObj?.events) ? roundObj.events : [];
   for (let i = 0; i < events.length && activeUtility.length < MAX_ACTIVE_UTILITY; i += 1) {
     const ev = events[i];
     if (!ev || (ev.type !== 'smoke' && ev.type !== 'fire')) continue;
     const startTick = toFinite(ev.tick);
-    const endTick = toFinite(ev.data?.end_tick);
-    if (anchorTick !== null && startTick !== null) {
-      if (startTick > anchorTick) continue;
-      if (endTick !== null && anchorTick > endTick) continue;
-      if (endTick === null && anchorTick > startTick + activeWindowTicks) continue;
-    }
+    if (startTick === null) continue;
     const kind = normalizeUtilityStampKind(ev.type);
+    if (!kind) continue;
+    const defaultActiveTicks = kind === 'smoke' ? smokeDefaultTicks : molotovDefaultTicks;
+    const endTick = toFinite(ev.data?.end_tick ?? ev.data?.expire_tick) ?? (startTick + defaultActiveTicks);
+    if (resolvedAnchor < startTick || resolvedAnchor > endTick) continue;
+
     const pt = toValidRadarPoint(mapName, isMultiLevel, {
       worldPos: ev.position,
       radarPos: ev.radar_position,
     });
-    if (!kind || !pt) continue;
+    if (!pt || !isPointNearScene(pt)) continue;
+
     const alreadyNear = activeUtility.some(
-      (a) => a.kind === kind && Math.hypot(a.radarX - pt.radarX, a.radarY - pt.radarY) <= 18
+      (a) => a.kind === kind && (!isMultiLevel || a.level === pt.level) && Math.hypot(a.radarX - pt.x, a.radarY - pt.y) <= 18
     );
     if (!alreadyNear) {
       activeUtility.push({
@@ -872,7 +1518,7 @@ function collectRoundUtilityForMoment({
     }
   }
 
-  return { activeUtility, utilityVectors };
+  return { activeUtility, utilityVectors, warnings };
 }
 
 function tryBuildFromLiveSnapshot({
@@ -973,7 +1619,10 @@ function tryBuildFromLiveSnapshot({
     pushSnapPlayer(sp, false);
   }
 
-  const players = assignPlayerSlotLabels(rawPlayers, focusPlayerId || snap.focusPlayer?.playerId || null);
+  const players = assignPlayerRoleTags(
+    assignPlayerSlotLabels(rawPlayers, focusPlayerId || snap.focusPlayer?.playerId || null),
+    { focusPlayerId: focusPlayerId || snap.focusPlayer?.playerId || null, mapName: mapInfo.mapName, isMultiLevel: mapInfo.isMultiLevel }
+  );
   if (!players.length) return null;
 
   const focusPlayer = players.find((p) => p.isFocus)
@@ -1033,6 +1682,10 @@ function tryBuildFromLiveSnapshot({
     });
   }
 
+  const sceneLevel = mapInfo.isMultiLevel
+    ? (focusPlayer?.level || normalizeExplicitLevel(snap.level) || bomb?.level || players[0].level || 'upper')
+    : 'upper';
+
   const roundUtility = deepRound
     ? collectRoundUtilityForMoment({
         roundObj: deepRound,
@@ -1041,20 +1694,18 @@ function tryBuildFromLiveSnapshot({
         mapName: mapInfo.mapName,
         isMultiLevel: mapInfo.isMultiLevel,
         rosterMeta,
+        involvedPlayers: players,
+        sceneLevel,
       })
-    : { activeUtility: [], utilityVectors: [] };
+    : { activeUtility: [], utilityVectors: [], warnings: [] };
 
   for (const ru of roundUtility.activeUtility || []) {
     if (activeUtility.length >= MAX_ACTIVE_UTILITY) break;
     const dup = activeUtility.some(
-      (au) => au.kind === ru.kind && Math.hypot(au.radarX - ru.radarX, au.radarY - ru.radarY) <= 18
+      (au) => au.kind === ru.kind && (!mapInfo.isMultiLevel || au.level === ru.level) && Math.hypot(au.radarX - ru.radarX, au.radarY - ru.radarY) <= 18
     );
     if (!dup) activeUtility.push(ru);
   }
-
-  const sceneLevel = mapInfo.isMultiLevel
-    ? (focusPlayer?.level || normalizeExplicitLevel(snap.level) || bomb?.level || players[0].level || 'upper')
-    : 'upper';
 
   const layers = buildV2LayersFromNormalized({
     players,
@@ -1080,6 +1731,7 @@ function tryBuildFromLiveSnapshot({
     players,
     bomb,
     activeUtility,
+    warnings: roundUtility.warnings || [],
     eventEvidence: null,
     layers,
   };
@@ -1231,7 +1883,10 @@ function tryBuildFromDeepSnapshots({
     });
   }
 
-  const players = assignPlayerSlotLabels(rawPlayers, focusPlayerId);
+  const players = assignPlayerRoleTags(
+    assignPlayerSlotLabels(rawPlayers, focusPlayerId),
+    { focusPlayerId, mapName: mapInfo.mapName, isMultiLevel: mapInfo.isMultiLevel }
+  );
   if (!players.length) return null;
 
   const focusPlayer = players.find((p) => p.isFocus) || (focusPlayerId ? null : players[0]) || null;
@@ -1245,18 +1900,20 @@ function tryBuildFromDeepSnapshots({
     players,
   });
 
-  const { activeUtility, utilityVectors } = collectRoundUtilityForMoment({
+  const sceneLevel = mapInfo.isMultiLevel
+    ? (focusPlayer?.level || bomb?.level || players[0].level || 'upper')
+    : 'upper';
+
+  const { activeUtility, utilityVectors, warnings: utilityWarnings } = collectRoundUtilityForMoment({
     roundObj,
     anchorTick: chosenTick,
     tickrate,
     mapName: mapInfo.mapName,
     isMultiLevel: mapInfo.isMultiLevel,
     rosterMeta,
+    involvedPlayers: players,
+    sceneLevel,
   });
-
-  const sceneLevel = mapInfo.isMultiLevel
-    ? (focusPlayer?.level || bomb?.level || players[0].level || 'upper')
-    : 'upper';
 
   const resolvedSec = targetSec !== null
     ? targetSec
@@ -1288,6 +1945,7 @@ function tryBuildFromDeepSnapshots({
     players,
     bomb,
     activeUtility,
+    warnings: utilityWarnings || [],
     eventEvidence: null,
     layers,
   };
@@ -1357,11 +2015,23 @@ function tryBuildFromRoundEvents({
     });
   };
 
+  const incidentWindowBeforeTicks = Math.round(INCIDENT_WINDOW_BEFORE_SEC * tickrate);
+  const incidentWindowAfterTicks = Math.round(INCIDENT_WINDOW_AFTER_SEC * tickrate);
+  const isInIncidentWindow = (tk) => {
+    if (resolvedAnchorTick === null || tk === null) return true;
+    return tk >= (resolvedAnchorTick - incidentWindowBeforeTicks) && tk <= (resolvedAnchorTick + incidentWindowAfterTicks);
+  };
+
   for (const ev of events) {
     if (!ev || typeof ev !== 'object') continue;
     const evTick = toFinite(ev.tick);
     if (ev.type === 'kill') {
       const attackerId = ev.actor_id || null;
+      const victimId = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || null;
+      const isVictimFocus = Boolean(focusKey && victimId && normalizePlayerIdKey(victimId) === focusKey);
+      const isAttackerFocus = Boolean(focusKey && attackerId && normalizePlayerIdKey(attackerId) === focusKey);
+      if (!isInIncidentWindow(evTick) && !(isVictimFocus || isAttackerFocus)) continue;
+
       const attackerSide = ev.data?.attacker_side || ev.side || null;
       const attackerPt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
         worldPos: ev.position,
@@ -1378,12 +2048,11 @@ function tryBuildFromRoundEvents({
           {
             activeWeapon: ev.weapon_id || null,
             callout: ev.area_callout || null,
-            isFocusEvent: Boolean(focusKey && normalizePlayerIdKey(attackerId) === focusKey),
+            isFocusEvent: isAttackerFocus,
           }
         );
       }
 
-      const victimId = (Array.isArray(ev.target_ids) && ev.target_ids[0]) || ev.victim_id || null;
       const victimSide = ev.data?.victim_side || (normalizeSide(attackerSide) === 'CT' ? 'T' : (normalizeSide(attackerSide) === 'T' ? 'CT' : null));
       const victimPt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
         worldPos: ev.target_position,
@@ -1401,7 +2070,6 @@ function tryBuildFromRoundEvents({
           })
         : null;
 
-      const isVictimFocus = Boolean(focusKey && victimId && normalizePlayerIdKey(victimId) === focusKey);
       if (isVictimFocus || (!focusKey && rawDeathInv != null && !focusDeathInventory)) {
         if (normDeathInv) focusDeathInventory = normDeathInv;
         if (Array.isArray(ev.data?.victim_utility_items)) {
@@ -1434,6 +2102,7 @@ function tryBuildFromRoundEvents({
         );
       }
     } else if (ev.type === 'bomb' && ev.actor_id) {
+      if (!isInIncidentWindow(evTick) && !(focusKey && normalizePlayerIdKey(ev.actor_id) === focusKey)) continue;
       const planterPt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
         worldPos: ev.position,
         radarPos: ev.radar_position,
@@ -1452,6 +2121,8 @@ function tryBuildFromRoundEvents({
   for (const ut of throws) {
     if (!ut || typeof ut !== 'object' || !ut.player_id) continue;
     const tTick = toFinite(ut.throw_tick);
+    const isFocusThrow = Boolean(focusKey && normalizePlayerIdKey(ut.player_id) === focusKey);
+    if (!isInIncidentWindow(tTick) && !isFocusThrow) continue;
     const startPt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
       worldPos: ut.start_position,
       radarPos: ut.start_radar_position,
@@ -1460,16 +2131,33 @@ function tryBuildFromRoundEvents({
     if (startPt) {
       upsertCandidate(ut.player_id, ut.side || ut.thrower_side, startPt, null, tTick, {
         callout: ut.start_area_callout || null,
-        isFocusEvent: Boolean(focusKey && normalizePlayerIdKey(ut.player_id) === focusKey),
+        isFocusEvent: isFocusThrow,
       });
     }
   }
 
-  const rawPlayers = Array.from(playerMap.values()).map(({ _priority, ...rest }) => {
+  const incidentEvidence = extractIncidentEvidence({
+    roundObj,
+    targetTick: resolvedAnchorTick,
+    tickrate,
+    focusPlayerId,
+  });
+  const candidatePlayers = Array.from(playerMap.values()).map(({ _priority, ...rest }) => {
     void _priority;
     return rest;
   });
-  const players = assignPlayerSlotLabels(rawPlayers, focusPlayerId);
+  const filteredPlayers = (resolvedAnchorTick !== null || incidentEvidence.hasIncidentKill)
+    ? selectSceneInvolvedPlayers(candidatePlayers, {
+        mapName: mapInfo.mapName,
+        isMultiLevel: mapInfo.isMultiLevel,
+        focusPlayerId,
+        incidentEvidence,
+      })
+    : candidatePlayers;
+  const players = assignPlayerRoleTags(
+    assignPlayerSlotLabels(filteredPlayers, focusPlayerId),
+    { incidentEvidence, focusPlayerId, mapName: mapInfo.mapName, isMultiLevel: mapInfo.isMultiLevel }
+  );
 
   const bomb = extractBombStateFromRoundEvents({
     roundObj,
@@ -1479,20 +2167,27 @@ function tryBuildFromRoundEvents({
     players,
   });
 
-  const { activeUtility, utilityVectors } = collectRoundUtilityForMoment({
+  const preliminaryFocus = players.find((p) => p.isFocus) || (focusPlayerId ? null : players[0]) || null;
+  const preliminaryLevel = mapInfo.isMultiLevel
+    ? (preliminaryFocus?.level || normalizeExplicitLevel(anchor?.level) || bomb?.level || players[0]?.level || 'upper')
+    : 'upper';
+
+  const { activeUtility, utilityVectors, warnings: utilityWarnings } = collectRoundUtilityForMoment({
     roundObj,
     anchorTick: resolvedAnchorTick,
     tickrate,
     mapName: mapInfo.mapName,
     isMultiLevel: mapInfo.isMultiLevel,
     rosterMeta,
+    involvedPlayers: players,
+    sceneLevel: preliminaryLevel,
   });
 
   if (!players.length && !bomb && !activeUtility.length && !utilityVectors.length) {
     return null;
   }
 
-  const focusPlayer = players.find((p) => p.isFocus) || (focusPlayerId ? null : players[0]) || null;
+  const focusPlayer = preliminaryFocus;
   const focusInventory = focusPlayer?.inventory || focusDeathInventory || null;
 
   const sceneLevel = mapInfo.isMultiLevel
@@ -1529,11 +2224,13 @@ function tryBuildFromRoundEvents({
     players,
     bomb,
     activeUtility,
+    warnings: utilityWarnings || [],
     eventEvidence: {
       victim_utility_items: victimUtilityItems,
       support_teammate_ids: Array.from(supportTeammateIds),
       events_checked: events.length,
       utility_throws_checked: throws.length,
+      warnings: utilityWarnings || [],
     },
     layers,
   };
@@ -1544,12 +2241,236 @@ function tryBuildFromRoundEvents({
  * active utility, focus inventory, and strat.schema.v2 compatible layers)
  * without any LLM call or external side effects.
  */
+function tryBuildFromIncidentFrame({
+  mapInfo,
+  incidentFrame,
+  anchor,
+  targetRound,
+  targetTick,
+  targetSec,
+  focusPlayerId,
+  roundObj,
+  tickrate,
+  rosterMeta,
+}) {
+  if (!incidentFrame || typeof incidentFrame !== 'object' || Array.isArray(incidentFrame)) return null;
+  if (hasForbiddenKeys(incidentFrame)) return null;
+  if (!Array.isArray(incidentFrame.players) || incidentFrame.players.length === 0) return null;
+
+  const frameMap = normalizeCalloutMapName(incidentFrame.mapName);
+  if (mapInfo.mapName && frameMap && frameMap !== mapInfo.mapName) return null;
+  const frameRound = normalizeAnchorRound(incidentFrame.roundNumber);
+  if (targetRound !== null && frameRound !== null && targetRound !== frameRound) return null;
+  if (anchor?.matchId && incidentFrame.matchId && String(anchor.matchId) !== String(incidentFrame.matchId)) {
+    return null;
+  }
+
+  const effectiveRate = toFinite(incidentFrame.tickrate) ?? tickrate;
+  const resolvedAnchorTick = targetTick ?? normalizeAnchorTick(incidentFrame.anchorTick);
+  if (resolvedAnchorTick === null) return null;
+
+  const evidence = extractIncidentEvidence({
+    roundObj,
+    targetTick: resolvedAnchorTick,
+    tickrate: effectiveRate,
+    focusPlayerId,
+  });
+  const focusKey = focusPlayerId ? normalizePlayerIdKey(focusPlayerId) : '';
+  const startTick = toFinite(roundObj?.boundaries?.live_start_tick ?? roundObj?.boundaries?.freeze_start_tick);
+
+  // Optional alive_inventories_at_death lookup from Action 8.1.1
+  const aliveDatasetByPlayer = new Map();
+  if (Array.isArray(roundObj?.alive_inventories_at_death)) {
+    for (const entry of roundObj.alive_inventories_at_death) {
+      if (!entry || typeof entry !== 'object') continue;
+      const eTick = toFinite(entry.tick);
+      if (eTick !== null && Math.abs(eTick - resolvedAnchorTick) > Math.round(effectiveRate * 1.0)) continue;
+      const pid = entry.player_id || entry.steamid;
+      if (!pid || !Array.isArray(entry.inventory)) continue;
+      aliveDatasetByPlayer.set(normalizePlayerIdKey(pid), entry.inventory);
+    }
+  }
+
+  const rawPlayers = [];
+  let chosenTick = resolvedAnchorTick;
+
+  for (const pEntry of incidentFrame.players) {
+    if (!pEntry || typeof pEntry !== 'object' || !Array.isArray(pEntry.frames) || !pEntry.frames.length) continue;
+    const pid = pEntry.player_id ? String(pEntry.player_id).trim() : null;
+    if (!pid) continue;
+    const pKey = normalizePlayerIdKey(pid);
+    const isIncidentVictim = Boolean(evidence.victimKey && pKey === evidence.victimKey);
+    const isFocus = Boolean(focusKey && pKey === focusKey);
+
+    // Prefer exact/pre-death frame (<= resolvedAnchorTick) for victim or exact match; otherwise nearest within 3s
+    let bestFrame = null;
+    let bestDiff = Infinity;
+    let bestIsPreOrAt = false;
+    for (const f of pEntry.frames) {
+      if (!f || typeof f !== 'object') continue;
+      const fTick = toFinite(f.tick);
+      if (fTick === null) continue;
+      const diff = Math.abs(fTick - resolvedAnchorTick);
+      if (diff > MAX_INCIDENT_FRAME_DIFF_TICKS) continue;
+      const isPreOrAt = fTick <= resolvedAnchorTick && f.alive !== false;
+      const preferThis = (isIncidentVictim || isFocus)
+        ? (isPreOrAt && !bestIsPreOrAt) || (isPreOrAt === bestIsPreOrAt && diff < bestDiff)
+        : diff < bestDiff;
+      if (preferThis) {
+        bestFrame = f;
+        bestDiff = diff;
+        bestIsPreOrAt = isPreOrAt;
+      }
+    }
+    if (!bestFrame) continue;
+
+    // Keep incident victim (even if killed at anchorTick) with pre-death position; drop unrelated corpses
+    const hp = toFinite(bestFrame.health);
+    const frameAlive = bestFrame.alive !== false && (hp === null || hp > 0);
+    if (!frameAlive && !isIncidentVictim && !isFocus) continue;
+
+    const pt = toValidRadarPoint(mapInfo.mapName, mapInfo.isMultiLevel, {
+      worldPos: { x: bestFrame.x, y: bestFrame.y, z: bestFrame.z },
+      levelHint: bestFrame.level || null,
+      fallbackLevel: anchor?.level || 'upper',
+    });
+    if (!pt) continue;
+
+    const meta = rosterMeta.get(pKey) || null;
+    const side = normalizeSide(pEntry.side || meta?.side);
+    if (!side) continue;
+
+    if (isFocus) chosenTick = Math.round(Number(bestFrame.tick));
+
+    const activeWeapon = bestFrame.active_weapon ? sanitizePlainText(String(bestFrame.active_weapon), 32) || null : null;
+
+    // Strict null-safe inventory hydration from Action 8.1.1 datasets
+    let inv = null;
+    if (evidence.teammateUtilityById.has(pKey)) {
+      inv = normalizeInventory(evidence.teammateUtilityById.get(pKey), { source: 'kill_snapshot', activeWeapon });
+    } else if (aliveDatasetByPlayer.has(pKey)) {
+      inv = normalizeInventory(aliveDatasetByPlayer.get(pKey), { source: 'kill_snapshot', activeWeapon });
+    } else if (isIncidentVictim && evidence.victimDeathInventory) {
+      inv = evidence.victimDeathInventory;
+    }
+
+    const yawRaw = toFinite(bestFrame.yaw);
+    rawPlayers.push({
+      playerId: pid,
+      slotLabel: '',
+      displayName: sanitizePlainText(pEntry.name || meta?.displayName || '', 24) || null,
+      side,
+      radarX: pt.x,
+      radarY: pt.y,
+      worldX: pt.worldX,
+      worldY: pt.worldY,
+      worldZ: pt.worldZ,
+      level: pt.level,
+      yawDeg: normalizeYawToStratAngleDeg(yawRaw),
+      worldYawDeg: round1(yawRaw),
+      hp: isIncidentVictim && !frameAlive ? 0 : (hp !== null ? Math.round(hp) : null),
+      alive: isIncidentVictim ? frameAlive : true,
+      activeWeapon,
+      isBombCarrier: Boolean(inv?.is_bomb_carrier || String(activeWeapon || '').toLowerCase() === 'c4'),
+      isFocus,
+      callout: pt.callout,
+      inventory: inv,
+    });
+  }
+
+  if (!rawPlayers.length) return null;
+
+  const filtered = selectSceneInvolvedPlayers(rawPlayers, {
+    mapName: mapInfo.mapName,
+    isMultiLevel: mapInfo.isMultiLevel,
+    focusPlayerId,
+    incidentEvidence: evidence,
+  });
+  const players = assignPlayerRoleTags(
+    assignPlayerSlotLabels(filtered, focusPlayerId),
+    { incidentEvidence: evidence, focusPlayerId, mapName: mapInfo.mapName, isMultiLevel: mapInfo.isMultiLevel }
+  );
+  if (!players.length) return null;
+
+  const focusPlayer = players.find((p) => p.isFocus)
+    || (evidence.victimKey ? players.find((p) => normalizePlayerIdKey(p.playerId) === evidence.victimKey) : null)
+    || (focusPlayerId ? null : players[0])
+    || null;
+  const focusInventory = focusPlayer?.inventory || (focusPlayer && evidence.victimKey === normalizePlayerIdKey(focusPlayer.playerId) ? evidence.victimDeathInventory : null) || null;
+
+  const bomb = extractBombStateFromRoundEvents({
+    roundObj,
+    anchorTick: chosenTick,
+    mapName: mapInfo.mapName,
+    isMultiLevel: mapInfo.isMultiLevel,
+    players,
+  });
+
+  const sceneLevel = mapInfo.isMultiLevel
+    ? (focusPlayer?.level || normalizeExplicitLevel(anchor?.level) || bomb?.level || players[0].level || 'upper')
+    : 'upper';
+
+  const { activeUtility, utilityVectors, warnings: utilityWarnings } = roundObj
+    ? collectRoundUtilityForMoment({
+        roundObj,
+        anchorTick: chosenTick,
+        tickrate: effectiveRate,
+        mapName: mapInfo.mapName,
+        isMultiLevel: mapInfo.isMultiLevel,
+        rosterMeta,
+        involvedPlayers: players,
+        sceneLevel,
+      })
+    : { activeUtility: [], utilityVectors: [], warnings: [] };
+
+  const resolvedSec = targetSec !== null
+    ? targetSec
+    : (startTick !== null && chosenTick >= startTick ? round1((chosenTick - startTick) / effectiveRate) : null);
+
+  const layers = buildV2LayersFromNormalized({
+    players,
+    bomb,
+    activeUtility,
+    utilityVectors,
+    isMultiLevel: mapInfo.isMultiLevel,
+  });
+
+  return {
+    available: true,
+    grounding_fidelity: 'live_snapshot',
+    mapSlug: mapInfo.mapSlug,
+    mapName: mapInfo.mapName,
+    isMultiLevel: mapInfo.isMultiLevel,
+    level: sceneLevel,
+    roundNumber: frameRound ?? targetRound ?? null,
+    tick: chosenTick,
+    sec: resolvedSec,
+    focusPlayerId: focusPlayer?.playerId || focusPlayerId || null,
+    focusPlayer,
+    focusInventory,
+    players,
+    bomb,
+    activeUtility,
+    warnings: utilityWarnings || [],
+    eventEvidence: evidence.hasIncidentKill ? {
+      victim_utility_items: evidence.victimUtilityItems,
+      support_teammate_ids: evidence.supportTeammateIds,
+      victim_id: evidence.victimId,
+      killer_id: evidence.killerId,
+      warnings: utilityWarnings || [],
+    } : null,
+    layers,
+  };
+}
+
 export function buildGroundedBeforeScene({
   mapSlug = null,
   deepDoc = null,
   overviewDoc = null,
   coachSceneContext = null,
+  incidentFrame = null,
   anchor = null,
+  locale = 'fa',
 } = {}) {
   const mapInfo = resolveSceneMapMeta({
     mapSlug,
@@ -1560,10 +2481,10 @@ export function buildGroundedBeforeScene({
   });
 
   const targetRound = normalizeAnchorRound(
-    anchor?.roundNumber ?? anchor?.round_number ?? coachSceneContext?.roundNumber ?? coachSceneContext?.sceneSnapshot?.roundNumber
+    anchor?.roundNumber ?? anchor?.round_number ?? coachSceneContext?.roundNumber ?? coachSceneContext?.sceneSnapshot?.roundNumber ?? incidentFrame?.roundNumber
   );
   const targetTick = normalizeAnchorTick(
-    anchor?.tick ?? coachSceneContext?.tick ?? coachSceneContext?.sceneSnapshot?.tick
+    anchor?.tick ?? coachSceneContext?.tick ?? coachSceneContext?.sceneSnapshot?.tick ?? incidentFrame?.anchorTick
   );
   const targetSec = toFinite(
     anchor?.sec ?? coachSceneContext?.sec ?? coachSceneContext?.sceneSnapshot?.sec
@@ -1581,7 +2502,47 @@ export function buildGroundedBeforeScene({
   const tickrate = resolveTickRate(deepDoc, overviewDoc);
   const { playerMeta } = buildRosterMaps(deepDoc, overviewDoc, roundObj);
 
-  // Priority 1: Live Replay CoachSceneContext snapshot matching the target anchor
+  const attachCapabilities = (scene, explicitScope = null, fromIncidentFrame = false) => {
+    const frameSource = resolveSceneFrameSource(scene.grounding_fidelity, { fromIncidentFrame });
+    const inventoryScope = resolveSceneInventoryScope({
+      players: scene.players,
+      focusPlayer: scene.focusPlayer,
+      roundObj,
+      targetTick: scene.tick ?? targetTick,
+      eventEvidence: scene.eventEvidence,
+      explicitScope,
+    });
+    const caps = buildSceneCapabilityFlags({
+      frameSource,
+      inventoryScope,
+      groundingFidelity: scene.grounding_fidelity,
+      fromIncidentFrame,
+      locale,
+    });
+    return {
+      ...scene,
+      ...caps,
+    };
+  };
+
+  // Priority 1: Short replay.bin.gz slice (`incidentFrame`) matching anchor
+  const incidentScene = tryBuildFromIncidentFrame({
+    mapInfo,
+    incidentFrame,
+    anchor,
+    targetRound,
+    targetTick,
+    targetSec,
+    focusPlayerId,
+    roundObj,
+    tickrate,
+    rosterMeta: playerMeta,
+  });
+  if (incidentScene) {
+    return attachCapabilities(incidentScene, null, true);
+  }
+
+  // Priority 2: Live Replay CoachSceneContext snapshot matching the target anchor
   const liveScene = tryBuildFromLiveSnapshot({
     mapInfo,
     coachSceneContext,
@@ -1594,7 +2555,9 @@ export function buildGroundedBeforeScene({
     tickrate,
     rosterMeta: playerMeta,
   });
-  if (liveScene) return liveScene;
+  if (liveScene) {
+    return attachCapabilities(liveScene, coachSceneContext?.sceneSnapshot?.inventory_scope ?? null);
+  }
 
   // Priority 2: Closest deepDoc snapshot frame (snapshots_by_player)
   const deepScene = tryBuildFromDeepSnapshots({
@@ -1607,7 +2570,7 @@ export function buildGroundedBeforeScene({
     tickrate,
     rosterMeta: playerMeta,
   });
-  if (deepScene) return deepScene;
+  if (deepScene) return attachCapabilities(deepScene);
 
   // Priority 3: Light event fallback from round kill / utility_throws / bomb events
   const eventScene = tryBuildFromRoundEvents({
@@ -1620,10 +2583,10 @@ export function buildGroundedBeforeScene({
     tickrate,
     rosterMeta: playerMeta,
   });
-  if (eventScene) return eventScene;
+  if (eventScene) return attachCapabilities(eventScene);
 
   // Priority 4: Explicit unavailable fallback (no fabrication)
-  return {
+  return attachCapabilities({
     available: false,
     grounding_fidelity: 'none',
     mapSlug: mapInfo.mapSlug,
@@ -1645,5 +2608,5 @@ export function buildGroundedBeforeScene({
       utility: [],
       sightlines: [],
     },
-  };
+  });
 }

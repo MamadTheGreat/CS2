@@ -31,6 +31,19 @@ export const STRAT_PHASE_DEFAULT_OFFSETS_SEC = Object.freeze({
   phase_3: 6,
 });
 export const STRAT_CLUB_ROLES = Object.freeze(['entry', 'support', 'awp', 'igl', 'lurk']);
+export const STRAT_TOKEN_ROLE_TAGS = Object.freeze([
+  'victim',
+  'killer',
+  'trade_candidate',
+  'involved_ally',
+  'involved_enemy',
+  'focus',
+]);
+export const STRAT_TOKEN_INV_SOURCES = Object.freeze([
+  'snapshot',
+  'kill_snapshot',
+  'event_death_inventory',
+]);
 export const STRAT_SUPPORTED_MAP_SLUGS = Object.freeze([
   'mirage',
   'inferno',
@@ -72,6 +85,17 @@ export const STRAT_INVENTORY_CHECK_VALUES = Object.freeze([
   'unverified',
 ]);
 export const STRAT_CONFIDENCE_LEVELS = Object.freeze(['high', 'medium', 'low']);
+export const STRAT_FRAME_SOURCES = Object.freeze([
+  'incident_frame',
+  'deep_snapshot',
+  'event_partial',
+  'none',
+]);
+export const STRAT_INVENTORY_SCOPES = Object.freeze([
+  'all_alive',
+  'victim_only',
+  'unavailable',
+]);
 export const STRAT_LIMITS = Object.freeze({
   canvasMin: 0,
   canvasMax: 1024,
@@ -97,6 +121,10 @@ export const STRAT_LIMITS = Object.freeze({
   maxGroundingWarnings: 8,
   maxGroundingWarningLen: 64,
   maxGroundingCount: 500,
+  maxGroundingReasonCodeLen: 48,
+  maxGroundingInventoryNoteLen: 220,
+  maxActorIdLen: 64,
+  maxDisplayNameLen: 32,
 });
 
 const MULTI_LEVEL_SET = new Set(STRAT_MULTI_LEVEL_MAP_SLUGS);
@@ -104,6 +132,20 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const GROUNDING_MODE_SET = new Set(STRAT_GROUNDING_MODES);
 const INVENTORY_CHECK_SET = new Set(STRAT_INVENTORY_CHECK_VALUES);
 const CONFIDENCE_LEVEL_SET = new Set(STRAT_CONFIDENCE_LEVELS);
+const FRAME_SOURCE_SET = new Set(STRAT_FRAME_SOURCES);
+const INVENTORY_SCOPE_SET = new Set(STRAT_INVENTORY_SCOPES);
+const TOKEN_ROLE_TAG_SET = new Set(STRAT_TOKEN_ROLE_TAGS);
+const TOKEN_INV_SOURCE_SET = new Set(STRAT_TOKEN_INV_SOURCES);
+const TOKEN_INV_KEYS = new Set([
+  'has_smoke',
+  'has_flash',
+  'has_molotov',
+  'has_he',
+  'has_defuser',
+  'is_bomb_carrier',
+  'grenade_count',
+  'source',
+]);
 const COACHING_SUMMARY_KEYS = new Set([
   'problem_summary',
   'correction_summary',
@@ -117,6 +159,10 @@ const GROUNDING_REPORT_KEYS = new Set([
   'rejected_count',
   'astar_routed_count',
   'warnings',
+  'frame_source',
+  'inventory_scope',
+  'legacy_reason_code',
+  'inventory_note',
 ]);
 
 function stripUnsafeControlChars(str) {
@@ -191,7 +237,60 @@ export function sanitizeStratGroundingReport(raw) {
     }
     out.warnings = warnings;
   }
+  if (typeof raw.frame_source === 'string' && FRAME_SOURCE_SET.has(raw.frame_source)) {
+    out.frame_source = raw.frame_source;
+  }
+  if (typeof raw.inventory_scope === 'string' && INVENTORY_SCOPE_SET.has(raw.inventory_scope)) {
+    out.inventory_scope = raw.inventory_scope;
+  }
+  if (typeof raw.legacy_reason_code === 'string') {
+    const code = raw.legacy_reason_code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '').slice(0, STRAT_LIMITS.maxGroundingReasonCodeLen);
+    if (code) out.legacy_reason_code = code;
+  }
+  if (typeof raw.inventory_note === 'string') {
+    const note = stripUnsafeControlChars(raw.inventory_note).trim().slice(0, STRAT_LIMITS.maxGroundingInventoryNoteLen);
+    if (note) out.inventory_note = note;
+  }
   return Object.keys(out).length > 0 ? out : null;
+}
+
+export function sanitizeStratTokenInventory(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (!isPlainObjectSafe(raw)) return null;
+  if (findForbiddenPrototypeKeys(raw).length > 0) return null;
+  const hasAnyKey = (
+    raw.has_smoke !== undefined ||
+    raw.has_flash !== undefined ||
+    raw.has_molotov !== undefined ||
+    raw.has_he !== undefined
+  );
+  if (!hasAnyKey) return null;
+  const hasSmoke = Boolean(raw.has_smoke);
+  const flashNum = typeof raw.has_flash === 'number' && Number.isFinite(raw.has_flash)
+    ? Math.max(0, Math.min(4, Math.round(raw.has_flash)))
+    : (raw.has_flash === true ? 1 : 0);
+  const hasMolotov = Boolean(raw.has_molotov);
+  const hasHe = Boolean(raw.has_he);
+  const out = {
+    has_smoke: hasSmoke,
+    has_flash: flashNum,
+    has_molotov: hasMolotov,
+    has_he: hasHe,
+  };
+  if (raw.has_defuser === true || raw.has_defuser === false || raw.has_defuser === null) {
+    out.has_defuser = raw.has_defuser;
+  }
+  if (raw.is_bomb_carrier === true || raw.is_bomb_carrier === false || raw.is_bomb_carrier === null) {
+    out.is_bomb_carrier = raw.is_bomb_carrier;
+  }
+  const gc = raw.grenade_count;
+  out.grenade_count = (typeof gc === 'number' && Number.isInteger(gc) && gc >= 0 && gc <= 8)
+    ? gc
+    : Math.min(8, (hasSmoke ? 1 : 0) + flashNum + (hasMolotov ? 1 : 0) + (hasHe ? 1 : 0));
+  if (typeof raw.source === 'string' && TOKEN_INV_SOURCE_SET.has(raw.source)) {
+    out.source = raw.source;
+  }
+  return out;
 }
 
 export const DEFAULT_STRAT_LAYER_VISIBILITY = Object.freeze({
@@ -303,10 +402,32 @@ export function validateStratSemanticInvariants(doc) {
       if (!multi && it.level === 'lower') {
         errs.push(`single-level map "${doc.slug}" element "${it.id || i}" in ${section} cannot use level "lower"`);
       }
-      if (it.kind === 'token' && typeof it.label === 'string') {
-        const expectedSide = it.label.startsWith('CT') ? 'CT' : 'T';
-        if (it.side !== expectedSide) {
-          errs.push(`token "${it.label}" in ${section} must have side "${expectedSide}", got "${it.side}"`);
+      if (it.kind === 'token') {
+        if (typeof it.label === 'string') {
+          const expectedSide = it.label.startsWith('CT') ? 'CT' : 'T';
+          if (it.side !== expectedSide) {
+            errs.push(`token "${it.label}" in ${section} must have side "${expectedSide}", got "${it.side}"`);
+          }
+        }
+        if (it.actor_id !== undefined && (typeof it.actor_id !== 'string' || it.actor_id.length < 1 || it.actor_id.length > STRAT_LIMITS.maxActorIdLen)) {
+          errs.push(`token "${it.id || i}" in ${section} has invalid actor_id (string 1..${STRAT_LIMITS.maxActorIdLen} chars)`);
+        }
+        if (it.display_name !== undefined && (typeof it.display_name !== 'string' || it.display_name.length > STRAT_LIMITS.maxDisplayNameLen)) {
+          errs.push(`token "${it.id || i}" in ${section} has invalid display_name (string <= ${STRAT_LIMITS.maxDisplayNameLen} chars)`);
+        }
+        if (it.role_tag !== undefined && (typeof it.role_tag !== 'string' || !TOKEN_ROLE_TAG_SET.has(it.role_tag))) {
+          errs.push(`token "${it.id || i}" in ${section} has invalid role_tag "${String(it.role_tag)}"`);
+        }
+        if (it.inventory !== undefined && it.inventory !== null) {
+          if (!isPlainObjectSafe(it.inventory)) {
+            errs.push(`token "${it.id || i}" in ${section} inventory must be null or a plain object`);
+          } else {
+            for (const k of Object.getOwnPropertyNames(it.inventory)) {
+              if (!TOKEN_INV_KEYS.has(k)) {
+                errs.push(`token "${it.id || i}" in ${section} inventory contains unknown field "${k}"`);
+              }
+            }
+          }
         }
       }
       if (it.step_order !== undefined) {
@@ -400,6 +521,22 @@ export function validateStratSemanticInvariants(doc) {
                 errs.push(`grounding_report.warnings[${i}] must be a non-empty string <= ${STRAT_LIMITS.maxGroundingWarningLen} chars`);
               }
             }
+          }
+        }
+        if (gr.frame_source !== undefined && (typeof gr.frame_source !== 'string' || !FRAME_SOURCE_SET.has(gr.frame_source))) {
+          errs.push(`grounding_report.frame_source "${String(gr.frame_source)}" is invalid`);
+        }
+        if (gr.inventory_scope !== undefined && (typeof gr.inventory_scope !== 'string' || !INVENTORY_SCOPE_SET.has(gr.inventory_scope))) {
+          errs.push(`grounding_report.inventory_scope "${String(gr.inventory_scope)}" is invalid`);
+        }
+        if (gr.legacy_reason_code !== undefined) {
+          if (typeof gr.legacy_reason_code !== 'string' || gr.legacy_reason_code.length < 1 || gr.legacy_reason_code.length > STRAT_LIMITS.maxGroundingReasonCodeLen) {
+            errs.push(`grounding_report.legacy_reason_code must be a non-empty string <= ${STRAT_LIMITS.maxGroundingReasonCodeLen} chars`);
+          }
+        }
+        if (gr.inventory_note !== undefined) {
+          if (typeof gr.inventory_note !== 'string' || gr.inventory_note.length < 1 || gr.inventory_note.length > STRAT_LIMITS.maxGroundingInventoryNoteLen) {
+            errs.push(`grounding_report.inventory_note must be a non-empty string <= ${STRAT_LIMITS.maxGroundingInventoryNoteLen} chars`);
           }
         }
       }

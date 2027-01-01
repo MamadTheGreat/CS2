@@ -77,6 +77,7 @@ import {
   VERDICT_POLARITIES,
   VERDICT_SCOPES,
   buildLocalFallbackRecap,
+  buildIncidentFrameWindow,
   buildMistakeCoachPrompt,
   buildMistakeSceneSnapshot,
   buildMistakeStratHandoffDraft,
@@ -2147,6 +2148,12 @@ export async function mount(ctx) {
           m,
           { focusPlayerId: viewerFocusId || found.player_id || null }
         );
+        const mistIncidentFrame = buildIncidentFrameWindow(localState.deepDoc, {
+          matchId: _mid || null,
+          mapName: m.mapName || '',
+          roundNumber: found.round_number ?? null,
+          anchorTick: found.tick ?? mistSnap?.tick ?? null,
+        });
         openChatWithPrompt({
           prompt,
           coachSceneContext: buildCoachSceneContext({
@@ -2165,6 +2172,7 @@ export async function mount(ctx) {
             ...(mistSnap ? { sceneSnapshot: mistSnap } : {}),
             locale,
           }),
+          ...(mistIncidentFrame ? { incidentFrame: mistIncidentFrame } : {}),
           context: {
             dataSource: m.isClubMatch ? 'group' : 'personal',
             scope: { mode: 'match', matchId: _mid },
@@ -3475,6 +3483,12 @@ export async function mount(ctx) {
           : `Analyze Round ${roundNum} turning point on ${mapLabel} (${match.team1Score}:${match.team2Score}${side ? `, ${side} win` : ''}${callout ? `, plant at ${callout}` : ''}) — reason: "${rawReason || reasonSummary}". What tactical decision matters most here, and draw the corrective plan on the Strat Board.`;
         closeModal();
         const _mid = String(match.isClubMatch ? (match.clubMatchId || match.id || '') : (match.id || ''));
+        const tpIncidentFrame = buildIncidentFrameWindow(localState.deepDoc, {
+          matchId: _mid || null,
+          mapName: match.mapName || '',
+          roundNumber: roundNum || null,
+          anchorTick: tpSnap?.tick ?? tpTick ?? null,
+        });
         openChatWithPrompt({
           prompt,
           coachSceneContext: buildCoachSceneContext({
@@ -3488,6 +3502,7 @@ export async function mount(ctx) {
             ...(tpSnap ? { sceneSnapshot: tpSnap } : {}),
             locale: isFa ? 'fa' : 'en',
           }),
+          ...(tpIncidentFrame ? { incidentFrame: tpIncidentFrame } : {}),
           context: {
             dataSource: match.isClubMatch ? 'group' : 'personal',
             scope: { mode: 'match', matchId: _mid },

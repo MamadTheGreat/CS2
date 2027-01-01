@@ -87,6 +87,29 @@
       "type": "string",
       "enum": ["T1", "T2", "T3", "T4", "T5", "CT1", "CT2", "CT3", "CT4", "CT5"]
     },
+    "tokenRoleTag": {
+      "type": "string",
+      "enum": ["victim", "killer", "trade_candidate", "involved_ally", "involved_enemy", "focus"]
+    },
+    "tokenInventory": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "has_smoke": { "type": "boolean" },
+            "has_flash": { "type": "integer", "minimum": 0, "maximum": 4 },
+            "has_molotov": { "type": "boolean" },
+            "has_he": { "type": "boolean" },
+            "has_defuser": { "type": ["boolean", "null"] },
+            "is_bomb_carrier": { "type": ["boolean", "null"] },
+            "grenade_count": { "type": "integer", "minimum": 0, "maximum": 8 },
+            "source": { "type": "string", "enum": ["snapshot", "kill_snapshot", "event_death_inventory"] }
+          }
+        }
+      ]
+    },
     "mistakeCode": {
       "type": "string",
       "enum": [
@@ -179,6 +202,24 @@
           "type": "array",
           "maxItems": 8,
           "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+        },
+        "frame_source": {
+          "type": "string",
+          "enum": ["incident_frame", "deep_snapshot", "event_partial", "none"]
+        },
+        "inventory_scope": {
+          "type": "string",
+          "enum": ["all_alive", "victim_only", "unavailable"]
+        },
+        "legacy_reason_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "inventory_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
         }
       }
     },
@@ -237,6 +278,10 @@
         "role": { "$ref": "#/$defs/clubRole" },
         "yaw_deg": { "type": "number", "minimum": -360, "maximum": 360 },
         "player_label": { "type": "string", "maxLength": 24 },
+        "actor_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "display_name": { "type": "string", "maxLength": 32 },
+        "role_tag": { "$ref": "#/$defs/tokenRoleTag" },
+        "inventory": { "$ref": "#/$defs/tokenInventory" },
         "is_bomb_carrier": { "type": "boolean" },
         "step_order": { "$ref": "#/$defs/stepOrder" },
         "reason": { "$ref": "#/$defs/reasonText" },

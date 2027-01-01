@@ -2625,6 +2625,221 @@ function parseRoundSnapshotRowPoint(ps, row, mapKey, isMultiLevel, quant, worldT
   };
 }
 
+export const MAX_INCIDENT_FRAME_BYTES = 64 * 1024;
+export const MAX_INCIDENT_FRAME_PLAYERS = 16;
+export const MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER = 12;
+
+function measureIncidentUtf8Bytes(obj) {
+  try {
+    const json = JSON.stringify(obj);
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(json).length;
+    return json.length * 2;
+  } catch {
+    return Infinity;
+  }
+}
+
+function selectWindowRows(rows, minTick, maxTick, anchorTick, maxFrames = MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const inWindow = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i];
+    const rt = Number(r?.[0]);
+    if (!Number.isFinite(rt)) continue;
+    if (rt >= minTick && rt <= maxTick) inWindow.push(r);
+  }
+  if (!inWindow.length) {
+    const fallback = pickNearestSnapshotRow(rows, anchorTick, 320);
+    return fallback ? [fallback] : [];
+  }
+  if (inWindow.length <= maxFrames) return inWindow;
+
+  let anchorIdx = 0;
+  let bestDiff = Infinity;
+  for (let i = 0; i < inWindow.length; i += 1) {
+    const d = Math.abs(Number(inWindow[i][0]) - anchorTick);
+    if (d < bestDiff) {
+      bestDiff = d;
+      anchorIdx = i;
+    }
+  }
+  const keepIndices = new Set([0, anchorIdx, inWindow.length - 1]);
+  const step = (inWindow.length - 1) / Math.max(1, maxFrames - 1);
+  for (let k = 0; keepIndices.size < maxFrames && k < maxFrames * 2; k += 1) {
+    const idx = Math.min(inWindow.length - 1, Math.round(k * step));
+    keepIndices.add(idx);
+  }
+  return Array.from(keepIndices)
+    .sort((a, b) => a - b)
+    .slice(0, maxFrames)
+    .map((idx) => inWindow[idx]);
+}
+
+function decodeIncidentFrameRow(row, mapKey, isMultiLevel, quant, worldToRadarFn) {
+  if (!Array.isArray(row) || row.length < 3) return null;
+  const tick = Number(row[0]);
+  const c1 = Number(row[1]);
+  const c2 = Number(row[2]);
+  if (!Number.isFinite(tick) || tick < 0 || !Number.isFinite(c1) || !Number.isFinite(c2)) return null;
+  const isFullSchema = row.length >= 7 || Math.abs(c1) > 1024 || Math.abs(c2) > 1024;
+  if (!isFullSchema) return null;
+
+  const cz = Number(row[3]);
+  const wx = Math.round(c1 * quant * 10) / 10;
+  const wy = Math.round(c2 * quant * 10) / 10;
+  const wz = Number.isFinite(cz) ? Math.round(cz * quant * 10) / 10 : 0;
+  if (!Number.isFinite(wx) || !Number.isFinite(wy) || Math.abs(wx) > 16384 || Math.abs(wy) > 16384 || Math.abs(wz) > 16384) {
+    return null;
+  }
+
+  const rawYaw = row[4] != null && Number.isFinite(Number(row[4])) ? Math.round(Number(row[4])) / 10 : null;
+  const rawPitch = row[5] != null && Number.isFinite(Number(row[5])) ? Math.round(Number(row[5])) / 10 : null;
+  const rawHp = row[6] != null && Number.isFinite(Number(row[6])) ? Math.max(0, Math.min(100, Math.round(Number(row[6])))) : null;
+  const rawArmor = row[7] != null && Number.isFinite(Number(row[7])) ? Math.max(0, Math.min(100, Math.round(Number(row[7])))) : null;
+  const alive = row[8] === false || row[8] === 0 || (rawHp !== null && rawHp <= 0) ? false : true;
+  const activeWeapon = typeof row[9] === 'string' && row[9].trim()
+    ? row[9].trim().replace(/^weapon_/i, '').slice(0, 40)
+    : null;
+
+  const frame = {
+    tick: Math.round(tick),
+    x: wx,
+    y: wy,
+    z: wz,
+    yaw: rawYaw !== null && Math.abs(rawYaw) <= 360 ? rawYaw : null,
+    pitch: rawPitch !== null && Math.abs(rawPitch) <= 180 ? rawPitch : null,
+    health: alive ? rawHp : 0,
+    armor: alive ? rawArmor : 0,
+    alive,
+    active_weapon: activeWeapon,
+  };
+
+  if (typeof worldToRadarFn === 'function' && mapKey) {
+    const pt = worldToRadarFn(mapKey, wx, wy, wz);
+    if (pt && Number.isFinite(Number(pt.radar_x)) && Number.isFinite(Number(pt.radar_y))) {
+      frame.radar_x = Math.round(Number(pt.radar_x) * 10) / 10;
+      frame.radar_y = Math.round(Number(pt.radar_y) * 10) / 10;
+      frame.level = isMultiLevel && String(pt.level || '').toLowerCase() === 'lower' ? 'lower' : (isMultiLevel ? 'upper' : 'shared');
+    }
+  }
+  return frame;
+}
+
+/**
+ * Pure helper: extracts a compact, bounded <=64KB `incidentFrame` window ([anchor-3s .. anchor+1s])
+ * from already-hydrated `deepDoc.rounds[r].snapshots_by_player` in browser RAM (never uploads
+ * the full replay.bin.gz binary to the server). Returns `null` when replay snapshots are absent.
+ */
+export function buildIncidentFrameWindow(
+  deepDoc = null,
+  {
+    matchId = null,
+    mapName = '',
+    roundNumber = null,
+    anchorTick = null,
+    tickrate = null,
+    windowBeforeSec = 3,
+    windowAfterSec = 1,
+    maxFramesPerPlayer = MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER,
+    maxBytes = MAX_INCIDENT_FRAME_BYTES,
+  } = {}
+) {
+  if (!deepDoc || typeof deepDoc !== 'object') return null;
+  const rn = roundNumber != null && Number.isFinite(Number(roundNumber)) ? Math.round(Number(roundNumber)) : null;
+  if (rn === null || rn < 1 || rn > 200) return null;
+
+  const deepRounds = Array.isArray(deepDoc.rounds) ? deepDoc.rounds : [];
+  const rawRound = deepRounds.find((r) => Number(r?.round_number) === rn) || null;
+  const snaps = Array.isArray(rawRound?.snapshots_by_player) ? rawRound.snapshots_by_player : [];
+  if (!snaps.length) return null;
+
+  const mapSlug = normalizeMapSlug(
+    mapName || deepDoc?.match?.map || '',
+    { fallback: '' }
+  );
+  if (!mapSlug) return null;
+  const mapKey = `de_${mapSlug}`;
+  const isMultiLevel = mapSlug === 'nuke' || mapSlug === 'train' || mapSlug === 'vertigo';
+
+  const rawRate = Number(tickrate ?? deepDoc?.replay_asset?.tickrate ?? deepDoc?.tick_rate ?? 64);
+  const rate = Number.isFinite(rawRate) && rawRate >= 16 && rawRate <= 256 ? Math.round(rawRate) : 64;
+  const quantRaw = Number(deepDoc?.coordinate_system?.quantization_game_units);
+  const quant = Number.isFinite(quantRaw) && quantRaw > 0 ? quantRaw : 0.25;
+
+  let resolvedAnchorTick = anchorTick != null && Number.isFinite(Number(anchorTick)) && Number(anchorTick) >= 0
+    ? Math.round(Number(anchorTick))
+    : null;
+  if (resolvedAnchorTick === null) return null;
+
+  const minTick = Math.max(0, resolvedAnchorTick - Math.round(Math.max(0.5, windowBeforeSec) * rate));
+  const maxTick = resolvedAnchorTick + Math.round(Math.max(0.5, windowAfterSec) * rate);
+
+  const pIndex = Array.isArray(deepDoc.player_index) ? deepDoc.player_index : [];
+  const metaByKey = new Map();
+  for (const p of pIndex) {
+    if (!p || typeof p !== 'object') continue;
+    const pk = normIdLower(p.player_id || p.steamid || '');
+    if (pk) metaByKey.set(pk, p);
+  }
+  const sideByTeam = rawRound?.side_by_team && typeof rawRound.side_by_team === 'object' ? rawRound.side_by_team : {};
+  const resolveSide = (meta, ps) => {
+    const direct = String(ps?.side || '').toUpperCase();
+    if (direct === 'CT' || direct === 'T') return direct;
+    const teamId = meta?.team_id || '';
+    const mapped = teamId && sideByTeam[teamId] ? String(sideByTeam[teamId]).toUpperCase() : '';
+    if (mapped === 'CT' || mapped === 'T') return mapped;
+    const fallback = String(meta?.starting_side || meta?.side || '').toUpperCase();
+    return (fallback === 'CT' || fallback === 'T') ? fallback : null;
+  };
+
+  const worldToRadarFn = globalThis.window?.CS2RadarMap?.worldToRadarPoint || null;
+  const capFrames = Math.max(1, Math.min(24, Math.round(Number(maxFramesPerPlayer) || MAX_INCIDENT_FRAME_FRAMES_PER_PLAYER)));
+
+  const buildPayload = (framesCap) => {
+    const players = [];
+    for (let i = 0; i < snaps.length && players.length < MAX_INCIDENT_FRAME_PLAYERS; i += 1) {
+      const ps = snaps[i];
+      if (!ps || !Array.isArray(ps.rows) || !ps.rows.length) continue;
+      const pid = String(ps.player_id || ps.steamid || '').trim().slice(0, 80);
+      if (!pid) continue;
+      const picked = selectWindowRows(ps.rows, minTick, maxTick, resolvedAnchorTick, framesCap);
+      const frames = [];
+      for (const r of picked) {
+        const f = decodeIncidentFrameRow(r, mapKey, isMultiLevel, quant, worldToRadarFn);
+        if (f) frames.push(f);
+      }
+      if (!frames.length) continue;
+      const meta = metaByKey.get(normIdLower(pid)) || {};
+      const name = String(meta.name || meta.display_name || ps.name || '').trim().slice(0, 64) || null;
+      players.push({
+        player_id: pid,
+        name,
+        side: resolveSide(meta, ps),
+        frames,
+      });
+    }
+    if (!players.length) return null;
+    return {
+      matchId: matchId ? String(matchId).trim().slice(0, 120) : null,
+      mapName: mapKey,
+      roundNumber: rn,
+      anchorTick: resolvedAnchorTick,
+      tickrate: rate,
+      windowStartTick: minTick,
+      windowEndTick: maxTick,
+      players,
+    };
+  };
+
+  const ladder = [capFrames, Math.min(capFrames, 6), Math.min(capFrames, 3), 1];
+  for (const fc of ladder) {
+    const payload = buildPayload(fc);
+    if (!payload) return null;
+    if (measureIncidentUtf8Bytes(payload) <= maxBytes) return payload;
+  }
+  return null;
+}
+
 /**
  * Pure helper: extracts a compact, bounded <=3KB live `sceneSnapshot` for CoachSceneContext
  * from a Mistake card or Round Turning Point context + deepDoc snapshots/events.

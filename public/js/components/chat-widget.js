@@ -553,8 +553,13 @@ export function setChatRadarFocus(radarFocus) {
   setChatState({ radarFocus: radarFocus || null });
 }
 
+let pendingIncidentFrame = null;
+
 export function setChatCoachSceneContext(sceneCtx) {
   const clean = sceneCtx ? sanitizeCoachSceneContext(sceneCtx, { defaultLocale: getLocale() }) : null;
+  if (!clean || (pendingIncidentFrame?.matchId && clean.matchId && pendingIncidentFrame.matchId !== clean.matchId)) {
+    pendingIncidentFrame = null;
+  }
   setChatState({ coachSceneContext: clean });
 }
 
@@ -564,6 +569,7 @@ export function clearChatHistory() {
     activeAbortCtrl = null;
   }
   lastPromptForRetry = '';
+  pendingIncidentFrame = null;
   streamStageLabel = '';
   setByokRecovery(null);
   setChatState({
@@ -640,6 +646,13 @@ export async function sendChatMessage(
   const resolvedStyle = ['concise', 'balanced', 'deep'].includes(String(snap.chat?.responseStyle || '').toLowerCase())
     ? String(snap.chat.responseStyle).toLowerCase()
     : 'balanced';
+  const activeSceneCtx = snap.chat.coachSceneContext || null;
+  const matchedIncidentFrame = (
+    pendingIncidentFrame &&
+    activeSceneCtx &&
+    (!pendingIncidentFrame.matchId || !activeSceneCtx.matchId || pendingIncidentFrame.matchId === activeSceneCtx.matchId) &&
+    (activeSceneCtx.roundNumber == null || pendingIncidentFrame.roundNumber === activeSceneCtx.roundNumber)
+  ) ? pendingIncidentFrame : null;
   const payload = {
     message: cleanText,
     isFollowUp,
@@ -653,6 +666,7 @@ export async function sendChatMessage(
     playerCalibration: getPlayerCalibrationPayload(),
     radarFocus: snap.chat.radarFocus || null,
     coachSceneContext: snap.chat.coachSceneContext || null,
+    ...(matchedIncidentFrame ? { incidentFrame: matchedIncidentFrame } : {}),
     scope: snap.chat.context?.scope || { mode: 'all' },
   };
 
@@ -802,7 +816,7 @@ export async function sendChatMessage(
 
 export function openChatWithPrompt(input = {}) {
   const opts = typeof input === 'string' ? { prompt: input } : (input && typeof input === 'object' ? input : {});
-  const { prompt = '', radarFocus = undefined, context = undefined, coachSceneContext = undefined } = opts;
+  const { prompt = '', radarFocus = undefined, context = undefined, coachSceneContext = undefined, incidentFrame = undefined } = opts;
   const patch = { open: true };
   if (radarFocus !== undefined) patch.radarFocus = radarFocus;
   if (context !== undefined) patch.context = context;
@@ -810,6 +824,13 @@ export function openChatWithPrompt(input = {}) {
     patch.coachSceneContext = coachSceneContext
       ? sanitizeCoachSceneContext(coachSceneContext, { defaultLocale: getLocale() })
       : null;
+  }
+  if (incidentFrame !== undefined) {
+    pendingIncidentFrame = (incidentFrame && typeof incidentFrame === 'object' && !Array.isArray(incidentFrame))
+      ? incidentFrame
+      : null;
+  } else if (coachSceneContext !== undefined) {
+    pendingIncidentFrame = null;
   }
   setChatState(patch);
   if (prompt) {

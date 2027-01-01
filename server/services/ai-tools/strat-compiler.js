@@ -14,7 +14,12 @@
  * Downstream `spatial-validator.js` integration & v2.1 `compiledBoardDoc` assembly live in Action 3.2.3.
  */
 
-import { buildGroundedBeforeScene, resolveSceneMapMeta } from './scene-grounding.js';
+import {
+  TOKEN_ROLE_TAGS,
+  buildGroundedBeforeScene,
+  compactTokenInventory,
+  resolveSceneMapMeta,
+} from './scene-grounding.js';
 import { resolveAngleDegBetweenPoints, resolveCalloutAnchor } from './callout-catalog.js';
 import { MAX_GROUNDING_WARNINGS, UTILITY_MODES, validateSpatialElements } from './spatial-validator.js';
 import {
@@ -65,6 +70,12 @@ function makeEmptyBeforeScene(mapInfo, anchor = null) {
   return {
     available: false,
     grounding_fidelity: 'none',
+    frame_source: 'none',
+    inventory_scope: 'unavailable',
+    teammate_inventory_available: false,
+    is_legacy_demo: false,
+    legacy_reason_code: 'NO_SCENE_DATA',
+    legacy_reason_text: null,
     mapSlug: mapInfo.mapSlug,
     mapName: mapInfo.mapName,
     isMultiLevel: mapInfo.isMultiLevel,
@@ -234,6 +245,8 @@ export function resolveBeforeSceneForStrat({
   deepDoc = null,
   overviewDoc = null,
   coachSceneContext = null,
+  incidentFrame = null,
+  locale = 'fa',
 } = {}) {
   const anchor = toolArgs?.sourceAnchor || toolArgs?.sourceContext || null;
   const mapInfo = resolveSceneMapMeta({
@@ -246,6 +259,7 @@ export function resolveBeforeSceneForStrat({
 
   const shouldGround = Boolean(
     anchor ||
+      incidentFrame ||
       coachSceneContext?.sceneSnapshot?.hasRealSnapshot ||
       (deepDoc && (anchor?.roundNumber || coachSceneContext?.roundNumber))
   );
@@ -256,7 +270,9 @@ export function resolveBeforeSceneForStrat({
         deepDoc,
         overviewDoc,
         coachSceneContext,
+        incidentFrame,
         anchor,
+        locale,
       })
     : makeEmptyBeforeScene(mapInfo, anchor);
 
@@ -799,7 +815,7 @@ function normalizeLegacyElementsToRaw(elements = [], defaultSide = 'T', defaultL
   return out;
 }
 
-function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, defaultSide, tokenCounter }) {
+function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, defaultSide, tokenCounter, groundedPlayers = [] }) {
   const kind = String(el.kind || el.type || '').trim().toLowerCase();
   const level = isMultiLevel ? (normalizeLevel(el.level) || 'upper') : 'upper';
   const side = normalizeSide(el.side, defaultSide);
@@ -904,18 +920,44 @@ function packValidatedElementIntoLayers(el, layers, seenIds, { isMultiLevel, def
     const x = toFiniteNumber(el.x);
     const y = toFiniteNumber(el.y);
     if (x === null || y === null) return;
-    tokenCounter[side] += 1;
-    const tokLabel = resolveCanonicalTokenLabel(el.label || el.actorSlot, side, tokenCounter[side]);
+    const safeGroundedPlayers = Array.isArray(groundedPlayers) ? groundedPlayers : [];
+    const lookupKey = String(el.actor_id || el.label || el.actorSlot || el.actorLabel || '').trim().toUpperCase();
+    const lookupId = String(el.player_id || el.playerId || '').trim().toLowerCase();
+    const lookupName = String(el.display_name || el.player_label || '').trim().toLowerCase();
+    const matched = safeGroundedPlayers.find((p) => {
+      if (!p) return false;
+      if (lookupKey && String(p.slotLabel || '').toUpperCase() === lookupKey) return true;
+      if (lookupId && String(p.playerId || '').trim().toLowerCase() === lookupId) return true;
+      if (lookupName && String(p.displayName || '').trim().toLowerCase() === lookupName) return true;
+      return false;
+    }) || null;
+
+    const effectiveSide = matched?.side || side;
+    tokenCounter[effectiveSide] += 1;
+    const tokLabel = matched?.slotLabel || resolveCanonicalTokenLabel(el.actor_id || el.label || el.actorSlot, effectiveSide, tokenCounter[effectiveSide]);
     const tokSide = tokLabel.startsWith('CT') ? 'CT' : 'T';
+    const rawRoleTag = String(matched?.roleTag || el.role_tag || '').trim().toLowerCase();
+    const roleTag = TOKEN_ROLE_TAGS.includes(rawRoleTag)
+      ? rawRoleTag
+      : (tokSide === defaultSide ? 'involved_ally' : 'involved_enemy');
+    const displayName = sanitizeShortLabel(matched?.displayName || el.display_name || el.player_label || tokLabel, 32) || tokLabel;
+    const playerLabel = sanitizeShortLabel(matched?.displayName || el.player_label || el.display_name || '', 24);
+    const inv = matched ? compactTokenInventory(matched.inventory) : (el.inventory ? compactTokenInventory(el.inventory) : null);
+
     const token = {
       id: sanitizeIdToken(el.id, `sug_tok_${layers.suggested.length + 1}`),
       kind: 'token',
       label: tokLabel,
+      actor_id: tokLabel,
+      display_name: displayName,
+      role_tag: roleTag,
       side: tokSide,
       x: Math.max(0, Math.min(1024, round1(x))),
       y: Math.max(0, Math.min(1024, round1(y))),
       level,
+      inventory: inv,
     };
+    if (playerLabel) token.player_label = playerLabel;
     attachOptionalV2Meta(token, el);
     dedupePush(layers.suggested, seenIds, token, STRAT_LIMITS.maxSuggestedItems);
     return;
@@ -1057,13 +1099,225 @@ function buildSourceContextV2(anchor, groundedBefore) {
  *   4. Emits a `strat.schema.v2` (`v2.1`) `compiledBoardDoc` + structured `rejectedReasons[]`
  *      for the Phase 4 Self-Correction loop.
  */
+export function enrichCompiledSuggestedScene(boardDoc, actions = [], { criticalMomentKind = '' } = {}) {
+  if (!boardDoc || typeof boardDoc !== 'object' || !boardDoc.layers) return boardDoc;
+  const actual = Array.isArray(boardDoc.layers.actual) ? boardDoc.layers.actual : [];
+  if (!actual.length) return boardDoc;
+
+  const suggested = Array.isArray(boardDoc.layers.suggested) ? boardDoc.layers.suggested.slice() : [];
+  const utility = Array.isArray(boardDoc.layers.utility) ? boardDoc.layers.utility.slice() : [];
+  const sightlines = Array.isArray(boardDoc.layers.sightlines) ? boardDoc.layers.sightlines.slice() : [];
+  const seenIds = new Set(
+    [
+      ...actual.map((x) => x?.id),
+      ...suggested.map((x) => x?.id),
+      ...utility.map((x) => x?.id),
+      ...sightlines.map((x) => x?.id),
+    ].filter(Boolean)
+  );
+
+  const uniqueId = (base) => {
+    const cleanBase = sanitizeIdToken(base, 'sug_ctx').slice(0, 60);
+    let cand = cleanBase;
+    let n = 2;
+    while (seenIds.has(cand)) {
+      cand = `${cleanBase.slice(0, 52)}_${n}`;
+      n += 1;
+    }
+    seenIds.add(cand);
+    return cand;
+  };
+
+  // Map actorLabel -> Delta move destination & hold angle from compiled actions / suggested layer
+  const movedByActor = new Map();
+  const aimAngleByActor = new Map();
+  for (const act of Array.isArray(actions) ? actions : []) {
+    if (!act || typeof act !== 'object') continue;
+    const actor = String(act.actor_id || act.actorLabel || act.label || '').trim().toUpperCase();
+    if (!actor) continue;
+    const kind = String(act.kind || act.type || '').trim().toLowerCase();
+    if (kind === 'move_player') {
+      const toX = toFiniteNumber(act.toX ?? act.points?.[act.points.length - 1]?.x);
+      const toY = toFiniteNumber(act.toY ?? act.points?.[act.points.length - 1]?.y);
+      const fromX = toFiniteNumber(act.fromX ?? act.points?.[0]?.x);
+      const fromY = toFiniteNumber(act.fromY ?? act.points?.[0]?.y);
+      if (toX !== null && toY !== null) {
+        movedByActor.set(actor, {
+          x: Math.max(0, Math.min(1024, round1(toX))),
+          y: Math.max(0, Math.min(1024, round1(toY))),
+          level: act.level ? normalizeLevel(act.level) : null,
+          fromX,
+          fromY,
+        });
+      }
+    } else if (kind === 'hold_angle' || kind === 'sightline_cone') {
+      const explicitAng = toFiniteNumber(act.angle_deg);
+      const atX = toFiniteNumber(act.atX ?? act.x ?? act.position?.x);
+      const atY = toFiniteNumber(act.atY ?? act.y ?? act.position?.y);
+      const aimX = toFiniteNumber(act.aimAtX);
+      const aimY = toFiniteNumber(act.aimAtY);
+      if (explicitAng !== null) {
+        aimAngleByActor.set(actor, Math.max(-360, Math.min(360, round1(explicitAng))));
+      } else if (atX !== null && atY !== null && aimX !== null && aimY !== null && (atX !== aimX || atY !== aimY)) {
+        const ang = Math.round(((Math.atan2(aimY - atY, aimX - atX) * 180) / Math.PI) * 10) / 10;
+        aimAngleByActor.set(actor, ang);
+      }
+    }
+  }
+  for (const el of suggested) {
+    if (el?.kind === 'arrow' && Array.isArray(el.points) && el.points.length >= 2 && el.label) {
+      const actor = String(el.label).trim().toUpperCase();
+      if (!movedByActor.has(actor)) {
+        const end = el.points[el.points.length - 1];
+        const prev = el.points[el.points.length - 2];
+        movedByActor.set(actor, {
+          x: end.x,
+          y: end.y,
+          level: el.level || null,
+          fromX: prev.x,
+          fromY: prev.y,
+        });
+      }
+    }
+  }
+
+  const suggestedTokLabels = new Set(
+    suggested
+      .filter((el) => el?.kind === 'token' && (el.actor_id || el.label))
+      .map((el) => String(el.actor_id || el.label).trim().toUpperCase())
+  );
+  const suggestedConeLabels = new Set(
+    sightlines
+      .filter((s) => s && s.kind === 'sightline_cone' && !String(s.id || '').startsWith('bg_sight_') && !String(s.id || '').startsWith('sl_'))
+      .map((s) => String(s.label || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  let carrierAfterPos = null;
+  for (const actEl of actual) {
+    if (!actEl || typeof actEl !== 'object') continue;
+    if (actEl.kind === 'token' && suggested.length < STRAT_LIMITS.maxSuggestedItems) {
+      const lbl = String(actEl.actor_id || actEl.label || '').trim().toUpperCase();
+      if (!lbl || suggestedTokLabels.has(lbl)) continue;
+      const move = movedByActor.get(lbl) || null;
+      const nextX = move ? move.x : actEl.x;
+      const nextY = move ? move.y : actEl.y;
+      const nextLevel = move?.level || actEl.level || 'upper';
+      let nextYaw = aimAngleByActor.has(lbl) ? aimAngleByActor.get(lbl) : actEl.yaw_deg;
+      if (nextYaw === undefined && move && move.fromX != null && move.fromY != null && Math.hypot(nextX - move.fromX, nextY - move.fromY) >= 8) {
+        nextYaw = Math.round(((Math.atan2(nextY - move.fromY, nextX - move.fromX) * 180) / Math.PI) * 10) / 10;
+      }
+      const tokSide = actEl.side === 'CT' || actEl.side === 'T'
+        ? actEl.side
+        : (lbl.startsWith('CT') ? 'CT' : 'T');
+      const sugTok = {
+        id: uniqueId(`sug_tok_${lbl.toLowerCase()}`),
+        kind: 'token',
+        label: actEl.label,
+        actor_id: actEl.actor_id || actEl.label,
+        display_name: actEl.display_name || actEl.player_label || actEl.label,
+        role_tag: TOKEN_ROLE_TAGS.includes(actEl.role_tag) ? actEl.role_tag : 'involved_ally',
+        side: tokSide,
+        x: nextX,
+        y: nextY,
+        level: nextLevel,
+        inventory: actEl.inventory != null ? compactTokenInventory(actEl.inventory) : null,
+        ...(nextYaw !== undefined && Number.isFinite(Number(nextYaw)) ? { yaw_deg: nextYaw } : {}),
+        ...(actEl.player_label ? { player_label: actEl.player_label } : {}),
+        ...(actEl.is_bomb_carrier === true ? { is_bomb_carrier: true } : {}),
+      };
+      if (actEl.is_bomb_carrier === true) {
+        carrierAfterPos = { x: nextX, y: nextY, level: nextLevel };
+      }
+      suggested.push(sugTok);
+      suggestedTokLabels.add(lbl);
+
+      if (
+        nextYaw !== undefined &&
+        Number.isFinite(Number(nextYaw)) &&
+        !suggestedConeLabels.has(lbl) &&
+        sightlines.length < STRAT_LIMITS.maxSightlines
+      ) {
+        sightlines.push({
+          id: uniqueId(`sug_fov_ctx_${lbl.toLowerCase()}`),
+          kind: 'sightline_cone',
+          position: { x: nextX, y: nextY },
+          angle_deg: Number(nextYaw),
+          fov_deg: 65,
+          length_px: 120,
+          opacity: 0.16,
+          level: nextLevel,
+          side: tokSide,
+          label: actEl.label,
+        });
+        suggestedConeLabels.add(lbl);
+      }
+    }
+  }
+
+  // Carry bomb into After layer (if carrier moved, track carrier's After position)
+  const hasSuggestedBomb = suggested.some((el) => el?.kind === 'bomb');
+  if (!hasSuggestedBomb && suggested.length < STRAT_LIMITS.maxSuggestedItems) {
+    const actBomb = actual.find((el) => el?.kind === 'bomb');
+    if (actBomb) {
+      const bx = actBomb.state === 'carried' && carrierAfterPos ? carrierAfterPos.x : actBomb.x;
+      const by = actBomb.state === 'carried' && carrierAfterPos ? carrierAfterPos.y : actBomb.y;
+      const blvl = actBomb.state === 'carried' && carrierAfterPos ? carrierAfterPos.level : (actBomb.level || 'upper');
+      suggested.push({
+        id: uniqueId('sug_bomb_ctx'),
+        kind: 'bomb',
+        x: bx,
+        y: by,
+        level: blvl,
+        ...(actBomb.state ? { state: actBomb.state } : {}),
+      });
+    }
+  }
+
+  // Carry active contextual utility stamps (smoke / molotov) into After layer unless Coach replaced them
+  const sugUtilCenters = [
+    ...suggested.filter((el) => ['smoke', 'flash', 'molotov', 'he'].includes(el?.kind)).map((el) => ({ x: el.x, y: el.y, kind: el.kind })),
+    ...utility.filter((u) => u?.landing && !String(u.id || '').startsWith('bg_uvec_')).map((u) => ({ x: u.landing.x, y: u.landing.y, kind: u.grenade })),
+  ];
+  if (criticalMomentKind !== 'utility_fail') {
+    for (const actEl of actual) {
+      if (suggested.length >= STRAT_LIMITS.maxSuggestedItems) break;
+      if (!actEl || !['smoke', 'molotov'].includes(actEl.kind)) continue;
+      const nearSug = sugUtilCenters.some((c) => c.kind === actEl.kind && Math.hypot(c.x - actEl.x, c.y - actEl.y) <= 45);
+      if (!nearSug) {
+        suggested.push({
+          id: uniqueId(`sug_ustamp_${actEl.kind}`),
+          kind: actEl.kind,
+          x: actEl.x,
+          y: actEl.y,
+          level: actEl.level || 'upper',
+          ...(actEl.radius != null ? { radius: actEl.radius } : {}),
+        });
+      }
+    }
+  }
+
+  return {
+    ...boardDoc,
+    layers: {
+      ...boardDoc.layers,
+      suggested: suggested.slice(0, STRAT_LIMITS.maxSuggestedItems),
+      sightlines: sightlines.slice(0, STRAT_LIMITS.maxSightlines),
+      utility: utility.slice(0, STRAT_LIMITS.maxUtilityVectors),
+    },
+  };
+}
+
 export function compileStratDiagramToolCall({
   toolArgs = {},
   deepDoc = null,
   overviewDoc = null,
   coachSceneContext = null,
+  incidentFrame = null,
   scope = 'solo',
+  locale = 'fa',
   nowIso = null,
+  criticalMomentKind = '',
 } = {}) {
   const safeScope = scope === 'club' ? 'club' : 'solo';
   const { mapInfo, groundedBefore, effectiveLevel, anchor } = resolveBeforeSceneForStrat({
@@ -1071,6 +1325,8 @@ export function compileStratDiagramToolCall({
     deepDoc,
     overviewDoc,
     coachSceneContext,
+    incidentFrame,
+    locale,
   });
 
   const hasSemanticActions = Array.isArray(toolArgs?.actions) && toolArgs.actions.length > 0;
@@ -1180,6 +1436,7 @@ export function compileStratDiagramToolCall({
       isMultiLevel: mapInfo.isMultiLevel,
       defaultSide,
       tokenCounter,
+      groundedPlayers: groundedBefore?.players || [],
     });
   }
 
@@ -1219,6 +1476,10 @@ export function compileStratDiagramToolCall({
     rejected_count: Math.min(STRAT_LIMITS.maxGroundingCount, rejectedReasons.length),
     astar_routed_count: Math.min(STRAT_LIMITS.maxGroundingCount, spatialRes.grounding_report?.astar_routed_count ?? 0),
     warnings: collectedWarnings,
+    frame_source: groundedBefore?.frame_source || 'none',
+    inventory_scope: groundedBefore?.inventory_scope || 'unavailable',
+    ...(groundedBefore?.legacy_reason_code ? { legacy_reason_code: groundedBefore.legacy_reason_code } : {}),
+    ...(groundedBefore?.legacy_reason_text ? { inventory_note: groundedBefore.legacy_reason_text } : {}),
   });
 
   const ts = typeof nowIso === 'string' && nowIso.trim() ? nowIso.trim() : new Date().toISOString();
@@ -1230,7 +1491,7 @@ export function compileStratDiagramToolCall({
   const hasActual = layers.actual.length > 0;
   const compiledCount = spatialRes.accepted.length;
 
-  const compiledBoardDoc = {
+  let compiledBoardDoc = {
     schema_version: STRAT_SCHEMA_V2_VERSION,
     id: docId,
     scope: safeScope,
@@ -1250,6 +1511,13 @@ export function compileStratDiagramToolCall({
     createdAt: ts,
     updatedAt: ts,
   };
+
+  // Action 8.1.7 — Single unified Delta-on-Before engine for both AI Coach & Handoff paths
+  if (hasActual) {
+    compiledBoardDoc = enrichCompiledSuggestedScene(compiledBoardDoc, spatialRes.accepted, {
+      criticalMomentKind,
+    });
+  }
 
   const ok = compiledCount > 0 && rejectedReasons.length === 0;
   const needsCorrection = rejectedReasons.length > 0;

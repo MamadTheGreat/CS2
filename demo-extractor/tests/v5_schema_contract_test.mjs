@@ -478,6 +478,16 @@ export function runV5SchemaContractTests() {
       victim_blinded: false,
       trade_window_status: 'missed_close_teammate',
       support_teammate_ids: [samplePlayerId],
+      support_teammate_context: [{
+        player_id: samplePlayerId,
+        distance_m: 5.1,
+        path_m: 11.0,
+        travel_sec: 1.9,
+        level: 'upper',
+        callout: 'Trophy',
+      }],
+      alive_inventories_scope: 'all_alive',
+      teammate_utility_by_id: { [samplePlayerId]: ['flashbang', 'smokegrenade'] },
     });
 
     assert.deepEqual(validateAgainstSchema(ovSchema, ovSchema, ovPop), []);
@@ -514,6 +524,14 @@ export function runV5SchemaContractTests() {
     expectReject('support_teammate_ids exceeding maxItems 4', (dp) => {
       const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
       k.data.support_teammate_ids = ['p1', 'p2', 'p3', 'p4', 'p5'];
+    }, true);
+    expectReject('invalid alive_inventories_scope enum on kill.data', (dp) => {
+      const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+      k.data.alive_inventories_scope = 'partial_guess';
+    }, true);
+    expectReject('invalid support_teammate_context entry missing distance_m', (dp) => {
+      const k = dp.rounds.flatMap((r) => r.events || []).find((e) => e.type === 'kill');
+      k.data.support_teammate_context = [{ player_id: 'steam:1' }];
     }, true);
     expectReject('extra key on throw_snapshot rejected', (dp) => {
       const th = dp.rounds.flatMap((r) => r.utility_throws || [])[0];

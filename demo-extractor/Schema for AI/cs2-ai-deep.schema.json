@@ -623,6 +623,37 @@
               "maxItems": 4,
               "items": { "type": "string" }
             },
+            "support_teammate_context": {
+              "type": ["array", "null"],
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["player_id", "distance_m"],
+                "properties": {
+                  "player_id": { "type": "string" },
+                  "distance_m": { "type": ["number", "null"], "minimum": 0 },
+                  "path_m": { "type": ["number", "null"], "minimum": 0 },
+                  "travel_sec": { "type": ["number", "null"], "minimum": 0 },
+                  "level": {
+                    "type": ["string", "null"],
+                    "enum": ["upper", "lower", "shared", null]
+                  },
+                  "callout": { "$ref": "#/$defs/nullableString" }
+                }
+              }
+            },
+            "alive_inventories_scope": {
+              "type": ["string", "null"],
+              "enum": ["all_alive", "victim_only", "unavailable", null]
+            },
+            "teammate_utility_by_id": {
+              "type": ["object", "null"],
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
             "teammate_nearest_m": { "type": ["number", "null"], "minimum": 0 },
             "tradeable_window": { "type": ["boolean", "null"] },
             "crossfire_support": { "type": ["boolean", "null"] },
